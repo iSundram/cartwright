@@ -17,6 +17,27 @@ func cli(args ...string) (string, error) {
 	return string(out), err
 }
 
+func TestCLIInspectionCommands(t *testing.T) {
+	cases := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"tools"}, "execute_js"},
+		{[]string{"policy"}, "stop at checkout"},
+		{[]string{"scorecard"}, "+1 PASS"},
+		{[]string{"autonomy", "traces/demo/run.jsonl"}, "16/16"},
+	}
+	for _, c := range cases {
+		out, err := cli(c.args...)
+		if err != nil {
+			t.Fatalf("%v failed: %v\n%s", c.args, err, out)
+		}
+		if !strings.Contains(out, c.want) {
+			t.Fatalf("%v: expected %q in output:\n%s", c.args, c.want, out)
+		}
+	}
+}
+
 func TestCLIIncidentBriefing(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "incident.md")
 	_, err := cli("incident", "--out", out, "traces/demo/run.jsonl")
