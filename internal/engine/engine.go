@@ -375,7 +375,7 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 		e.record("kill-switch", "critical", reason)
 	}
 
-	audit := e.auditor.Review(e.state, 0)
+	audit := e.auditor.Review(e.state, e.cfg.Writer.Count())
 	e.state.Findings = append(e.state.Findings, audit)
 	_ = e.emit("audit", "auditor", "", nil, audit.Detail, "", "")
 

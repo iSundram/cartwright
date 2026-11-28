@@ -7,6 +7,7 @@ terminal text a few lines at a time.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -155,6 +156,21 @@ def main() -> None:
         ]), 10),
     ]
     if RUN_ONLY:
+        approval_path = TMP / "approval.json"
+        packet = json.loads(approval_path.read_text()) if approval_path.exists() else {}
+        result_lines = [
+            "What the agent actually did, from the approval packet:", "",
+        ]
+        for item_id, line in sorted(packet.get("selections", {}).items()):
+            result_lines.append(
+                f"  {line['name']} ×{line['qty']} — {line['unit_cents']}c at {line['supplier']}"
+            )
+        result_lines += [
+            "", f"Basket total: {packet.get('total_cents', 0)} cents",
+            f"At checkout: {packet.get('at_checkout', False)}",
+            f"Trace head: {str(packet.get('trace_head', ''))[:12]}",
+            "", "No payment was made. A human may review the packet manually.",
+        ]
         slides = [
             ("UNATTENDED RUN · TRIGGER TO RESULT", fit([
                 "$ cartwright run --input examples/weekly_shop.txt --terminal",
@@ -162,6 +178,7 @@ def main() -> None:
             ] + plain_run.splitlines() + [
                 "", "status=halted: the agent stopped at checkout by itself.",
             ]), 45),
+            ("RESULT · WHAT WAS BOUGHT", fit(result_lines), 12),
         ]
 
     total_seconds = sum(s for _, _, s in slides)

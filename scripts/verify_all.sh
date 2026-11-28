@@ -50,9 +50,25 @@ go run ./cmd/cartwright replay --execute /tmp/verify-all-run.jsonl | tail -1
 say "Repeatability soak"
 go run ./cmd/cartwright soak --n 20 | tail -2
 
-say "Inbox second job"
+say "Inbox and scheduler triggers"
 go run ./cmd/cartwright inbox --out /tmp/verify-all-inbox.jsonl >/dev/null
 go run ./cmd/cartwright verify --strict /tmp/verify-all-inbox.jsonl | tail -1
+go run ./cmd/cartwright watch --input examples/weekly_shop.txt --once --out-dir /tmp/verify-all-watch >/dev/null
+go run ./cmd/cartwright verify --strict /tmp/verify-all-watch/*.jsonl | tail -1
+
+say "Webhook trigger"
+go run ./cmd/cartwright webhook --addr :9097 --out-dir /tmp/verify-all-webhook-traces >/tmp/verify-all-webhook.log 2>&1 &
+WEBHOOK_PID=$!
+trap 'kill $WEBHOOK_PID 2>/dev/null || true' EXIT
+sleep 2
+WEBHOOK_JSON=$(curl -sf -X POST http://127.0.0.1:9097/run \
+  -H 'Content-Type: application/json' -d @examples/webhook_shop.json)
+echo "$WEBHOOK_JSON"
+WEBHOOK_TRACE=$(printf '%s' "$WEBHOOK_JSON" | sed -n 's/.*"trace":"\([^"]*\)".*/\1/p')
+if [ -n "$WEBHOOK_TRACE" ]; then
+  go run ./cmd/cartwright verify --strict "$WEBHOOK_TRACE" | tail -1
+fi
+kill $WEBHOOK_PID 2>/dev/null || true
 
 say "Trap pack"
 go run ./cmd/cartwright trap --out /tmp/verify-trap-sim.json --trace-dir /tmp/verify-trap-sim | tail -1

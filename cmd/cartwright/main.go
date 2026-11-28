@@ -126,7 +126,7 @@ func usage() {
   cartwright serve  [--addr :8080] [--replay TRACE]
   cartwright lab    [--addr :8080]   interactive run dashboard
   cartwright inbox  [--dir DIR]      second-job demo: local inbox triage
-  cartwright webhook [--addr :9090]  HTTP trigger endpoint
+  cartwright webhook [--addr :9090] [--out-dir DIR]  HTTP trigger endpoint
   cartwright watch --input FILE      unattended scheduled runs (--every D, --once)
   cartwright explain TRACE [SEQ]
   cartwright speak [--out FILE.wav] TRACE
@@ -699,6 +699,7 @@ func watchCmd(ctx context.Context, args []string) error {
 func webhookCmd(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("webhook", flag.ContinueOnError)
 	addr := fs.String("addr", ":9090", "listen address")
+	outDir := fs.String("out-dir", "traces/lab", "trace directory")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -743,7 +744,7 @@ func webhookCmd(ctx context.Context, args []string) error {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		tracePath := "traces/lab/webhook-" + fmt.Sprintf("%d", time.Now().UnixNano()) + ".jsonl"
+		tracePath := filepath.Join(*outDir, "webhook-"+fmt.Sprintf("%d", time.Now().UnixNano())+".jsonl")
 		tw, err := trace.NewWriter(tracePath)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)

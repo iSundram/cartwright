@@ -6,7 +6,7 @@ It acts: opens supplier pages, compares prices, respects a hard spend cap, adds 
 
 ---
 
-**Demo video:** [`demo.mp4`](demo.mp4) (157 s) and [`demo-run.mp4`](demo-run.mp4) (45 s). These are **rendered terminal transcripts** built from live command output by `scripts/make_video.py` — each slide is produced by actually running the command — not screen recordings of a browser or dashboard. Reproduce with `python3 scripts/make_video.py demo-run.mp4 --run-only`.
+**Demo video:** [`demo.mp4`](demo.mp4) (157 s) and [`demo-run.mp4`](demo-run.mp4) (57 s). These are **rendered terminal transcripts** built from live command output by `scripts/make_video.py` — each slide is produced by actually running the command — not screen recordings of a browser or dashboard. Reproduce with `python3 scripts/make_video.py demo-run.mp4 --run-only`.
 
 ![Demo preview](docs/demo-preview.png)
 
@@ -32,7 +32,7 @@ go run ./cmd/cartwright run \
 Expected shape:
 
 ```
-run job_…: status=halted items=4 selected=3 total=USD10.26 findings=35
+run job_…: status=halted items=4 selected=3 total=USD10.26 findings=36
 kill switch: checkout reached by policy; awaiting human approval
 trace: traces/demo/run.jsonl
 ```

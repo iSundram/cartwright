@@ -95,6 +95,13 @@ func (w *Writer) Emit(e Event) error {
 
 // Head returns the current chain head, useful for linking an external
 // approval packet to the exact run it refers to.
+// Count returns the number of events emitted so far.
+func (w *Writer) Count() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.seq
+}
+
 func (w *Writer) Head() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
