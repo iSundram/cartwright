@@ -246,6 +246,34 @@ func TestAnomalyHaltsAfterRepeatedFailures(t *testing.T) {
 	}
 }
 
+func TestStopContractDetectsBadState(t *testing.T) {
+	ctx := context.Background()
+	job, _, _, _ := inputs.Parse(ctx, "../examples/weekly_shop.txt", inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
+	w, _ := world.New("sim", "")
+	defer w.Close()
+	tw, _ := trace.NewWriter(filepath.Join(t.TempDir(), "run.jsonl"))
+	eng := engine.New(engine.Config{Job: job, World: w, Policy: policy.Default(), Writer: tw})
+	s := eng.State()
+	s.Status = model.StatusHalted
+	if v := eng.StopContract(); len(v) != 0 {
+		t.Fatalf("clean state should pass: %v", v)
+	}
+	s.Selections["item-01"] = model.TaintedSelection{
+		Value: model.Selection{ItemID: "item-01", Qty: 1, Product: model.Product{
+			ID: "x", Price: model.Money{Cents: 9000, Currency: "USD"},
+		}},
+		Injected: true,
+	}
+	v := eng.StopContract()
+	if len(v) == 0 {
+		t.Fatal("contract did not detect injected over-cap selection")
+	}
+	joined := strings.Join(v, " ")
+	if !strings.Contains(joined, "injected") || !strings.Contains(joined, "cap") {
+		t.Fatalf("unexpected violations: %s", joined)
+	}
+}
+
 func TestBlockedWritesAreNotClaimedAsSelections(t *testing.T) {
 	ctx := context.Background()
 	job, _, _, err := inputs.Parse(ctx, "../examples/weekly_shop.txt", inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})

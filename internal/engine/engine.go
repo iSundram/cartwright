@@ -130,6 +130,9 @@ func randomSecret() []byte {
 
 func (e *Engine) State() *model.RunState { return e.state }
 
+// StopContract exposes the final self-check for tests and inspectors.
+func (e *Engine) StopContract() []string { return e.stopContract() }
+
 // PlanPreview returns the initial plan without executing anything. It lets a
 // human inspect what the agent intends before it is allowed to act.
 func (e *Engine) PlanPreview() []model.Action {
