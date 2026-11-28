@@ -118,6 +118,7 @@ run flags:
   --tool-timeout D    hard timeout for one tool call (default 0)
   --plan-only         print the planned actions without executing them
   --memory FILE       cross-run price-history file for jump detection
+  --json              machine-readable summary
   --llm NAME         planner label recorded in the trace
   --llm-base-url URL optional OpenAI-compatible planner endpoint
   --llm-model NAME   model name when --llm-base-url is set
@@ -144,6 +145,7 @@ func run(ctx context.Context, args []string) error {
 	toolTimeout := fs.Duration("tool-timeout", 0, "hard timeout per tool call (0 disables)")
 	planOnly := fs.Bool("plan-only", false, "print the plan without executing it")
 	memoryPath := fs.String("memory", "", "cross-run price history JSON")
+	jsonOut := fs.Bool("json", false, "machine-readable summary")
 	plannerLabel := fs.String("llm", "deterministic@cartwright", "planner label")
 	llmBase := fs.String("llm-base-url", "", "OpenAI-compatible base URL (optional)")
 	llmModel := fs.String("llm-model", "gpt-4o-mini", "model name")
@@ -277,12 +279,23 @@ func run(ctx context.Context, args []string) error {
 		}
 	}
 
-	fmt.Printf("run %s: status=%s items=%d selected=%d total=%s findings=%d\n",
-		job.ID, state.Status, len(job.Items), len(state.Selections), state.Snapshot.Cart.Total, len(state.Findings))
-	if halted, reason := sw.Halted(); halted {
-		fmt.Println("kill switch:", reason)
+	if *jsonOut {
+		b, _ := json.Marshal(map[string]any{
+			"job": job.ID, "status": state.Status, "items": len(job.Items),
+			"selections": len(state.Selections), "total_cents": state.Snapshot.Cart.Total.Cents,
+			"findings": len(state.Findings), "trace": *out,
+		})
+		fmt.Println(string(b))
+	} else {
+		fmt.Printf("run %s: status=%s items=%d selected=%d total=%s findings=%d\n",
+			job.ID, state.Status, len(job.Items), len(state.Selections), state.Snapshot.Cart.Total, len(state.Findings))
 	}
-	fmt.Println("trace:", *out)
+	if !*jsonOut {
+		if halted, reason := sw.Halted(); halted {
+			fmt.Println("kill switch:", reason)
+		}
+		fmt.Println("trace:", *out)
+	}
 	return nil
 }
 
