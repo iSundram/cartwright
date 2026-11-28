@@ -378,7 +378,7 @@ internal/verify/   trace invariants
 internal/world/    sim, http and CDP implementations
 ```
 
-Judges can start with [docs/JUDGE.md](docs/JUDGE.md); see [RELEASE_NOTES.md](RELEASE_NOTES.md) for the full v1.0.0 summary; [docs/STOPS.md](docs/STOPS.md) lists every stop condition with its evidence. Full detail: [AGENT.md](AGENT.md), [SAFETY.md](SAFETY.md), [ARCHITECTURE.md](ARCHITECTURE.md), [THREAT_MODEL.md](THREAT_MODEL.md), [NEAR_MISS.md](NEAR_MISS.md) (six real bugs we found and fixed), [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and [SUBMISSION.md](SUBMISSION.md) (a requirement-to-evidence map).
+Judges can start with [docs/JUDGE.md](docs/JUDGE.md); [docs/RUBRIC.md](docs/RUBRIC.md) maps each scoring criterion to evidence; see [RELEASE_NOTES.md](RELEASE_NOTES.md) for the full v1.0.0 summary; [docs/STOPS.md](docs/STOPS.md) lists every stop condition with its evidence. Full detail: [AGENT.md](AGENT.md), [SAFETY.md](SAFETY.md), [ARCHITECTURE.md](ARCHITECTURE.md), [THREAT_MODEL.md](THREAT_MODEL.md), [NEAR_MISS.md](NEAR_MISS.md) (six real bugs we found and fixed), [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and [SUBMISSION.md](SUBMISSION.md) (a requirement-to-evidence map).
 
 Author: iSundram. Contributions and extension rules: [CONTRIBUTING.md](CONTRIBUTING.md).
 
