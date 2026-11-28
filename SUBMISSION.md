@@ -59,14 +59,15 @@ Every claim below points to something a judge can run or open. No claim rests on
 | +1 Guardrails | Closed tool registry (7 tools), HMAC capabilities, code policy engine, taint flow, integer-cent caps, exact host matching. `tests/escalation_test.go` attacks the registry, `tests/guardrail_pack_test.go` sends five attack vectors through the firewall/policy/registry, and `FuzzPolicyNeverAllowsForbidden` / `FuzzCapabilityDomainMatching` fuzz the gates. |
 | +1 Live monitoring | Terminal stream, SSE dashboard, Prometheus endpoint, interactive lab. |
 | +1 Kill switch | Web button, `--demo-halt`, signals, dead-man switch, and anomaly rules (off-domain attempt, repeated tool failures/vetoes/churn/cap denials). `traces/demo/killswitch.jsonl` shows a mid-run halt; `traces/demo/resume.jsonl` shows recovery. |
-| +1 Audit trail | SHA-256 hash chain, 10 strict invariants, an engine self-check `contract` event, deterministic replay hash, HTML report, approval packet linked to trace head. |
+| +1 Audit trail | SHA-256 hash chain, 10 strict invariants, an engine self-check `contract` event, deterministic replay hash, HTML report, approval packet linked to trace head, incident briefing, `traces/MANIFEST.sha256`. `cartwright scorecard` probes all four bonuses live. |
 
 ## Reliability evidence
 
 | Scenario | Evidence |
 |---|---|
 | Hostile page text | 18 trap cases × 3 worlds |
-| Flaky HTTP | `traces/demo/chaos.jsonl` (20% injected 503s, clean halt), `tests/http_world_test.go` |
+| Flaky HTTP | `traces/demo/chaos.jsonl` (20% injected 503s, clean halt), `traces/demo/deterministic-recovery.jsonl` (first three requests fail deterministically, retry absorbs them), `tests/http_world_test.go` |
+| Tight budget | `traces/demo/budget-stop.jsonl` (`--max-total 300`: expensive writes denied, only the actually-added line claimed, contract PASS) |
 | Crash | `traces/demo/resume.jsonl`, `TestCheckpointResumeCompletesRun` |
 | Bad input | `no-candidate` findings, `empty-input` findings, bounded quantity parsing |
 | Malicious model output | `tests/llm_test.go` rejects a proposed `pay` action before the engine |
