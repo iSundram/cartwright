@@ -218,12 +218,12 @@ Committed results: `tests/trap_results{,_http,_cdp}.json`, with matching traces.
 
 ```bash
 go run ./cmd/cartwright verify traces/demo/run.jsonl            # hash chain
-go run ./cmd/cartwright verify --strict traces/demo/run.jsonl   # + 10 invariants
+go run ./cmd/cartwright verify --strict traces/demo/run.jsonl   # + 11 invariants
 go run ./cmd/cartwright replay traces/demo/run.jsonl            # decision list
 go run ./cmd/cartwright replay --execute traces/demo/run.jsonl  # re-run and compare action hash
 ```
 
-`verify` recomputes every SHA-256 hash. `--strict` additionally checks invariants: no tool after halt, no tool without an allow decision, no forbidden tool, no scout writes, no cart write without critic approval, no off-domain tool, a clean stop, at least one action, an explicit halt event, and action/tool kind match. `--execute` re-runs the original trigger against the simulator and confirms the same action sequence. It is deterministic for the `run.jsonl` receipt; HTTP/Chromium/LLM receipts are verified by hash chain and invariants rather than byte-identical simulation replay.
+`verify` recomputes every SHA-256 hash. `--strict` additionally checks invariants: no tool after halt, no tool without an allow decision, no forbidden tool, no scout writes, no cart write without critic approval, no off-domain tool, a clean stop, at least one action, an explicit halt event, action/tool kind match, and a recomputed policy decision. `--execute` re-runs the original trigger against the simulator and confirms the same action sequence. It is deterministic for the `run.jsonl` receipt; HTTP/Chromium/LLM receipts are verified by hash chain and invariants rather than byte-identical simulation replay.
 
 ---
 

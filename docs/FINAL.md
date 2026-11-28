@@ -2,7 +2,7 @@
 
 Author: iSundram · Commit: see `traces/demo/fresh_clone.txt` · Track T4 · MIT
 
-After nine independent review passes, no must-fix items remain. Every finding was either fixed in code with a regression test or recorded as an explicit, documented limitation.
+After ten independent review passes, no must-fix items remain. Every finding was either fixed in code with a regression test or recorded as an explicit, documented limitation.
 
 ## Verification
 
@@ -26,13 +26,13 @@ go run ./cmd/cartwright scorecard
 
 | Question | Command / file |
 |---|---|
-| Does it act? | `cartwright replay traces/demo/run.jsonl` (12 tool calls, 3 cart writes) |
+| Does it act? | `cartwright replay traces/demo/run.jsonl` (13 tool calls, 3 cart writes) |
 | Does it stop itself? | `cartwright autonomy traces/demo/run.jsonl`, `docs/STOPS.md` |
 | Can a stranger run it? | `docs/JUDGE.md`, `traces/demo/fresh_clone.txt`, `.env.example` |
 | Can I watch it? | `demo-run.mp4` (57 s), `demo.mp4` (157 s), `cartwright lab` |
 | Can I read it? | `cartwright report`, `csv`, `incident`, `explain`, `audit`, `diff` |
 | Is it safe? | `cartwright tools`, `policy`, `scorecard`, `SAFETY.md`, `THREAT_MODEL.md`, `docs/safety.properties` |
-| What went wrong during development? | `NEAR_MISS.md` (10 real bugs and fixes) |
+| What went wrong during development? | `NEAR_MISS.md` (13 real bugs and fixes) |
 | How is it scored? | `docs/RUBRIC.md`, `SUBMISSION.md` |
 
 ## Known limitations (not hidden)

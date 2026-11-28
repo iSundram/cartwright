@@ -52,4 +52,5 @@ release: verify-all
 	@echo "release: verified, receipt bundle regenerated"
 
 clean:
-	rm -rf traces/demo/*.jsonl traces/trap/*.jsonl tests/trap_results.json
+	rm -f traces/demo/live.jsonl
+	rm -rf traces/lab traces/watch traces/video-tmp

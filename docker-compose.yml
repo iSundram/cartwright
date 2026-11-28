@@ -7,7 +7,7 @@ services:
 
   cartwright:
     build: .
-    command: ["run", "--input", "examples/weekly_shop.txt", "--out", "traces/demo/run.jsonl", "--terminal"]
+    command: ["run", "--input", "examples/weekly_shop.txt", "--out", "traces/demo/live.jsonl", "--terminal"]
     depends_on:
       - supplierd
     environment:

@@ -17,4 +17,4 @@ COPY internal/world/fixtures ./internal/world/fixtures
 COPY README.md AGENT.md SAFETY.md ./
 EXPOSE 8080
 ENTRYPOINT ["cartwright"]
-CMD ["run", "--input", "examples/weekly_shop.txt", "--out", "traces/demo/run.jsonl", "--terminal"]
+CMD ["run", "--input", "examples/weekly_shop.txt", "--out", "traces/demo/live.jsonl", "--terminal"]
