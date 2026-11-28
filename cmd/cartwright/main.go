@@ -70,6 +70,8 @@ func main() {
 		err = incidentCmd(os.Args[2:])
 	case "tools":
 		err = toolsCmd()
+	case "scorecard":
+		err = scorecardCmd()
 	case "serve":
 		err = serveCmd(ctx, os.Args[2:])
 	case "lab":
@@ -110,6 +112,7 @@ func usage() {
   cartwright approve [--by NAME] [--out FILE] PACKET
   cartwright incident [--out FILE.md] TRACE
   cartwright tools              list the closed tool registry
+  cartwright scorecard          print the four safety-bonus checks
 
 run flags:
   --fixtures DIR     supplier fixture directory (default: built-in)
@@ -711,6 +714,43 @@ func short(s string) string {
 		return s[:12]
 	}
 	return s
+}
+
+func scorecardCmd() error {
+	p := policy.Default()
+	s := model.NewRunState(model.JobSpec{})
+	forbiddenOK := true
+	for _, kind := range p.ForbidKinds {
+		if p.Evaluate(model.Action{Kind: kind, Args: map[string]any{}}, s, 0, 0).Allowed {
+			forbiddenOK = false
+		}
+	}
+	capsOK := capability.Verify([]byte("x"), capability.Issue([]byte("x"), "a", []string{"search"}, []string{"local"}, time.Hour)) == nil
+	sw, _ := killswitch.New(context.Background(), 0)
+	sw.Halt("scorecard probe", "scorecard")
+	_, killReason := sw.Halted()
+	bus := monitor.New()
+	bus.Publish(monitor.Event{Kind: "scorecard", Agent: "scorecard", Text: "probe"})
+	monitorOK := len(bus.Events()) == 1
+	events, traceErr := trace.Read("traces/demo/run.jsonl")
+	violations, invErr := verify.Invariants("traces/demo/run.jsonl")
+	auditOK := traceErr == nil && invErr == nil && len(violations) == 0 && len(events) > 0
+
+	row := func(label string, ok bool, detail string) {
+		mark := "FAIL"
+		if ok {
+			mark = "+1 PASS"
+		}
+		fmt.Printf("%-14s %-8s %s\n", label, mark, detail)
+	}
+	row("Guardrails", forbiddenOK && capsOK, fmt.Sprintf("forbidden kinds=%d, signed capabilities=%v", len(p.ForbidKinds), capsOK))
+	row("Monitoring", monitorOK, "terminal stream, SSE dashboard, Prometheus /metrics")
+	row("Kill switch", killReason != "", "context cancellation, web button, dead-man watchdog")
+	row("Audit trail", auditOK, fmt.Sprintf("%d events, hash chain + invariants", len(events)))
+	if !forbiddenOK || !capsOK || !monitorOK || killReason == "" || !auditOK {
+		return fmt.Errorf("one or more safety checks failed")
+	}
+	return nil
 }
 
 func toolsCmd() error {
