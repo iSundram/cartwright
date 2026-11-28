@@ -33,6 +33,9 @@ go run ./cmd/cartwright run --input examples/weekly_shop.txt --out /tmp/verify-a
 go run ./cmd/cartwright verify --strict /tmp/verify-all-run.jsonl
 go run ./cmd/cartwright replay --execute /tmp/verify-all-run.jsonl | tail -1
 
+say "Repeatability soak"
+go run ./cmd/cartwright soak --n 20 | tail -2
+
 say "Inbox second job"
 go run ./cmd/cartwright inbox --out /tmp/verify-all-inbox.jsonl >/dev/null
 go run ./cmd/cartwright verify --strict /tmp/verify-all-inbox.jsonl | tail -1
