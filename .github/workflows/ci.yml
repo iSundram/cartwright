@@ -21,3 +21,5 @@ jobs:
         run: go vet ./...
       - name: Unit, integration and trap tests
         run: go test ./... -race
+      - name: Secret scan
+        run: ./scripts/secret_scan.sh
