@@ -772,7 +772,7 @@ func soakCmd(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("soak", flag.ContinueOnError)
 	n := fs.Int("n", 20, "number of independent runs")
 	input := fs.String("input", "examples/weekly_shop.txt", "trigger file")
-	worldKind := fs.String("world", "sim", "sim|http")
+	worldKind := fs.String("world", "sim", "sim|http|cdp")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
