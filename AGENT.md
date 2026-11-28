@@ -83,6 +83,10 @@ All three produce the same `PageSnapshot` shape, so every safety check applies i
 - A dead-man switch halts the run if the heartbeat stops for 30 seconds.
 - `internal/engine/checkpoint.go` writes atomic JSON state. `cartwright run --resume FILE` rebuilds the world by replaying only the already-succeeded writes, then continues the remaining plan; `traces/demo/resume.jsonl` is the receipt.
 
+## Anomaly stop
+
+`internal/anomaly` independently watches the finding stream. An off-domain attempt, three tool failures, three critic vetoes, three supplier re-plans or three spend-cap denials halt the run immediately with a named reason. It is a second stop path beside the kill switch and the budgets.
+
 ## Audit
 
 `internal/trace` appends events to JSONL with a SHA-256 hash chain. `cartwright verify` recomputes the chain; `cartwright replay` prints a human-readable summary. Trap-pack traces are committed alongside results.

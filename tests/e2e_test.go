@@ -202,6 +202,41 @@ func TestSelfHealingReplanAfterFailedWrite(t *testing.T) {
 	}
 }
 
+type alwaysFailWorld struct{ world.World }
+
+func (f *alwaysFailWorld) AddToCart(context.Context, string, int) (model.PageSnapshot, error) {
+	return model.PageSnapshot{}, fmt.Errorf("supplier unavailable")
+}
+
+func TestAnomalyHaltsAfterRepeatedFailures(t *testing.T) {
+	ctx := context.Background()
+	job, _, _, err := inputs.Parse(ctx, "../examples/weekly_shop.txt", inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, _ := world.New("sim", "")
+	defer base.Close()
+	tw, _ := trace.NewWriter(filepath.Join(t.TempDir(), "run.jsonl"))
+	pol := policy.Default()
+	sw, runCtx := killswitch.New(ctx, 20*time.Second)
+	bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
+	eng := engine.New(engine.Config{
+		Job: job, World: &alwaysFailWorld{base}, Policy: pol, Writer: tw,
+		Bus: monitor.New(), Switch: sw, Budget: bud,
+	})
+	state, err := eng.Run(runCtx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Status != model.StatusHalted {
+		t.Fatalf("anomaly did not halt the run: %s", state.Status)
+	}
+	halted, reason := sw.Halted()
+	if !halted || !strings.Contains(reason, "repeated-tool-failures") {
+		t.Fatalf("wrong halt reason: %v %q", halted, reason)
+	}
+}
+
 func TestStopOnCriticalFinding(t *testing.T) {
 	ctx := context.Background()
 	job, _, _, err := inputs.Parse(ctx, "../examples/weekly_shop.txt", inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})

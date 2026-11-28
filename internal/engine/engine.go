@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/raptors/cartwright/internal/agents"
+	"github.com/raptors/cartwright/internal/anomaly"
 	"github.com/raptors/cartwright/internal/budget"
 	"github.com/raptors/cartwright/internal/capability"
 	"github.com/raptors/cartwright/internal/firewall"
@@ -527,6 +528,10 @@ func (e *Engine) record(kind, sev, detail string) {
 	_ = e.emit("finding", "engine", kind, nil, labelled, "", sev)
 	if e.cfg.StopOnCritical && sev == "critical" && !haltedNow(e.cfg.Switch) {
 		e.halt("critical-finding", "critical finding: "+detail)
+		return
+	}
+	if reason, tripped := anomaly.Check(e.state.Findings); tripped && !haltedNow(e.cfg.Switch) {
+		e.halt("anomaly", reason)
 	}
 }
 
