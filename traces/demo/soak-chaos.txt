@@ -1,0 +1,10 @@
+soak: 20 runs, 0 failures
+    3 × halted/3/119
+    1 × halted/3/2052
+    1 × halted/2/299
+   11 × halted/3/1026
+    1 × halted/0/0
+    2 × halted/2/468
+    1 × halted/2/349
+error: soak found inconsistent or failed runs
+exit status 1

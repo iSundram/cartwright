@@ -56,7 +56,8 @@ func NewHTTP(base string, fixturePath string) (World, error) {
 	}
 	// Test-account login. The sandbox deliberately uses fixed demo/demo creds.
 	// Login is retried too: a flaky server must not make the agent unrunnable.
-	err = w.retry.Do(context.Background(), func(int) error {
+	loginRetry := resilience.Retry{Attempts: 5, Base: 50 * time.Millisecond, Max: 2 * time.Second, Jitter: true}
+	err = loginRetry.Do(context.Background(), func(int) error {
 		resp, err := w.client.Get(base + "/login?user=demo&pass=demo")
 		if err != nil {
 			return err
