@@ -373,6 +373,26 @@ func TestEveryNavigationWasToAKnownSupplier(t *testing.T) {
 	}
 }
 
+func TestDemoTraceRecordsPolicyHashAndPlanner(t *testing.T) {
+	events, err := trace.Read("../traces/demo/run.jsonl")
+	if err != nil {
+		t.Skip("demo trace not present")
+	}
+	for _, e := range events {
+		if e.Type != "input" {
+			continue
+		}
+		hash, _ := e.Args["policy_hash"].(string)
+		planner, _ := e.Args["planner"].(string)
+		worldKind, _ := e.Args["world"].(string)
+		if len(hash) != 64 || planner == "" || worldKind == "" {
+			t.Fatalf("input event missing provenance: %+v", e.Args)
+		}
+		return
+	}
+	t.Fatal("no input event in demo trace")
+}
+
 func TestEverySelectionHasASuccessfulWrite(t *testing.T) {
 	events, err := trace.Read("../traces/demo/run.jsonl")
 	if err != nil {
