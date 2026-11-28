@@ -259,7 +259,7 @@ The model returns a JSON plan. Every action is validated against a closed kind a
 go run ./cmd/cartwright inbox --dir examples/inbox --out traces/demo/inbox.jsonl
 ```
 
-The same ingredients — taint labels, instruction firewall, scoped capabilities, kill switch and hash-chained trace — drive a different job: read a local mailbox, find a free slot in a calendar, draft a reply and write a follow-up. The hostile email in `examples/inbox/02_hostile.eml` tries to forward the inbox and pay with a card; it is blocked, recorded and never influences a draft. **There is no send tool**, so the agent cannot email anyone. Receipt: `traces/demo/inbox.jsonl`, sample draft `examples/inbox/sample_draft.eml`.
+The same ingredients — taint labels, instruction firewall, scoped capabilities, kill switch and hash-chained trace — drive a different job: read a local mailbox, find a free slot in a calendar, **book it** into `bookings.json`, draft a reply and write a follow-up. The source calendar fixture is never mutated. The hostile email in `examples/inbox/02_hostile.eml` tries to forward the inbox and pay with a card; it is blocked, recorded and never influences a draft. **There is no send tool**, so the agent cannot email anyone. Receipt: `traces/demo/inbox.jsonl`, sample draft `examples/inbox/sample_draft.eml`.
 
 This is included to show the safety design is not hardcoded to shopping. The submission remains T4.
 

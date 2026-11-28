@@ -103,6 +103,29 @@ func (w *World) Draft(ctx context.Context, to, subject, body string) error {
 	return os.WriteFile(filepath.Join(w.Outbox, name), []byte(content), 0o644)
 }
 
+// Book adds a slot to the local calendar. It is reversible: a test fixture
+// can be reset by restoring calendar.json.
+func (w *World) Book(ctx context.Context, slot Slot) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// Never mutate the fixture: bookings go to a separate, inspectable file.
+	var c Calendar
+	b, err := os.ReadFile(filepath.Join(w.Dir, "calendar.json"))
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(b, &c); err != nil {
+		return err
+	}
+	c.Busy = append(c.Busy, slot)
+	out, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(w.Dir, "bookings.json"), append(out, '\n'), 0o644)
+}
+
 func (w *World) FollowUp(ctx context.Context, text string) error {
 	if err := ctx.Err(); err != nil {
 		return err
