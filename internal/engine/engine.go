@@ -282,6 +282,11 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 		_ = e.emit("critic", e.critic.Name(), a.Kind, nil, fmt.Sprintf("%v %s", ok, why), "", "")
 		if !ok {
 			e.record("critic-veto", "critical", a.Kind+" vetoed: "+why)
+			if a.Kind == model.ActCartAdd {
+				if itemID, ok := a.Args["item_id"].(string); ok {
+					delete(e.state.Selections, itemID)
+				}
+			}
 			e.state.Step++
 			continue
 		}
