@@ -1,0 +1,2 @@
+soak: 300 runs, 0 failures
+  300 × halted/3/1026
