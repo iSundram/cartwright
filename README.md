@@ -25,7 +25,7 @@ Manual equivalent:
 ```bash
 go run ./cmd/cartwright run \
   --input examples/weekly_shop.txt \
-  --out traces/demo/run.jsonl \
+  --out traces/demo/live.jsonl \
   --terminal
 ```
 
@@ -34,7 +34,7 @@ Expected shape:
 ```
 run job_…: status=halted items=4 selected=3 total=USD10.26 findings=36
 kill switch: checkout reached by policy; awaiting human approval
-trace: traces/demo/run.jsonl
+trace: traces/demo/live.jsonl (gitignored; committed receipts stay immutable)
 ```
 
 Evidence from a **fresh clone** of the public repo (no cache warmed, no browser, no keys): [`traces/demo/fresh_clone.txt`](traces/demo/fresh_clone.txt).

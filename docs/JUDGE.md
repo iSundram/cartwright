@@ -11,7 +11,7 @@ go run ./cmd/cartwright doctor
 make demo
 ```
 
-Expected: `status=halted items=4 selected=3 total=USD10.26`, zero human input, trace at `traces/demo/run.jsonl`.
+Expected: `status=halted items=4 selected=3 total=USD10.26`, zero human input, trace at gitignored `traces/demo/live.jsonl`. The committed `traces/demo/run.jsonl` and its signed receipts are immutable evidence and are not overwritten by this command.
 
 ## 2. Watch it
 

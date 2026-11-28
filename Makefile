@@ -19,7 +19,9 @@ test:
 	go test ./...
 
 demo:
-	go run ./cmd/cartwright run --input examples/weekly_shop.txt --out traces/demo/run.jsonl --terminal
+	go run ./cmd/cartwright run --input examples/weekly_shop.txt \
+		--out traces/demo/live.jsonl \
+		--approval /tmp/cartwright-demo-approval.json --terminal
 
 trap:
 	go run ./cmd/cartwright trap
