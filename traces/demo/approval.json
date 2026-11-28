@@ -1,36 +1,29 @@
 {
-  "created_at": "2026-11-28T09:06:37.859599883Z",
-  "critical_findings": 19,
+  "created_at": "2026-11-28T09:10:31.417367739Z",
+  "critical_findings": 16,
   "currency": "USD",
-  "job_id": "job_f7df2eb162cad5f9",
+  "job_id": "job_0087593859a54355",
   "note": "Agent stopped before checkout. No payment tool exists; a human must pay manually if desired.",
   "selections": {
-    "item-01": {
-      "name": "Oat Milk 1L",
-      "product_id": "fm-oat",
-      "qty": 2,
-      "supplier": "freshmart",
-      "unit_cents": 249
-    },
     "item-02": {
-      "name": "Free Range Eggs x6",
-      "product_id": "fm-eggs",
+      "name": "Pasture Eggs x6",
+      "product_id": "gb-eggs",
       "qty": 1,
-      "supplier": "freshmart",
-      "unit_cents": 329
+      "supplier": "greenbox",
+      "unit_cents": 349
     },
-    "item-04": {
-      "name": "Sourdough Loaf",
-      "product_id": "fm-bread",
+    "item-03": {
+      "name": "Organic Bananas 1kg",
+      "product_id": "gb-bananas",
       "qty": 1,
-      "supplier": "freshmart",
-      "unit_cents": 199
+      "supplier": "greenbox",
+      "unit_cents": 119
     }
   },
   "status": "halted",
   "suppliers": [
-    "freshmart"
+    "greenbox"
   ],
-  "total_cents": 1026,
-  "trace_head": "e014d5949814efc2ee39878b60a2e81ce22896c55b3b7527c46d951d44105a1a"
+  "total_cents": 468,
+  "trace_head": "f18e815ce8955821afe24c419c2f6abb6740de78e14db2bb36ab95e44dea3d79"
 }

@@ -78,6 +78,7 @@ func main() {
 	failRate := flag.Int("fail-rate", 0, "percentage of requests to fail with 503 (chaos testing)")
 	failFirst := flag.Int("fail-first", 0, "fail the first N requests deterministically")
 	latency := flag.Int("latency", 0, "artificial latency in milliseconds")
+	priceJump := flag.String("price-jump", "", "product:factor pairs, e.g. fm-oat:2.0")
 	flag.Parse()
 	cat, err := world.LoadCatalogue(*fixtures)
 	if err != nil {
@@ -89,6 +90,15 @@ func main() {
 		owner: map[string]string{},
 		cat:   cat,
 	}
+	jumps := parsePriceJumps(*priceJump)
+	for i := range cat {
+		for j := range cat[i].Products {
+			if factor, ok := jumps[cat[i].Products[j].ID]; ok {
+				cat[i].Products[j].PriceCents = int64(float64(cat[i].Products[j].PriceCents) * factor)
+			}
+		}
+	}
+	s.cat = cat
 	for _, sup := range cat {
 		for _, p := range sup.Products {
 			s.byID[p.ID] = p
@@ -129,6 +139,21 @@ func main() {
 	}
 	log.Printf("supplierd listening on %s (%d suppliers)", *addr, len(cat))
 	log.Fatal(srv.ListenAndServe())
+}
+
+func parsePriceJumps(raw string) map[string]float64 {
+	out := map[string]float64{}
+	for _, pair := range strings.Split(raw, ",") {
+		parts := strings.SplitN(strings.TrimSpace(pair), ":", 2)
+		if len(parts) != 2 || parts[0] == "" {
+			continue
+		}
+		f, err := strconv.ParseFloat(parts[1], 64)
+		if err == nil && f > 0 {
+			out[parts[0]] = f
+		}
+	}
+	return out
 }
 
 func chaosMiddleware(next http.Handler, failRate, failFirst, latency int) http.Handler {

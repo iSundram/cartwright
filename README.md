@@ -255,6 +255,17 @@ go run ./cmd/cartwright run --input examples/weekly_shop.txt \
 
 Each run persists observed prices. A jump above 30% becomes a `price-jump` finding on the next run. Memory is detection only — it never changes the caps, the critic's decision or the chosen product. The default run stays stateless.
 
+A reproducible two-run proof against the real HTTP sandbox:
+
+```bash
+go run ./cmd/supplierd --addr :8084
+CARTWRIGHT_SUPPLIER_URL=http://127.0.0.1:8084 \
+  go run ./cmd/cartwright run --input examples/weekly_shop.txt --world http --memory /tmp/prices.json
+# restart supplierd with: --price-jump fm-oat:2.0, then run the same command again
+```
+
+The second trace records `fm-oat jumped from USD2.49 to USD4.98` and the agent refuses the now-over-cap product. Receipt: `traces/demo/price-jump.jsonl`.
+
 ## Optional hosted LLM planner
 
 The deterministic planner is the default. To use an OpenAI-compatible endpoint:
