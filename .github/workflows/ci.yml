@@ -27,3 +27,9 @@ jobs:
           go tool cover -func=coverage.out | tail -1
       - name: Secret scan
         run: ./scripts/secret_scan.sh
+      - name: Docs, identity and audit artifacts
+        run: |
+          python3 scripts/check_links.py
+          python3 scripts/validate_traces.py
+          ./scripts/check_identity.sh
+          sha256sum -c traces/MANIFEST.sha256 | tail -1
