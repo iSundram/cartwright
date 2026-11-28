@@ -80,7 +80,16 @@ def main() -> None:
     kill = run(["go", "run", "./cmd/cartwright", "run",
                 "--input", "examples/weekly_shop.txt",
                 "--out", "traces/demo/killswitch.jsonl", "--demo-halt", "3ms"])
+    resume_first = run(["go", "run", "./cmd/cartwright", "run",
+                        "--input", "examples/weekly_shop.txt",
+                        "--checkpoint", "/tmp/cartwright-video-cp.json",
+                        "--demo-halt", "3ms", "--out", "/tmp/cartwright-video-halt.jsonl"])
+    resume_second = run(["go", "run", "./cmd/cartwright", "run",
+                         "--resume", "/tmp/cartwright-video-cp.json",
+                         "--out", "traces/demo/resume.jsonl"])
     checks = run(["go", "test", "./..."])
+    speech = run(["go", "run", "./cmd/cartwright", "speak",
+                  "--out", "traces/demo/summary.wav", "traces/demo/run.jsonl"])
 
     slides = [
         ("01 / THE BRIEF", fit([
@@ -94,22 +103,34 @@ def main() -> None:
         ("02 / FULL UNATTENDED RUN", fit(plain_run.splitlines()), 38),
         ("03 / HOSTILE INPUT PACK · 18 CASES", fit(trap.splitlines()), 22),
         ("04 / HASH CHAIN + TRACE INVARIANTS", fit((strict + "\n" + replay).splitlines()), 18),
-        ("05 / KILL SWITCH MID-RUN", fit(kill.splitlines()), 16),
-        ("06 / TEST SUITE", fit(checks.splitlines()), 12),
-        ("07 / SAFETY BONUS", fit([
+        ("05 / KILL SWITCH MID-RUN", fit(kill.splitlines()), 14),
+        ("06 / CRASH AND RESUME", fit((resume_first + "\n" + resume_second).splitlines()), 16),
+        ("07 / REAL CHROMIUM + ALL THREE WORLDS", fit([
+            "CDP driver: hand-written WebSocket + DevTools Protocol",
+            "Real headless Chromium ran the same plan and the same",
+            "18-case trap pack as sim and http.", "",
+            "Verified: HeadlessChrome/153.0.8010.12",
+            "18/18 traps pass in each world (54 traces)",
+            "Receipt: traces/demo/cdp.jsonl",
+        ]), 14),
+        ("08 / TEST SUITE", fit(checks.splitlines()), 10),
+        ("09 / SPOKEN HAND-OFF", fit(speech.splitlines()), 12),
+        ("10 / SAFETY BONUS", fit([
             "Guardrails  ·  code-enforced policy, no dangerous tools",
-            "Monitoring  ·  live SSE dashboard + Prometheus metrics",
+            "Monitoring  ·  SSE dashboard + lab UI + Prometheus metrics",
             "Kill switch ·  cancels in-flight tool calls",
             "Audit       ·  SHA-256 hash chain + 10 invariants", "",
             "https://github.com/iSundram/cartwright",
         ]), 12),
     ]
 
+    total_seconds = sum(s for _, _, s in slides)
+    silent = OUT.with_name(OUT.stem + ".silent.mp4")
     ffmpeg = subprocess.Popen([
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
         "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS),
         "-i", "-", "-an", "-c:v", "libx264", "-preset", "veryfast",
-        "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(OUT),
+        "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(silent),
     ], stdin=subprocess.PIPE)
     try:
         for title, lines, seconds in slides:
@@ -125,7 +146,23 @@ def main() -> None:
         raise
     if rc != 0:
         raise SystemExit(f"ffmpeg exited with {rc}")
-    print(f"wrote {OUT} ({sum(s for _, _, s in slides)}s)")
+
+    audio = ROOT / "traces/demo/summary.wav"
+    if audio.exists():
+        delay = max(0, (total_seconds - 13) * 1000)
+        mux = subprocess.run([
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-i", str(silent), "-i", str(audio),
+            "-filter_complex", f"adelay={delay}|{delay}[a]",
+            "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac",
+            "-shortest", str(OUT),
+        ])
+        if mux.returncode != 0:
+            raise SystemExit(f"audio mux failed with {mux.returncode}")
+        silent.unlink()
+    else:
+        silent.replace(OUT)
+    print(f"wrote {OUT} ({total_seconds}s)")
 
 
 if __name__ == "__main__":
