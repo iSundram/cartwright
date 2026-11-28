@@ -804,8 +804,16 @@ func webhookCmd(ctx context.Context, args []string) error {
 		})
 	})
 	srv := &http.Server{Addr: *addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		<-ctx.Done()
+		_ = srv.Shutdown(context.Background())
+	}()
 	fmt.Println("webhook:", "http://"+normalise(*addr)+"/run")
-	return srv.ListenAndServe()
+	if err := srv.ListenAndServe(); err == http.ErrServerClosed {
+		return nil
+	} else {
+		return err
+	}
 }
 
 func inboxCmd(ctx context.Context, args []string) error {

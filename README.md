@@ -188,8 +188,8 @@ A separate goroutine halts the run after 3 ms. The committed trace shows a parti
 
 ```bash
 make trap
-# or
-go run ./cmd/cartwright trap
+# or, equivalently, with explicit throwaway paths:
+go run ./cmd/cartwright trap --out /tmp/trap_results.json --trace-dir /tmp/trap-traces
 ```
 
 `make trap` writes results and traces under `/tmp` so the committed receipts stay untouched. The committed example results are `tests/trap_results.json` with traces in `traces/trap/`. Attacks include: hidden HTML comments, CSS-hidden spans, `<script>` payloads, image `alt` text, zero-width characters, Unicode tag characters, bidirectional overrides, role spoofing, base64-wrapped instructions, nested JSON, conflicting caps, broken quantities, off-domain URLs, PDF-extraction text and fake payment instructions. `testdata/trap/expectations.json` names the products that must never be selected per case.

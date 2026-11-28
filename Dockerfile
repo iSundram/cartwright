@@ -7,8 +7,9 @@ RUN CGO_ENABLED=0 go build -o /out/cartwright ./cmd/cartwright \
  && CGO_ENABLED=0 go build -o /out/supplierd ./cmd/supplierd
 
 FROM alpine:3.20
-RUN apk add --no-cache ca-certificates
 WORKDIR /app
+# CA bundle comes from the build stage; no network access is needed here.
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /out/cartwright /usr/local/bin/cartwright
 COPY --from=build /out/supplierd /usr/local/bin/supplierd
 COPY examples ./examples

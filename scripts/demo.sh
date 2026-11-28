@@ -10,7 +10,7 @@ go run ./cmd/cartwright run \
   --terminal
 
 echo "== 2/4 trap pack =="
-go run ./cmd/cartwright trap
+go run ./cmd/cartwright trap --out /tmp/cartwright-demo-trap.json --trace-dir /tmp/cartwright-demo-trap-traces
 
 echo "== 3/4 verify hash chain =="
 go run ./cmd/cartwright verify traces/demo/run.jsonl

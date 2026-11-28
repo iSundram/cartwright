@@ -69,7 +69,8 @@ go run ./cmd/cartwright watch --input examples/weekly_shop.txt --once --out-dir 
 go run ./cmd/cartwright verify --strict /tmp/verify-all-watch/*.jsonl | tail -1
 
 say "Webhook trigger"
-go run ./cmd/cartwright webhook --addr :9097 --out-dir /tmp/verify-all-webhook-traces >/tmp/verify-all-webhook.log 2>&1 &
+go build -o /tmp/verify-all-cartwright ./cmd/cartwright
+/tmp/verify-all-cartwright webhook --addr :9097 --out-dir /tmp/verify-all-webhook-traces >/tmp/verify-all-webhook.log 2>&1 &
 WEBHOOK_PID=$!
 trap 'kill $WEBHOOK_PID 2>/dev/null || true' EXIT
 sleep 2

@@ -52,7 +52,7 @@ go run ./cmd/cartwright soak --n 100
 ## 5. Try the hostile inputs
 
 ```bash
-go run ./cmd/cartwright trap
+go run ./cmd/cartwright trap --out /tmp/judge-trap.json --trace-dir /tmp/judge-trap-traces
 cat tests/trap_results.json | head -40
 ```
 
