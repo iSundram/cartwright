@@ -79,6 +79,15 @@ func TestEndToEndRun(t *testing.T) {
 	if len(events) < 20 {
 		t.Fatalf("trace too short: %d events", len(events))
 	}
+	contract := ""
+	for _, e := range events {
+		if e.Type == "contract" {
+			contract = e.Detail
+		}
+	}
+	if !strings.HasPrefix(contract, "PASS") {
+		t.Fatalf("stop contract did not pass: %q", contract)
+	}
 }
 
 func TestCheckpointResumeCompletesRun(t *testing.T) {

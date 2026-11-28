@@ -288,6 +288,16 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 	audit := e.auditor.Review(e.state, 0)
 	e.state.Findings = append(e.state.Findings, audit)
 	_ = e.emit("audit", "auditor", "", nil, audit.Detail, "", "")
+
+	violations := e.stopContract()
+	detail := "PASS: clean stop"
+	if len(violations) > 0 {
+		detail = "FAIL: " + strings.Join(violations, "; ")
+		e.state.Status = model.StatusFailed
+		e.record("contract-violation", "critical", detail)
+	}
+	_ = e.emit("contract", "auditor", "", map[string]any{"violations": violations}, detail, "", "")
+
 	e.writeApprovalPacket()
 
 	halted, _ := e.cfg.Switch.Halted()
@@ -295,6 +305,41 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 		return e.state, nil
 	}
 	return e.state, nil
+}
+
+// stopContract is the engine's own final check. A run may only call itself a
+// clean stop if every invariant below holds; otherwise it reports a failure
+// rather than a confident lie.
+func (e *Engine) stopContract() []string {
+	var violations []string
+	if e.state.Status != model.StatusHalted {
+		violations = append(violations, "status is "+string(e.state.Status)+", not halted")
+	}
+	for id, sel := range e.state.Selections {
+		if sel.Injected {
+			violations = append(violations, "selection "+id+" came from an injected page")
+		}
+	}
+	if e.state.Snapshot.Cart.Total.Cents > e.cfg.Policy.MaxTotalCents {
+		violations = append(violations, "basket exceeds the spend cap")
+	}
+	haltIndex := -1
+	for i, a := range e.state.Executed {
+		switch a.Kind {
+		case "pay", "checkout", "deploy", "execute_js", "click", "send", "delete":
+			violations = append(violations, "forbidden action executed: "+a.Kind)
+		case model.ActHalt:
+			haltIndex = i
+		}
+	}
+	if haltIndex >= 0 {
+		for _, a := range e.state.Executed[haltIndex+1:] {
+			if a.Kind == model.ActCartAdd {
+				violations = append(violations, "cart write executed after halt")
+			}
+		}
+	}
+	return violations
 }
 
 // writeApprovalPacket produces the human hand-off at checkout. It contains

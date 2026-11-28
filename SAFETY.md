@@ -49,6 +49,8 @@ The demo trace `traces/demo/killswitch.jsonl` shows a mid-run halt. The terminal
 
 ## 4. Audit trail (+1)
 
+Before declaring a clean stop, the engine checks its own stop contract: status is halted, no selection came from an injected page, the basket is within the cap, no forbidden action was executed, and no cart write happened after the halt. A violation flips the run to `failed` and is recorded as a critical finding instead of being hidden in a success message.
+
 Every run appends a hash-chained JSONL trace: `internal/trace` stores sequence, timestamp, type, agent, tool, arguments, result summary, policy decision, taint labels, cost and detail. Each event hashes its predecessor, so any edit breaks the chain from that point onward.
 
 ```bash

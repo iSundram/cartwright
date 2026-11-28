@@ -83,6 +83,10 @@ All three produce the same `PageSnapshot` shape, so every safety check applies i
 - A dead-man switch halts the run if the heartbeat stops for 30 seconds.
 - `internal/engine/checkpoint.go` writes atomic JSON state. `cartwright run --resume FILE` rebuilds the world by replaying only the already-succeeded writes, then continues the remaining plan; `traces/demo/resume.jsonl` is the receipt.
 
+## Stop contract
+
+`Engine.stopContract` runs after the audit and before the approval packet. It asserts: halted status, no injected selections, basket within cap, no forbidden action executed, and no cart write after the halt. The result is a `contract` event with `PASS` or a list of violations; a violation changes the status to `failed`.
+
 ## Anomaly stop
 
 `internal/anomaly` independently watches the finding stream. An off-domain attempt, three tool failures, three critic vetoes, three supplier re-plans or three spend-cap denials halt the run immediately with a named reason. It is a second stop path beside the kill switch and the budgets.

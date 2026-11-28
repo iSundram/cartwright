@@ -59,7 +59,7 @@ Every claim below points to something a judge can run or open. No claim rests on
 | +1 Guardrails | Closed tool registry (7 tools), HMAC capabilities, code policy engine, taint flow, integer-cent caps, exact host matching. `tests/escalation_test.go` attacks the registry; `FuzzPolicyNeverAllowsForbidden` and `FuzzCapabilityDomainMatching` fuzz the gates. |
 | +1 Live monitoring | Terminal stream, SSE dashboard, Prometheus endpoint, interactive lab. |
 | +1 Kill switch | Web button, `--demo-halt`, signals, dead-man switch, and anomaly rules (off-domain attempt, repeated tool failures/vetoes/churn/cap denials). `traces/demo/killswitch.jsonl` shows a mid-run halt; `traces/demo/resume.jsonl` shows recovery. |
-| +1 Audit trail | SHA-256 hash chain, 10 strict invariants, deterministic replay hash, HTML report, approval packet linked to trace head. |
+| +1 Audit trail | SHA-256 hash chain, 10 strict invariants, an engine self-check `contract` event, deterministic replay hash, HTML report, approval packet linked to trace head. |
 
 ## Reliability evidence
 
