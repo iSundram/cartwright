@@ -1066,8 +1066,17 @@ func labCmd(ctx context.Context, args []string) error {
 	}
 	sw, _ := killswitch.New(ctx, 0)
 	bus := monitor.New()
+	sem := make(chan struct{}, 1)
 	bus.SetRunner(func(runCtx context.Context, trigger, worldKind string) error {
-		return labRun(runCtx, bus, sw, trigger, worldKind)
+		select {
+		case sem <- struct{}{}:
+			defer func() { <-sem }()
+		default:
+			return fmt.Errorf("a lab run is already in progress")
+		}
+		bounded, cancel := context.WithTimeout(runCtx, 60*time.Second)
+		defer cancel()
+		return labRun(bounded, bus, sw, trigger, worldKind)
 	})
 	bus.Publish(monitor.Event{Kind: "info", Agent: "lab", Text: "lab ready — choose a trigger and press RUN AGENT"})
 	fmt.Println("lab:", "http://"+normalise(*addr))
