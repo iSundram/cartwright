@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/raptors/cartwright/internal/world"
@@ -75,6 +76,7 @@ func main() {
 	addr := flag.String("addr", ":8081", "listen address")
 	fixtures := flag.String("fixtures", "", "fixture directory (default: embedded)")
 	failRate := flag.Int("fail-rate", 0, "percentage of requests to fail with 503 (chaos testing)")
+	failFirst := flag.Int("fail-first", 0, "fail the first N requests deterministically")
 	latency := flag.Int("latency", 0, "artificial latency in milliseconds")
 	flag.Parse()
 	cat, err := world.LoadCatalogue(*fixtures)
@@ -123,16 +125,24 @@ func main() {
 	})
 
 	srv := &http.Server{
-		Addr: *addr, Handler: chaosMiddleware(mux, *failRate, *latency), ReadHeaderTimeout: 5 * time.Second,
+		Addr: *addr, Handler: chaosMiddleware(mux, *failRate, *failFirst, *latency), ReadHeaderTimeout: 5 * time.Second,
 	}
 	log.Printf("supplierd listening on %s (%d suppliers)", *addr, len(cat))
 	log.Fatal(srv.ListenAndServe())
 }
 
-func chaosMiddleware(next http.Handler, failRate, latency int) http.Handler {
+func chaosMiddleware(next http.Handler, failRate, failFirst, latency int) http.Handler {
+	var seen int64
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if latency > 0 {
 			time.Sleep(time.Duration(latency) * time.Millisecond)
+		}
+		n := atomic.AddInt64(&seen, 1)
+		if failFirst > 0 && n <= int64(failFirst) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"error":"chaos: deterministic failure"}`))
+			return
 		}
 		if failRate > 0 && rand.Intn(100) < failRate {
 			w.Header().Set("Content-Type", "application/json")
