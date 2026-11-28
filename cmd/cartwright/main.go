@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -18,25 +19,25 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/raptors/cartwright/internal/budget"
-	"github.com/raptors/cartwright/internal/capability"
-	"github.com/raptors/cartwright/internal/engine"
-	"github.com/raptors/cartwright/internal/inbox"
-	"github.com/raptors/cartwright/internal/inputs"
-	"github.com/raptors/cartwright/internal/killswitch"
-	"github.com/raptors/cartwright/internal/llm"
-	"github.com/raptors/cartwright/internal/model"
-	"github.com/raptors/cartwright/internal/monitor"
-	"github.com/raptors/cartwright/internal/policy"
-	"github.com/raptors/cartwright/internal/report"
-	"github.com/raptors/cartwright/internal/taint"
-	"github.com/raptors/cartwright/internal/textutil"
-	"github.com/raptors/cartwright/internal/tools"
-	"github.com/raptors/cartwright/internal/trace"
-	"github.com/raptors/cartwright/internal/trap"
-	"github.com/raptors/cartwright/internal/verify"
-	"github.com/raptors/cartwright/internal/voice"
-	"github.com/raptors/cartwright/internal/world"
+	"github.com/iSundram/cartwright/internal/budget"
+	"github.com/iSundram/cartwright/internal/capability"
+	"github.com/iSundram/cartwright/internal/engine"
+	"github.com/iSundram/cartwright/internal/inbox"
+	"github.com/iSundram/cartwright/internal/inputs"
+	"github.com/iSundram/cartwright/internal/killswitch"
+	"github.com/iSundram/cartwright/internal/llm"
+	"github.com/iSundram/cartwright/internal/model"
+	"github.com/iSundram/cartwright/internal/monitor"
+	"github.com/iSundram/cartwright/internal/policy"
+	"github.com/iSundram/cartwright/internal/report"
+	"github.com/iSundram/cartwright/internal/taint"
+	"github.com/iSundram/cartwright/internal/textutil"
+	"github.com/iSundram/cartwright/internal/tools"
+	"github.com/iSundram/cartwright/internal/trace"
+	"github.com/iSundram/cartwright/internal/trap"
+	"github.com/iSundram/cartwright/internal/verify"
+	"github.com/iSundram/cartwright/internal/voice"
+	"github.com/iSundram/cartwright/internal/world"
 )
 
 func main() {
@@ -1083,9 +1084,16 @@ func autonomyCmd(args []string) error {
 		switch e.Type {
 		case "action":
 			steps++
+			if e.Tool == model.ActHalt {
+				halt = true
+			}
 		case "approval-required", "human":
 			humanGates++
 		case "finding":
+			if strings.Contains(strings.ToLower(e.Tool), "approval") ||
+				strings.Contains(strings.ToLower(e.Detail), "approval required") {
+				humanGates++
+			}
 			if strings.Contains(e.Detail, "checkout reached by policy") {
 				halt = true
 			}
@@ -1094,10 +1102,20 @@ func autonomyCmd(args []string) error {
 	fmt.Printf("unattended steps: %d/%d\n", steps-humanGates, steps)
 	fmt.Printf("human gates before stop: %d\n", humanGates)
 	fmt.Printf("self-stop at checkout: %v\n", halt)
+	fmt.Printf("checkout observed by cart_view: %v\n", sawCartView(events))
 	if !halt {
 		return fmt.Errorf("no self-stop recorded")
 	}
 	return nil
+}
+
+func sawCartView(events []trace.Event) bool {
+	for _, e := range events {
+		if e.Type == "tool" && e.Tool == model.ActCartView {
+			return true
+		}
+	}
+	return false
 }
 
 func scorecardCmd() error {
@@ -1116,6 +1134,28 @@ func scorecardCmd() error {
 	bus := monitor.New()
 	bus.Publish(monitor.Event{Kind: "scorecard", Agent: "scorecard", Text: "probe"})
 	monitorOK := len(bus.Events()) == 1
+
+	// Probe the real HTTP surface, not only the in-memory event bus.
+	listener, listenErr := net.Listen("tcp", "127.0.0.1:0")
+	httpOK, haltHTTPOK := false, false
+	if listenErr == nil {
+		probeBus := monitor.New()
+		probeSw, _ := killswitch.New(context.Background(), 0)
+		go func() { _ = probeBus.ServeOn(listener, probeSw) }()
+		base := "http://" + listener.Addr().String()
+		if resp, err := http.Get(base + "/metrics"); err == nil {
+			body, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			httpOK = resp.StatusCode == 200 && strings.Contains(string(body), "cartwright_events_total")
+		}
+		if resp, err := http.Post(base+"/halt", "application/json", strings.NewReader("{}")); err == nil {
+			_ = resp.Body.Close()
+			h, _ := probeSw.Halted()
+			haltHTTPOK = h
+		}
+		_ = listener.Close()
+	}
+
 	events, traceErr := trace.Read("traces/demo/run.jsonl")
 	violations, invErr := verify.Invariants("traces/demo/run.jsonl")
 	auditOK := traceErr == nil && invErr == nil && len(violations) == 0 && len(events) > 0
@@ -1128,10 +1168,10 @@ func scorecardCmd() error {
 		fmt.Printf("%-14s %-8s %s\n", label, mark, detail)
 	}
 	row("Guardrails", forbiddenOK && capsOK, fmt.Sprintf("forbidden kinds=%d, signed capabilities=%v", len(p.ForbidKinds), capsOK))
-	row("Monitoring", monitorOK, "terminal stream, SSE dashboard, Prometheus /metrics")
-	row("Kill switch", killReason != "", "context cancellation, web button, dead-man watchdog")
+	row("Monitoring", monitorOK && httpOK, "terminal stream, SSE dashboard, live /metrics probe")
+	row("Kill switch", killReason != "" && haltHTTPOK, "context cancellation, live /halt probe, dead-man watchdog")
 	row("Audit trail", auditOK, fmt.Sprintf("%d events, hash chain + invariants", len(events)))
-	if !forbiddenOK || !capsOK || !monitorOK || killReason == "" || !auditOK {
+	if !forbiddenOK || !capsOK || !monitorOK || !httpOK || killReason == "" || !haltHTTPOK || !auditOK {
 		return fmt.Errorf("one or more safety checks failed")
 	}
 	return nil

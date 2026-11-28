@@ -8,7 +8,7 @@ import (
 	"context"
 	"os"
 
-	"github.com/raptors/cartwright/internal/model"
+	"github.com/iSundram/cartwright/internal/model"
 )
 
 type SupplierInfo struct {
@@ -27,7 +27,7 @@ type World interface {
 }
 
 // New returns the deterministic simulator by default. Set
-// CARTWRIGHT_WORLD=chrome (built with -tags chrome) for real Chromium.
+// CARTWRIGHT_WORLD=cdp (built with -tags cdp) for real Chromium.
 func New(kind string, fixturePath string) (World, error) {
 	switch kind {
 	case "http":

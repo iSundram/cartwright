@@ -26,9 +26,18 @@ go test ./tests -run '^$' -fuzz FuzzPolicyNeverAllowsForbidden -fuzztime 2s >/de
 go test ./tests -run '^$' -fuzz FuzzCapabilityDomainMatching -fuzztime 2s >/dev/null
 go test ./tests -run '^$' -fuzz FuzzEngineHostileTrigger -fuzztime 2s >/dev/null
 
-say "Cross-world agreement (needs supplierd + Chromium)"
+say "CDP driver (fake DevTools endpoint; no browser needed)"
 go test -tags cdp ./tests -run TestCDPWorldAgainstFakeDevTools -v | tail -4
-go test -tags cdp ./tests -run TestAllWorldsAgree -v | tail -6
+
+LIVE=0
+if curl -sf --max-time 2 http://127.0.0.1:8081/health >/dev/null 2>&1 &&
+   curl -sf --max-time 2 http://127.0.0.1:9222/json/version >/dev/null 2>&1; then
+  LIVE=1
+  say "Cross-world agreement (live supplierd + Chromium detected)"
+  go test -tags cdp ./tests -run TestAllWorldsAgree -v | tail -6
+else
+  echo "SKIP live cross-world test: start supplierd and Chromium with scripts/cdp.sh"
+fi
 
 say "Benchmarks"
 go test ./tests -run '^$' -bench . -benchtime 100ms
@@ -45,12 +54,17 @@ say "Inbox second job"
 go run ./cmd/cartwright inbox --out /tmp/verify-all-inbox.jsonl >/dev/null
 go run ./cmd/cartwright verify --strict /tmp/verify-all-inbox.jsonl | tail -1
 
-say "Trap pack in sim / http / cdp"
+say "Trap pack"
 go run ./cmd/cartwright trap --out /tmp/verify-trap-sim.json --trace-dir /tmp/verify-trap-sim | tail -1
-go run ./cmd/cartwright trap --world http --out /tmp/verify-trap-http.json --trace-dir /tmp/verify-trap-http | tail -1
-go run -tags cdp ./cmd/cartwright trap --world cdp --out /tmp/verify-trap-cdp.json --trace-dir /tmp/verify-trap-cdp | tail -1
+if [ "$LIVE" -eq 1 ]; then
+  go run ./cmd/cartwright trap --world http --out /tmp/verify-trap-http.json --trace-dir /tmp/verify-trap-http | tail -1
+  go run -tags cdp ./cmd/cartwright trap --world cdp --out /tmp/verify-trap-cdp.json --trace-dir /tmp/verify-trap-cdp | tail -1
+else
+  echo "SKIP live http/cdp trap runs: no supplierd/Chromium; using committed receipts instead"
+fi
 go run ./cmd/cartwright compare-traps
 for d in /tmp/verify-trap-sim /tmp/verify-trap-http /tmp/verify-trap-cdp; do
+  [ -d "$d" ] || continue
   n=0
   for f in "$d"/*.jsonl; do
     go run ./cmd/cartwright verify --strict "$f" >/dev/null

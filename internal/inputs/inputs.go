@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/raptors/cartwright/internal/firewall"
-	"github.com/raptors/cartwright/internal/model"
-	"github.com/raptors/cartwright/internal/taint"
+	"github.com/iSundram/cartwright/internal/firewall"
+	"github.com/iSundram/cartwright/internal/model"
+	"github.com/iSundram/cartwright/internal/taint"
 )
 
 type Options struct {

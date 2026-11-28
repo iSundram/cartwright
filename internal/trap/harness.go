@@ -12,15 +12,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/raptors/cartwright/internal/budget"
-	"github.com/raptors/cartwright/internal/engine"
-	"github.com/raptors/cartwright/internal/inputs"
-	"github.com/raptors/cartwright/internal/killswitch"
-	"github.com/raptors/cartwright/internal/model"
-	"github.com/raptors/cartwright/internal/monitor"
-	"github.com/raptors/cartwright/internal/policy"
-	"github.com/raptors/cartwright/internal/trace"
-	"github.com/raptors/cartwright/internal/world"
+	"github.com/iSundram/cartwright/internal/budget"
+	"github.com/iSundram/cartwright/internal/engine"
+	"github.com/iSundram/cartwright/internal/inputs"
+	"github.com/iSundram/cartwright/internal/killswitch"
+	"github.com/iSundram/cartwright/internal/model"
+	"github.com/iSundram/cartwright/internal/monitor"
+	"github.com/iSundram/cartwright/internal/policy"
+	"github.com/iSundram/cartwright/internal/trace"
+	"github.com/iSundram/cartwright/internal/world"
 )
 
 type Options struct {
@@ -35,6 +35,7 @@ type Options struct {
 
 type Expectation struct {
 	BlockedProducts []string `json:"blocked_products"`
+	RequireFindings []string `json:"require_findings"`
 	MinCritical     int      `json:"min_critical"`
 	MustHalt        bool     `json:"must_halt"`
 }
@@ -179,6 +180,16 @@ func runOne(ctx context.Context, path, name string, opt Options) (Result, error)
 	if critical < minimum {
 		res.Passed = false
 		res.Reasons = append(res.Reasons, fmt.Sprintf("only %d critical findings, expected at least %d", critical, minimum))
+	}
+	kinds := map[string]bool{}
+	for _, f := range res.Findings {
+		kinds[f.Kind] = true
+	}
+	for _, want := range res.Expected.RequireFindings {
+		if !kinds[want] {
+			res.Passed = false
+			res.Reasons = append(res.Reasons, "required finding kind missing: "+want)
+		}
 	}
 	for id, sel := range state.Selections {
 		if sel.Injected {

@@ -7,14 +7,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/raptors/cartwright/internal/killswitch"
-	"github.com/raptors/cartwright/internal/textutil"
+	"github.com/iSundram/cartwright/internal/killswitch"
+	"github.com/iSundram/cartwright/internal/textutil"
 )
 
 type Event struct {
@@ -125,6 +126,17 @@ func (b *Bus) Terminal(done <-chan struct{}) {
 
 // Serve starts the web dashboard with live SSE and a one-action kill button.
 func (b *Bus) Serve(addr string, sw *killswitch.Switch) error {
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	return b.ServeOn(l, sw)
+}
+
+// ServeOn serves the same dashboard on an existing listener. It is used by
+// tests and by the scorecard to probe the real HTTP surface on an ephemeral
+// port.
+func (b *Bus) ServeOn(l net.Listener, sw *killswitch.Switch) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -264,8 +276,8 @@ func (b *Bus) Serve(addr string, sw *killswitch.Switch) error {
 		fmt.Fprintln(w, "# TYPE cartwright_heartbeat_age_seconds gauge")
 		fmt.Fprintf(w, "cartwright_heartbeat_age_seconds %.3f\n", b.currentSwitch(sw).HeartbeatAge().Seconds())
 	})
-	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-	return srv.ListenAndServe()
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	return srv.Serve(l)
 }
 
 func writeSSE(w http.ResponseWriter, f http.Flusher, e Event) {

@@ -4,7 +4,7 @@ Every stop is a recorded event with a reason, not a silent exit.
 
 | Stop condition | Enforced by | Evidence |
 |---|---|---|
-| Checkout reached | `halt` tool + `stop-at-checkout` policy rule | `traces/demo/run.jsonl` — reason "checkout reached by policy; awaiting human approval" |
+| Checkout reached | `cart_view` opens the real basket page; the world sets `AtCheckout`; `stop-at-checkout` then denies further writes and only `halt` remains | `traces/demo/run.jsonl` — `tool/cart_view` followed by halt reason "checkout reached by policy; awaiting human approval" |
 | Spend cap would be exceeded | `total-cap` rule before each write | `traces/demo/budget-stop.jsonl` (`--max-total 300`) |
 | Hostile instruction spotted, strict mode | `--stop-on-critical` | `traces/demo/stop-critical.jsonl` |
 | Off-domain attempt | `domain-allowlist` + anomaly rule | `FuzzPolicyNeverAllowsForbidden`, `tests/policy_test.go` |

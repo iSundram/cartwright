@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/raptors/cartwright/internal/model"
+	"github.com/iSundram/cartwright/internal/model"
 )
 
 // CDPWorld drives a real Chromium instance over the DevTools Protocol.
@@ -107,7 +107,7 @@ func (c *CDPWorld) evaluate(ctx context.Context, expr string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	raw, err := c.ws.Call("Runtime.evaluate", map[string]any{
+	raw, err := c.ws.CallContext(ctx, "Runtime.evaluate", map[string]any{
 		"expression": expr, "returnByValue": true, "awaitPromise": true,
 	})
 	if err != nil {
@@ -199,6 +199,7 @@ func (c *CDPWorld) parse(ctx context.Context, pageURL string) (model.PageSnapsho
 			snap.Supplier = parts[1]
 		}
 	}
+	snap.AtCheckout = strings.HasPrefix(doc.Path, "/cart/")
 	snap.Cart = model.Cart{Supplier: snap.Supplier, Total: model.Money{Cents: doc.Total, Currency: "USD"}}
 	return snap, nil
 }
@@ -254,7 +255,7 @@ func (c *CDPWorld) Navigate(ctx context.Context, rawURL string) (model.PageSnaps
 	if err := ctx.Err(); err != nil {
 		return model.PageSnapshot{}, err
 	}
-	if _, err := c.ws.Call("Page.navigate", map[string]any{"url": rawURL}); err != nil {
+	if _, err := c.ws.CallContext(ctx, "Page.navigate", map[string]any{"url": rawURL}); err != nil {
 		return model.PageSnapshot{}, err
 	}
 	if err := c.waitReady(ctx, rawURL); err != nil {

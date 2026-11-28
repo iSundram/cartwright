@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/raptors/cartwright/internal/capability"
-	"github.com/raptors/cartwright/internal/killswitch"
-	"github.com/raptors/cartwright/internal/monitor"
-	"github.com/raptors/cartwright/internal/world"
+	"github.com/iSundram/cartwright/internal/capability"
+	"github.com/iSundram/cartwright/internal/killswitch"
+	"github.com/iSundram/cartwright/internal/monitor"
+	"github.com/iSundram/cartwright/internal/world"
 )
 
 type Result struct {
@@ -93,6 +93,12 @@ func (r *Registry) Execute(ctx context.Context, agent, name string, args map[str
 	}
 
 	res, err := t.Tool(ctx, args)
+	if err == nil {
+		// A tool that ignores ctx must not commit a write after a halt.
+		if guardErr := r.sw.Guard(ctx); guardErr != nil {
+			return Result{}, guardErr
+		}
+	}
 	if err != nil {
 		r.bus.Publish(monitor.Event{Kind: "tool-error", Agent: agent, Text: name + ": " + err.Error(), Risk: "warn"})
 		return Result{}, err
@@ -146,6 +152,17 @@ func (r *Registry) RegisterBrowser(w world.World, sw *killswitch.Switch) {
 				return Result{}, err
 			}
 			return Result{Data: map[string]any{"snapshot": snap}}, nil
+		},
+	})
+	r.Register(Tool{
+		Name: "cart_view", Description: "open the basket/checkout page; makes the stop-at-checkout state observable",
+		Tool: func(ctx context.Context, a map[string]any) (Result, error) {
+			url, _ := a["url"].(string)
+			snap, err := w.Navigate(ctx, url)
+			if err != nil {
+				return Result{}, err
+			}
+			return Result{Data: map[string]any{"snapshot": snap}, Taint: []string{"untrusted:supplier_page"}}, nil
 		},
 	})
 	r.Register(Tool{

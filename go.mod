@@ -1,3 +1,3 @@
-module github.com/raptors/cartwright
+module github.com/iSundram/cartwright
 
 go 1.25

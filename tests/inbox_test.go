@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/raptors/cartwright/internal/inbox"
-	"github.com/raptors/cartwright/internal/killswitch"
-	"github.com/raptors/cartwright/internal/monitor"
-	"github.com/raptors/cartwright/internal/trace"
+	"github.com/iSundram/cartwright/internal/inbox"
+	"github.com/iSundram/cartwright/internal/killswitch"
+	"github.com/iSundram/cartwright/internal/monitor"
+	"github.com/iSundram/cartwright/internal/trace"
 )
 
 func TestInboxTriageBlocksInjection(t *testing.T) {

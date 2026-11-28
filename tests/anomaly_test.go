@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/raptors/cartwright/internal/anomaly"
-	"github.com/raptors/cartwright/internal/model"
+	"github.com/iSundram/cartwright/internal/anomaly"
+	"github.com/iSundram/cartwright/internal/model"
 )
 
 func f(kind string) model.Finding {

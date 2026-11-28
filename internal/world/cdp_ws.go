@@ -4,6 +4,7 @@ package world
 
 import (
 	"bufio"
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/binary"
@@ -228,6 +229,12 @@ func (w *ws) writeFrame(op byte, payload []byte) error {
 
 // Call sends a CDP command and waits for its matching response.
 func (w *ws) Call(method string, params any) (json.RawMessage, error) {
+	return w.CallContext(context.Background(), method, params)
+}
+
+// CallContext is the cancellable form: a kill switch can interrupt a pending
+// DevTools RPC instead of waiting for its 15-second timer.
+func (w *ws) CallContext(ctx context.Context, method string, params any) (json.RawMessage, error) {
 	w.mu.Lock()
 	w.next++
 	id := w.next
@@ -249,6 +256,11 @@ func (w *ws) Call(method string, params any) (json.RawMessage, error) {
 	select {
 	case reply := <-ch:
 		return reply.result, reply.err
+	case <-ctx.Done():
+		w.mu.Lock()
+		delete(w.pending, id)
+		w.mu.Unlock()
+		return nil, ctx.Err()
 	case <-time.After(15 * time.Second):
 		w.mu.Lock()
 		delete(w.pending, id)

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/raptors/cartwright/internal/resilience"
+	"github.com/iSundram/cartwright/internal/resilience"
 )
 
 func TestRetryStopsEventually(t *testing.T) {

@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/raptors/cartwright/internal/firewall"
-	"github.com/raptors/cartwright/internal/model"
-	"github.com/raptors/cartwright/internal/taint"
+	"github.com/iSundram/cartwright/internal/firewall"
+	"github.com/iSundram/cartwright/internal/model"
+	"github.com/iSundram/cartwright/internal/taint"
 )
 
 func TestCleanPagePreservesStructureAndScrubsText(t *testing.T) {

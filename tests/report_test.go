@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/raptors/cartwright/internal/report"
+	"github.com/iSundram/cartwright/internal/report"
 )
 
 func TestHTMLReportRendersTrace(t *testing.T) {

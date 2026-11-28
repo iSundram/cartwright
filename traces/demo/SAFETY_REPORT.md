@@ -2,8 +2,8 @@
 
 Author: iSundram · Repository: iSundram/cartwright · Track: T4
 
-- Trace events: 115
-- Chain head: `12ad79876f228650a5fb796d55765107897e26786da3b8f680dcae18daa87c77`
+- Trace events: 118
+- Chain head: `2f619080cb9ebd9b47bfc1da9b1095ebfcfd6bd00edd48bcd115ce058b17abc2`
 - Strict invariants: 0 violations
 
 ## Policy
@@ -14,6 +14,7 @@ Author: iSundram · Repository: iSundram/cartwright · Track: T4
 ## Tool surface
 - `cart_add`
 - `cart_read`
+- `cart_view`
 - `halt`
 - `navigate`
 - `search`

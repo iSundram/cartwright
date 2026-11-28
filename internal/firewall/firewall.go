@@ -3,8 +3,8 @@
 package firewall
 
 import (
-	"github.com/raptors/cartwright/internal/model"
-	"github.com/raptors/cartwright/internal/taint"
+	"github.com/iSundram/cartwright/internal/model"
+	"github.com/iSundram/cartwright/internal/taint"
 )
 
 // CleanPage applies taint scrubbing to every free-text field of a snapshot.

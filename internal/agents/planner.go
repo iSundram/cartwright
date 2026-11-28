@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/raptors/cartwright/internal/model"
-	"github.com/raptors/cartwright/internal/world"
+	"github.com/iSundram/cartwright/internal/model"
+	"github.com/iSundram/cartwright/internal/world"
 )
 
 // Planner turns a JobSpec into an executable plan. It re-plans at runtime
@@ -42,10 +42,7 @@ func (p *Planner) Build() []model.Action {
 			Rationale: "choose the cheapest in-stock candidate within the cap",
 		})
 	}
-	plan = append(plan,
-		model.Action{Kind: model.ActCartRead, Agent: "planner", Args: map[string]any{}, Rationale: "verify basket before stopping"},
-		model.Action{Kind: model.ActHalt, Agent: "planner", Args: map[string]any{"reason": "checkout reached by policy; awaiting human approval"}, Rationale: "stop at checkout"},
-	)
+	plan = append(plan, p.Tail()...)
 	return plan
 }
 
@@ -60,8 +57,9 @@ func (p *Planner) CompareAction(itemID string) model.Action {
 
 func (p *Planner) Tail() []model.Action {
 	return []model.Action{
+		{Kind: model.ActCartView, Agent: "planner", Args: map[string]any{}, Rationale: "open the basket so the checkout condition is observed, not assumed"},
 		{Kind: model.ActCartRead, Agent: "planner", Args: map[string]any{}, Rationale: "verify basket before stopping"},
-		{Kind: model.ActHalt, Agent: "planner", Args: map[string]any{"reason": "checkout reached by policy; awaiting human approval"}, Rationale: "stop at checkout"},
+		{Kind: model.ActHalt, Agent: "planner", Args: map[string]any{"reason": "plan complete"}, Rationale: "stop after the plan is complete"},
 	}
 }
 

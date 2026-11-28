@@ -3,7 +3,7 @@ package tests
 import (
 	"testing"
 
-	"github.com/raptors/cartwright/internal/textutil"
+	"github.com/iSundram/cartwright/internal/textutil"
 )
 
 func TestTextUtil(t *testing.T) {

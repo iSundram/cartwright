@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/raptors/cartwright/internal/model"
+	"github.com/iSundram/cartwright/internal/model"
 )
 
 type HaltEvent struct {

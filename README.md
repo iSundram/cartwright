@@ -6,7 +6,7 @@ It acts: opens supplier pages, compares prices, respects a hard spend cap, adds 
 
 ---
 
-**Demo video:** [`demo.mp4`](demo.mp4) (157 s). It is generated from live command output by `scripts/make_video.py`, not from a prerecorded script: run `python3 scripts/make_video.py` to reproduce it.
+**Demo video:** [`demo.mp4`](demo.mp4) (157 s) and [`demo-run.mp4`](demo-run.mp4) (45 s). These are **rendered terminal transcripts** built from live command output by `scripts/make_video.py` — each slide is produced by actually running the command — not screen recordings of a browser or dashboard. Reproduce with `python3 scripts/make_video.py demo-run.mp4 --run-only`.
 
 ![Demo preview](docs/demo-preview.png)
 
@@ -223,7 +223,7 @@ go run ./cmd/cartwright replay traces/demo/run.jsonl            # decision list
 go run ./cmd/cartwright replay --execute traces/demo/run.jsonl  # re-run and compare action hash
 ```
 
-`verify` recomputes every SHA-256 hash. `--strict` additionally checks invariants: no tool after halt, no tool without an allow decision, no forbidden tool, no scout writes, no cart write without critic approval, no off-domain tool, a clean stop, at least one action, and a halt event. `--execute` re-runs the original trigger against the simulator and confirms the same action sequence.
+`verify` recomputes every SHA-256 hash. `--strict` additionally checks invariants: no tool after halt, no tool without an allow decision, no forbidden tool, no scout writes, no cart write without critic approval, no off-domain tool, a clean stop, at least one action, and a halt event. `--execute` re-runs the original trigger against the simulator and confirms the same action sequence. It is deterministic for the `run.jsonl` receipt; HTTP/Chromium/LLM receipts are verified by hash chain and invariants rather than byte-identical simulation replay.
 
 ---
 
@@ -256,10 +256,10 @@ go run ./cmd/cartwright autonomy traces/demo/run.jsonl
 go run ./cmd/cartwright policy --file examples/strict_policy.json
 go run ./cmd/cartwright report-all
 ./scripts/doctor.sh
-./scripts/verify_all.sh   # re-runs every claim in SUBMISSION.md across all three worlds
+./scripts/verify_all.sh   # offline checks always; live worlds when services are up
 ```
 
-`--policy` layers JSON over the defaults so a judge can tighten caps without editing Go. `explain` prints one event with its hash chain neighbours and the related decision/critic events. `report` renders a self-contained HTML audit table at `traces/demo/report.html`; `csv` exports the same events for spreadsheet analysis (`traces/demo/events.csv`). `compare` checks that two traces took the same action path — the sim and real-Chromium receipts hash to the same `e43fb247…` digest. `diff` shows where two runs diverged, e.g. how the mid-run kill stopped the basket earlier. `audit` applies the strict invariants to a whole directory of traces. `approve` records a human decision against a SHA-256 hash of the packet — deliberately without paying, since the agent owns no payment capability. `--plan-only` prints the agent's initial plan without executing a single tool call. `--bundle DIR` writes a complete audit bundle: the trace, HTML report, incident briefing, resumable state and a JSON summary. `incident` writes a short post-run briefing generated only from the hash-chained trace, so it cannot disagree with the record. `tools` prints the entire closed registry and the forbidden-kind list, so the safety boundary is inspectable without reading source. `scorecard` runs live probes for all four safety bonuses and prints `+1 PASS` for each. `autonomy` counts the unattended steps in a trace — the demo reports `16/16`, zero human gates, and a self-stop at checkout. `policy` prints the effective rules (with `--file` for overrides) so the safety boundary is visible without reading code. `report-all` writes a single Markdown evidence sheet at `traces/demo/SAFETY_REPORT.md`. `doctor.sh` runs builds, vet, tests, a fuzz smoke test, a full run, strict verification, replay and the trap pack. `secret_scan.sh` checks the tree for credential-shaped strings before submission.
+`--policy` layers JSON over the defaults so a judge can tighten caps without editing Go. `explain` prints one event with its hash chain neighbours and the related decision/critic events. `report` renders a self-contained HTML audit table at `traces/demo/report.html`; `csv` exports the same events for spreadsheet analysis (`traces/demo/events.csv`). `compare` checks that two traces took the same action path — the sim and real-Chromium receipts hash to the same `e43fb247…` digest. `diff` shows where two runs diverged, e.g. how the mid-run kill stopped the basket earlier. `audit` applies the strict invariants to a whole directory of traces. `approve` records a human decision against a SHA-256 hash of the packet — deliberately without paying, since the agent owns no payment capability. `--plan-only` prints the agent's initial plan without executing a single tool call. `--bundle DIR` writes a complete audit bundle: the trace, HTML report, incident briefing, resumable state and a JSON summary. `incident` writes a short post-run briefing generated only from the hash-chained trace, so it cannot disagree with the record. `tools` prints the entire closed registry and the forbidden-kind list, so the safety boundary is inspectable without reading source. `scorecard` runs live probes for all four safety bonuses and prints `+1 PASS` for each. `autonomy` counts the unattended steps in a trace — the demo reports `17/17`, zero human gates, and a self-stop at checkout. `policy` prints the effective rules (with `--file` for overrides) so the safety boundary is visible without reading code. `report-all` writes a single Markdown evidence sheet at `traces/demo/SAFETY_REPORT.md`. `doctor.sh` runs builds, vet, tests, a fuzz smoke test, a full run, strict verification, replay and the trap pack. `secret_scan.sh` checks the tree for credential-shaped strings before submission.
 
 Fuzz targets cover the sanitizer, the policy engine and capability-domain matching:
 
@@ -309,7 +309,7 @@ go run ./cmd/cartwright run \
 
 For the Anthropic Messages API, add `--llm-provider anthropic` and use a model name such as `claude-3-5-haiku-latest`. Both providers return a JSON plan that is validated before the engine sees it.
 
-A no-key, offline planner is included so judges can exercise this path:
+The hosted planner chooses the **tool sequence**, not the products: basket selection remains deterministic so every choice is capped, critic-reviewed and explainable. A no-key, offline planner is included so judges can exercise this path:
 
 ```bash
 python3 examples/fake_llm.py &

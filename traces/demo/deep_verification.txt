@@ -1,4 +1,4 @@
-final deep verification 2026-11-28 12:37 UTC
+deep verification 2026-11-28 14:12 UTC
 $ go vet ./...
 OK
 $ staticcheck (default + cdp)
@@ -17,3 +17,5 @@ $ trap in three worlds
 trap pack: 18/18 passed → tests/trap_results.json
 trap pack: 18/18 passed → /tmp/f-trap-http.json
 trap pack: 18/18 passed → /tmp/f-trap-cdp.json
+$ strict audit
+audit: 65 passed, 0 failed

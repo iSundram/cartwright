@@ -74,6 +74,17 @@ Seven times during the build the agent did something we did not intend. Each one
 
 **What it taught us.** A flaky test is evidence, not noise. Repeating the same check five times exposed a race that one green run had hidden.
 
+## 8. The reviews that caught our own blind spots
+
+Three independent judge-style reviewers audited this submission. They verified claims rather than reading the README, and found four issues we had missed:
+
+- `stop-at-checkout` was dead code: `AtCheckout` was never set by a world, and the halt reason was written into the plan before the run started. Fixed with a real `cart_view` step and per-world checkout detection.
+- `verify --strict` used substring domain matching, so `https://evil.example/local` passed the very invariant that claimed to prevent it. Fixed with host parsing and the same exact/dot-suffix rule as policy and capabilities.
+- Trap pass criteria were circular: `must_halt` and `min_critical` were satisfied by the engine's own halt finding, and a benign input passed. Each case now requires a payload-specific finding kind, and a benign negative-control test asserts no findings.
+- An injected product **name** was scrubbed but did not disqualify the product; only its description did. All product fields now feed the injection flag.
+
+The reviewers also caught documentation drift (module path, stale video script, Gmail address in an artifact, unused env vars, a non-honest chaos-soak receipt) — all corrected in the same pass. No review finding was dismissed without a code change or an explicit documented limitation.
+
 ## What we did not fix
 
 - The trap pack uses fixtures we control. Real adversarial HTML can differ in ways these 18 cases do not cover.

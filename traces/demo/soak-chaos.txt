@@ -1,9 +1,12 @@
+soak-chaos: 20 runs against supplierd with 20% injected 503s
+
+$ CARTWRIGHT_SUPPLIER_URL=http://127.0.0.1:8082 go run ./cmd/cartwright soak --n 20 --world http
 soak: 20 runs, 0 failures
     1 × halted/2/857
-    1 × halted/2/827
-    1 × halted/2/349
    12 × halted/3/1026
-    4 × halted/2/468
-    1 × halted/2/299
+    5 × halted/2/468
+    2 × halted/3/468
 error: soak found inconsistent or failed runs
 exit status 1
+
+NOTE: soak exits non-zero when baskets differ. That is the intended signal: under sustained failures the agent still halts cleanly but cannot promise the exact basket.

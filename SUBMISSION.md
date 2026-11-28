@@ -28,7 +28,7 @@ Every claim below points to something a judge can run or open. No claim rests on
 
 | Requirement | Evidence |
 |---|---|
-| One full unattended run, trigger → result | `demo.mp4` (157 s, with audio), generated from live output by `scripts/make_video.py`; `cartwright autonomy traces/demo/run.jsonl` reports `16/16` unattended steps, zero human gates, self-stop at checkout |
+| One full unattended run, trigger → result | `demo.mp4` (157 s, with audio), generated from live output by `scripts/make_video.py`; `cartwright autonomy traces/demo/run.jsonl` reports `17/17` unattended steps, zero human gates, self-stop at checkout |
 | No human touching the keyboard | The run is one command; the only human action in the domain is deliberately deferred payment |
 | Real-time view | `cartwright run --monitor :8080` → SSE dashboard; `cartwright lab` → trigger selector + RUN AGENT + STOP EVERYTHING |
 | Metrics | `/metrics` exposes `cartwright_events_total`, `cartwright_agent_events_total`, `cartwright_risk_events_total`, `cartwright_halted`, `cartwright_cost_usd` |

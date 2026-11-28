@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/raptors/cartwright/internal/model"
-	"github.com/raptors/cartwright/internal/voice"
+	"github.com/iSundram/cartwright/internal/model"
+	"github.com/iSundram/cartwright/internal/voice"
 )
 
 func TestSpokenSummaryContainsStopStatement(t *testing.T) {

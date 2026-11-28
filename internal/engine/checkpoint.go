@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/raptors/cartwright/internal/model"
+	"github.com/iSundram/cartwright/internal/model"
 )
 
 // Checkpoint lets a long run resume after a crash without re-executing

@@ -79,10 +79,10 @@ func TestCLIInspectionCommands(t *testing.T) {
 	}{
 		{[]string{"tools"}, "execute_js"},
 		{[]string{"version"}, "Cartwright v1.0.0"},
-		{[]string{"doctor"}, "unattended steps: 16/16"},
+		{[]string{"doctor"}, "unattended steps: 17/17"},
 		{[]string{"policy"}, "stop at checkout"},
 		{[]string{"scorecard"}, "+1 PASS"},
-		{[]string{"autonomy", "traces/demo/run.jsonl"}, "16/16"},
+		{[]string{"autonomy", "traces/demo/run.jsonl"}, "17/17"},
 		{[]string{"compare-traps"}, "identical across 3 worlds"},
 		{[]string{"diff", "traces/demo/run.jsonl", "traces/demo/killswitch.jsonl"}, "differing event kinds"},
 	}

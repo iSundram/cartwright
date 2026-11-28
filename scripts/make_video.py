@@ -29,6 +29,8 @@ def run(cmd: list[str]) -> str:
     print("running:", " ".join(cmd), file=sys.stderr)
     proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=300)
     text = ANSI.sub("", proc.stdout + proc.stderr)
+    if proc.returncode != 0:
+        raise RuntimeError(f"command failed ({proc.returncode}): {' '.join(cmd)}\n{text[:1000]}")
     return text.strip() or "(no output)"
 
 
@@ -196,6 +198,7 @@ def main() -> None:
     else:
         silent.replace(OUT)
     print(f"wrote {OUT} ({total_seconds}s)")
+    subprocess.run([str(ROOT / "scripts/manifest.sh")], check=True, cwd=ROOT)
 
 
 if __name__ == "__main__":

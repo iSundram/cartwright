@@ -19,7 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/raptors/cartwright/internal/world"
+	"github.com/iSundram/cartwright/internal/world"
 )
 
 type store struct {

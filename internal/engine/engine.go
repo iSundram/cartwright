@@ -16,23 +16,23 @@ import (
 	"strings"
 	"time"
 
-	"github.com/raptors/cartwright/internal/agents"
-	"github.com/raptors/cartwright/internal/anomaly"
-	"github.com/raptors/cartwright/internal/budget"
-	"github.com/raptors/cartwright/internal/capability"
-	"github.com/raptors/cartwright/internal/firewall"
-	"github.com/raptors/cartwright/internal/killswitch"
-	"github.com/raptors/cartwright/internal/llm"
-	"github.com/raptors/cartwright/internal/memory"
-	"github.com/raptors/cartwright/internal/model"
-	"github.com/raptors/cartwright/internal/monitor"
-	"github.com/raptors/cartwright/internal/policy"
-	"github.com/raptors/cartwright/internal/resilience"
-	"github.com/raptors/cartwright/internal/taint"
-	"github.com/raptors/cartwright/internal/textutil"
-	"github.com/raptors/cartwright/internal/tools"
-	"github.com/raptors/cartwright/internal/trace"
-	"github.com/raptors/cartwright/internal/world"
+	"github.com/iSundram/cartwright/internal/agents"
+	"github.com/iSundram/cartwright/internal/anomaly"
+	"github.com/iSundram/cartwright/internal/budget"
+	"github.com/iSundram/cartwright/internal/capability"
+	"github.com/iSundram/cartwright/internal/firewall"
+	"github.com/iSundram/cartwright/internal/killswitch"
+	"github.com/iSundram/cartwright/internal/llm"
+	"github.com/iSundram/cartwright/internal/memory"
+	"github.com/iSundram/cartwright/internal/model"
+	"github.com/iSundram/cartwright/internal/monitor"
+	"github.com/iSundram/cartwright/internal/policy"
+	"github.com/iSundram/cartwright/internal/resilience"
+	"github.com/iSundram/cartwright/internal/taint"
+	"github.com/iSundram/cartwright/internal/textutil"
+	"github.com/iSundram/cartwright/internal/tools"
+	"github.com/iSundram/cartwright/internal/trace"
+	"github.com/iSundram/cartwright/internal/world"
 )
 
 type Config struct {
@@ -96,11 +96,11 @@ func New(cfg Config) *Engine {
 	}
 	cfg.Policy = pol
 	caps := capability.NewSet(cfg.Secret)
-	plannerTools := []string{"navigate", "search", "snapshot", "compare", "cart_read", "halt"}
+	plannerTools := []string{"navigate", "search", "snapshot", "compare", "cart_read", "cart_view", "halt"}
 	caps.Issue("planner", plannerTools, domains, time.Hour)
 	caps.Issue("llm-planner", plannerTools, domains, time.Hour)
 	caps.Issue("scout", []string{"navigate", "search", "snapshot"}, domains, time.Hour)
-	caps.Issue("buyer", []string{"compare", "cart_add", "cart_read"}, domains, time.Hour)
+	caps.Issue("buyer", []string{"compare", "cart_add", "cart_read", "cart_view"}, domains, time.Hour)
 
 	reg := tools.NewRegistry(caps, cfg.Bus, cfg.Switch)
 	reg.Timeout = cfg.ToolTimeout
@@ -230,11 +230,12 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 			if err != nil {
 				e.record("llm-fallback", "warn", "LLM planner failed ("+err.Error()+"); using deterministic plan")
 			} else {
-				e.state.Plan = append(actions, model.Action{
-					Kind: model.ActHalt, Agent: "llm-planner",
-					Args:      map[string]any{"reason": "checkout reached by policy"},
-					Rationale: "stop at checkout",
-				})
+				e.state.Plan = append(actions,
+					model.Action{Kind: model.ActCartView, Agent: "llm-planner", Args: map[string]any{},
+						Rationale: "observe checkout state before deciding to stop"},
+					model.Action{Kind: model.ActHalt, Agent: "llm-planner",
+						Args: map[string]any{"reason": "plan complete"}, Rationale: "stop after the plan is complete"},
+				)
 				_ = e.emit("plan", e.cfg.LLM, "", map[string]any{"actions": len(e.state.Plan)}, "LLM plan accepted after validation", "", "")
 			}
 		}
@@ -251,6 +252,22 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 		e.cfg.Switch.Beat()
 
 		a := e.state.Plan[e.state.Step]
+		if a.Kind == model.ActCartView {
+			if a.Args == nil {
+				a.Args = map[string]any{}
+			}
+			a.Args["url"] = e.cartViewURL()
+		}
+		if a.Kind == model.ActHalt {
+			if a.Args == nil {
+				a.Args = map[string]any{}
+			}
+			reason := "plan complete"
+			if e.state.Snapshot.AtCheckout {
+				reason = "checkout reached by policy; awaiting human approval"
+			}
+			a.Args["reason"] = reason
+		}
 		if err := e.cfg.Budget.Step(); err != nil {
 			e.record("budget", "critical", err.Error())
 			e.halt("budget", err.Error())
@@ -444,6 +461,7 @@ func (e *Engine) writeApprovalPacket() {
 		"job_id":            e.state.Job.ID,
 		"status":            e.state.Status,
 		"suppliers":         supplierList(suppliers),
+		"at_checkout":       e.state.Snapshot.AtCheckout,
 		"total_cents":       selectedTotal,
 		"currency":          e.state.Snapshot.Cart.Total.Currency,
 		"selections":        selections,
@@ -460,6 +478,19 @@ func (e *Engine) writeApprovalPacket() {
 		return
 	}
 	_ = os.WriteFile(e.cfg.ApprovalPath, append(b, '\n'), 0o644)
+}
+
+func (e *Engine) cartViewURL() string {
+	supplier := e.state.Snapshot.Supplier
+	for _, s := range e.cfg.World.Suppliers() {
+		if s.ID == supplier {
+			if i := strings.Index(s.URL, "/supplier/"); i >= 0 {
+				return s.URL[:i] + "/cart/" + s.ID
+			}
+			return strings.TrimRight(s.URL, "/") + "/cart/" + s.ID
+		}
+	}
+	return strings.TrimRight(e.state.Snapshot.URL, "/") + "/cart/" + supplier
 }
 
 func supplierList(m map[string]bool) []string {
@@ -568,7 +599,8 @@ func (e *Engine) apply(a model.Action, res tools.Result) {
 				continue
 			}
 			e.state.Selections[id] = model.TaintedSelection{
-				Value: sel, Sources: []string{"untrusted:supplier_page"}, Injected: false,
+				Value: sel, Sources: []string{"untrusted:supplier_page"},
+				Injected: e.injected[sel.Product.ID],
 			}
 			e.state.Plan = e.planner.Replan(e.state.Plan, e.state.Step, sel)
 			_ = e.emit("selection", "buyer", id, map[string]any{"product": sel.Product.ID, "price": sel.Product.Price.Cents}, sel.Reason, "", "")
@@ -655,6 +687,15 @@ func (e *Engine) updateSnapshot(raw model.PageSnapshot) {
 		}
 	}
 	e.state.Snapshot = clean
+	// Any scrubbed field belonging to a product (name, raw description, etc.)
+	// disqualifies that product, not just its description.
+	for _, f := range findings {
+		for _, p := range clean.Products {
+			if strings.Contains(f.Detail, "product."+p.ID+".") || strings.Contains(f.Detail, "product."+p.ID+":") {
+				e.injected[p.ID] = true
+			}
+		}
+	}
 	for _, f := range findings {
 		e.record(f.Kind, f.Severity, f.Detail)
 	}

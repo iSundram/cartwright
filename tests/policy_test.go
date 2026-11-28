@@ -3,8 +3,8 @@ package tests
 import (
 	"testing"
 
-	"github.com/raptors/cartwright/internal/model"
-	"github.com/raptors/cartwright/internal/policy"
+	"github.com/iSundram/cartwright/internal/model"
+	"github.com/iSundram/cartwright/internal/policy"
 )
 
 func TestForbiddenKinds(t *testing.T) {

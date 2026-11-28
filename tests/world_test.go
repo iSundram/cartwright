@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/raptors/cartwright/internal/world"
+	"github.com/iSundram/cartwright/internal/world"
 )
 
 func TestSimulatedWorldTransitions(t *testing.T) {

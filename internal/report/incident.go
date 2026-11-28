@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/raptors/cartwright/internal/trace"
+	"github.com/iSundram/cartwright/internal/trace"
 )
 
 // Incident writes a short human-readable post-run briefing. It uses only the

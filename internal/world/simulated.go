@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/raptors/cartwright/internal/model"
+	"github.com/iSundram/cartwright/internal/model"
 )
 
 // Simulated is a deterministic browser-world. It is a real tool surface with
@@ -54,7 +54,11 @@ func (s *Simulated) Navigate(ctx context.Context, url string) (model.PageSnapsho
 	for _, f := range s.suppliers {
 		if strings.Contains(url, f.ID) || url == f.URL {
 			s.current = f.ID
-			return snapshotFor(f, f.Products, *s.carts[f.ID]), nil
+			snap := snapshotFor(f, f.Products, *s.carts[f.ID])
+			if strings.Contains(url, "/cart/") {
+				snap.AtCheckout = true
+			}
+			return snap, nil
 		}
 	}
 	return model.PageSnapshot{}, fmt.Errorf("unknown supplier URL %q", url)

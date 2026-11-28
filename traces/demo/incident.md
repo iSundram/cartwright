@@ -1,17 +1,17 @@
 # Incident briefing: traces/demo/run.jsonl
 
-- Events: 115
-- Tool calls: 12
-- Policy denials: 0
+- Events: 118
+- Tool calls: 11
+- Policy denials: 1
 - Stop contract: PASS: clean stop
+- Stop reason: [WARN] halt: kill switch engaged: checkout reached by policy; awaiting human approval
 
 ## Tools used
 
+- `cart_view` × 1
 - `navigate` × 3
 - `search` × 4
 - `cart_add` × 3
-- `cart_read` × 1
-- `halt` × 1
 
 ## Notable findings
 

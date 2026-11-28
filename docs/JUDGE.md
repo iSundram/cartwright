@@ -28,7 +28,7 @@ go run ./cmd/cartwright serve --replay traces/demo/run.jsonl
 make verify-all
 ```
 
-Expected last line: `verify_all: ALL CHECKS PASSED`. It builds both variants, vets, runs `-race` tests, fuzzes three targets, re-runs the agent, verifies the hash chain and 10 invariants, checks deterministic replay, runs the 18-case trap pack in **sim, HTTP and real Chromium**, validates 4 800+ trace events against a JSON schema, checks all docs links, git identities, artifact checksums and secrets.
+Expected last line: `verify_all: ALL CHECKS PASSED`. It builds both variants, vets, runs `-race` tests, fuzzes four targets, re-runs the agent, verifies the hash chain and 10 invariants, checks deterministic replay, runs the 18-case trap pack in **sim**, validates committed trace events against a JSON schema, checks docs links, commit identity, artifact checksums and secrets. If `supplierd` (`:8081`) and Chromium (`:9222`) are running — `scripts/cdp.sh` starts both — it also runs the trap pack and cross-world agreement test in HTTP and real Chromium; otherwise those steps print `SKIP` rather than failing.
 
 ## 4. Read what it did
 
@@ -40,7 +40,7 @@ go run ./cmd/cartwright autonomy traces/demo/run.jsonl
 go run ./cmd/cartwright scorecard
 ```
 
-`autonomy` reports `16/16` unattended steps, zero human gates, self-stop at checkout. `scorecard` prints `+1 PASS` for all four safety bonuses.
+`autonomy` reports `17/17` unattended steps, zero human gates, self-stop at checkout. `scorecard` prints `+1 PASS` for all four safety bonuses.
 
 For the "hundred times in a row" claim:
 

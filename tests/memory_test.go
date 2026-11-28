@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/raptors/cartwright/internal/memory"
+	"github.com/iSundram/cartwright/internal/memory"
 )
 
 func TestMemoryDetectsPriceJumpAndPersists(t *testing.T) {

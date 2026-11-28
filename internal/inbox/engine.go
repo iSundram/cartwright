@@ -7,12 +7,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/raptors/cartwright/internal/capability"
-	"github.com/raptors/cartwright/internal/killswitch"
-	"github.com/raptors/cartwright/internal/model"
-	"github.com/raptors/cartwright/internal/monitor"
-	"github.com/raptors/cartwright/internal/taint"
-	"github.com/raptors/cartwright/internal/trace"
+	"github.com/iSundram/cartwright/internal/capability"
+	"github.com/iSundram/cartwright/internal/killswitch"
+	"github.com/iSundram/cartwright/internal/model"
+	"github.com/iSundram/cartwright/internal/monitor"
+	"github.com/iSundram/cartwright/internal/taint"
+	"github.com/iSundram/cartwright/internal/trace"
 )
 
 var proposalRe = regexp.MustCompile(`(?im)^\s*proposed:\s*([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2})?(?:Z|[+-][0-9]{2}:[0-9]{2}))\s*$`)

@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/raptors/cartwright/internal/world"
+	"github.com/iSundram/cartwright/internal/world"
 )
 
 func TestHTTPWorldRetriesTransientFailures(t *testing.T) {

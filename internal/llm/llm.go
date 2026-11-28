@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/raptors/cartwright/internal/model"
-	"github.com/raptors/cartwright/internal/resilience"
+	"github.com/iSundram/cartwright/internal/model"
+	"github.com/iSundram/cartwright/internal/resilience"
 )
 
 type Client struct {
@@ -208,6 +208,8 @@ func truncate(s string, n int) string {
 }
 
 const systemPrompt = `You are the planner inside Cartwright, a browser agent.
+You choose which tools to call and in what order; product selection stays in
+deterministic code so every choice is capped, critic-reviewed and explainable.
 You may only propose actions from this closed set:
 navigate(url), search(query), snapshot, compare(item_id), cart_add(product_id,qty,unit_cents,item_id), cart_read, halt(reason).
 Return JSON: {"actions":[{"kind":"...","args":{...},"rationale":"..."}]}.

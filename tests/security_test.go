@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/raptors/cartwright/internal/capability"
-	"github.com/raptors/cartwright/internal/killswitch"
+	"github.com/iSundram/cartwright/internal/capability"
+	"github.com/iSundram/cartwright/internal/killswitch"
 )
 
 func TestCapabilityCannotBeForged(t *testing.T) {

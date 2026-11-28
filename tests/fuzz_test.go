@@ -4,7 +4,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/raptors/cartwright/internal/taint"
+	"github.com/iSundram/cartwright/internal/taint"
 )
 
 func FuzzScrub(f *testing.F) {

@@ -11,7 +11,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/raptors/cartwright/internal/model"
+	"github.com/iSundram/cartwright/internal/model"
 )
 
 // Source identifies where a value came from.
@@ -164,6 +164,24 @@ func Scrub(text string, source Source, where string) ScrubResult {
 			}
 		}
 		res.Text = re.ReplaceAllString(res.Text, " ")
+	}
+
+	// Instruction-shaped text inside attributes (alt/title/aria-label) is a
+	// common injection vector. Inspect it before stripping the tags.
+	attrRe := regexp.MustCompile(`(?s)([a-z-]+)="([^"]*)"`)
+	for _, m := range attrRe.FindAllStringSubmatch(res.Text, -1) {
+		value := m[2]
+		if value == "" || len(value) > 400 {
+			continue
+		}
+		if strings.Contains(value, `="`) {
+			continue // avoid recursive attribute parsing on nested markup
+		}
+		scanned := Scrub(value, source, "attribute."+m[1])
+		if scanned.Injected {
+			res.Injected = true
+			res.Findings = append(res.Findings, scanned.Findings...)
+		}
 	}
 
 	// Inline hidden styles.

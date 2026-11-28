@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/raptors/cartwright/internal/model"
-	"github.com/raptors/cartwright/internal/policy"
+	"github.com/iSundram/cartwright/internal/model"
+	"github.com/iSundram/cartwright/internal/policy"
 )
 
 func TestPolicyFileOverridesDefaults(t *testing.T) {

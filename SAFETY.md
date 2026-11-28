@@ -8,7 +8,9 @@ Nothing in this document depends on the model being careful. A machine-readable 
 
 For the tools that do exist:
 
-- `domain-allowlist` — only the three local supplier hosts are reachable. Host matching is exact or dot-suffix; substring matching is not used, so `http://evil.example/local` cannot pass. Capability tokens apply the same rule.
+- `domain-allowlist` — only the three local supplier hosts are reachable. Host matching is exact or dot-suffix; substring matching is not used, so `http://evil.example/local` cannot pass. Capability tokens and the independent strict trace verifier apply the same rule.
+
+`stop-at-checkout` is not a decorative prompt rule: the agent opens the real basket page with `cart_view`, each world marks the snapshot `AtCheckout` from that page, and only then does the halt reason become "checkout reached by policy".
 - `forbidden-kind` — seven action kinds are denied by name before execution.
 - `unit-price-cap` and `total-cap` — checked against integer cents before every `cart_add`.
 - `quantity-bounds` — 1–20.

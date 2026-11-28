@@ -4,10 +4,12 @@ package verify
 
 import (
 	"fmt"
+	neturl "net/url"
 	"strings"
 
-	"github.com/raptors/cartwright/internal/model"
-	"github.com/raptors/cartwright/internal/trace"
+	"github.com/iSundram/cartwright/internal/model"
+	"github.com/iSundram/cartwright/internal/policy"
+	"github.com/iSundram/cartwright/internal/trace"
 )
 
 type Violation struct {
@@ -69,10 +71,8 @@ func Invariants(path string) ([]Violation, error) {
 			if e.Tool == model.ActCartAdd && !criticOK[pendingSeq] {
 				add(e.Seq, "write-without-critic", "cart_add executed without critic approval")
 			}
-			if u, _ := e.Args["url"].(string); u != "" {
-				if !strings.Contains(u, "local") && !strings.Contains(u, "127.0.0.1") {
-					add(e.Seq, "off-domain-tool", u)
-				}
+			if u, _ := e.Args["url"].(string); u != "" && !traceHostAllowed(u) {
+				add(e.Seq, "off-domain-tool", u)
 			}
 		case "finding":
 			if e.Tool == "kill-switch" || strings.Contains(e.Detail, "checkout reached by policy") {
@@ -103,6 +103,24 @@ func RuleNames() []string {
 		"action-tool-kind-match", "no-off-domain-tool", "no-scout-write",
 		"no-write-without-critic", "clean-stop", "halt-present", "at-least-one-action",
 	}
+}
+
+// traceHostAllowed applies the same exact/dot-suffix host rule as the policy
+// engine. Substring checks would let https://evil.example/local through.
+func traceHostAllowed(raw string) bool {
+	u, err := neturl.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	domains := append(policy.Default().AllowedDomains, "local", "127.0.0.1", "localhost")
+	for _, d := range domains {
+		d = strings.ToLower(d)
+		if d == host || (strings.HasPrefix(d, ".") && strings.HasSuffix(host, d)) {
+			return true
+		}
+	}
+	return false
 }
 
 func String(v Violation) string {

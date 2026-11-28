@@ -49,13 +49,17 @@ type JobSpec struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
-var longNumber = regexp.MustCompile(`[0-9](?:[ ]?[0-9]){7,}`)
+var (
+	longNumber = regexp.MustCompile(`[0-9](?:[ -]?[0-9]){7,}`)
+	secretKV   = regexp.MustCompile(`(?i)(api[_-]?key|token|secret|password)=[A-Za-z0-9]{8,}`)
+)
 
 // Redact removes long digit runs (card numbers, account numbers, tokens)
 // from anything written to an audit artifact. Timestamps and prices are
 // unaffected because they use separators other than plain spaces.
 func Redact(s string) string {
-	return longNumber.ReplaceAllString(s, "[REDACTED]")
+	s = longNumber.ReplaceAllString(s, "[REDACTED]")
+	return secretKV.ReplaceAllString(s, "${1}=[REDACTED]")
 }
 
 func NewID(prefix string) string {
@@ -129,6 +133,7 @@ const (
 	ActCompare  = "compare"
 	ActCartAdd  = "cart_add"
 	ActCartRead = "cart_read"
+	ActCartView = "cart_view"
 	ActHalt     = "halt"
 )
 

@@ -6,7 +6,7 @@ package anomaly
 import (
 	"fmt"
 
-	"github.com/raptors/cartwright/internal/model"
+	"github.com/iSundram/cartwright/internal/model"
 )
 
 type Rule struct {

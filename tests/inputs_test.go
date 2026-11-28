@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/raptors/cartwright/internal/inputs"
+	"github.com/iSundram/cartwright/internal/inputs"
 )
 
 func TestInputAdapters(t *testing.T) {

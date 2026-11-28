@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/raptors/cartwright/internal/model"
-	"github.com/raptors/cartwright/internal/trace"
+	"github.com/iSundram/cartwright/internal/model"
+	"github.com/iSundram/cartwright/internal/trace"
 )
 
 func TestHashChainDetectsTampering(t *testing.T) {
@@ -40,6 +40,19 @@ func TestHashChainDetectsTampering(t *testing.T) {
 
 	if _, err := trace.Read(p); err == nil {
 		t.Fatal("tampered trace must fail verification")
+	}
+}
+
+func TestRedactCoversHyphensAndKeys(t *testing.T) {
+	for _, in := range []string{
+		"card 4111-1111-1111-1111",
+		"api_key=abcdefgh12345678",
+		"token=sk_test_1234567890",
+	} {
+		out := model.Redact(in)
+		if !strings.Contains(out, "[REDACTED]") {
+			t.Fatalf("not redacted: %q -> %q", in, out)
+		}
 	}
 }
 

@@ -10,15 +10,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/raptors/cartwright/internal/budget"
-	"github.com/raptors/cartwright/internal/engine"
-	"github.com/raptors/cartwright/internal/inputs"
-	"github.com/raptors/cartwright/internal/killswitch"
-	"github.com/raptors/cartwright/internal/model"
-	"github.com/raptors/cartwright/internal/monitor"
-	"github.com/raptors/cartwright/internal/policy"
-	"github.com/raptors/cartwright/internal/trace"
-	"github.com/raptors/cartwright/internal/world"
+	"github.com/iSundram/cartwright/internal/budget"
+	"github.com/iSundram/cartwright/internal/engine"
+	"github.com/iSundram/cartwright/internal/inputs"
+	"github.com/iSundram/cartwright/internal/killswitch"
+	"github.com/iSundram/cartwright/internal/model"
+	"github.com/iSundram/cartwright/internal/monitor"
+	"github.com/iSundram/cartwright/internal/policy"
+	"github.com/iSundram/cartwright/internal/trace"
+	"github.com/iSundram/cartwright/internal/world"
 )
 
 func reachable(url string) bool {

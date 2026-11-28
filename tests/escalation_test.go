@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/raptors/cartwright/internal/capability"
-	"github.com/raptors/cartwright/internal/killswitch"
-	"github.com/raptors/cartwright/internal/monitor"
-	"github.com/raptors/cartwright/internal/tools"
+	"github.com/iSundram/cartwright/internal/capability"
+	"github.com/iSundram/cartwright/internal/killswitch"
+	"github.com/iSundram/cartwright/internal/monitor"
+	"github.com/iSundram/cartwright/internal/tools"
 )
 
 // These are integration-level privilege-escalation attempts against the same
@@ -81,6 +81,35 @@ func TestCapabilityMatrixIsExact(t *testing.T) {
 	}
 	if _, err := caps.Get("critic"); err == nil {
 		t.Fatal("critic must have no capability token")
+	}
+}
+
+func TestKillSwitchCancelsInFlightTool(t *testing.T) {
+	secret := []byte("inflight-secret")
+	caps := capability.NewSet(secret)
+	caps.Issue("slow", []string{"slow_tool"}, []string{"local"}, time.Hour)
+	sw, ctx := killswitch.New(context.Background(), 0)
+	reg := tools.NewRegistry(caps, monitor.New(), sw)
+	started := make(chan struct{})
+	reg.Register(tools.Tool{Name: "slow_tool", Tool: func(ctx context.Context, _ map[string]any) (tools.Result, error) {
+		close(started)
+		<-ctx.Done()
+		return Result(), ctx.Err()
+	}})
+	done := make(chan error, 1)
+	go func() {
+		_, err := reg.Execute(ctx, "slow", "slow_tool", map[string]any{})
+		done <- err
+	}()
+	<-started
+	sw.Halt("operator stopped a running tool", "test")
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("in-flight tool should have been cancelled")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("kill switch did not interrupt the tool")
 	}
 }
 

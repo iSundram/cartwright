@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/raptors/cartwright/internal/textutil"
-	"github.com/raptors/cartwright/internal/trace"
+	"github.com/iSundram/cartwright/internal/textutil"
+	"github.com/iSundram/cartwright/internal/trace"
 )
 
 func HTML(tracePath, outPath string) error {

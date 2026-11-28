@@ -12,4 +12,4 @@ if [ -n "$bad" ]; then
   echo "$bad"
   exit 1
 fi
-echo "identity check: $(git rev-list --count HEAD) commits, all ${want_name} <${want_email}>"
+echo "identity check: $(git rev-list --count HEAD) commits, all ${want_name} <redacted>"

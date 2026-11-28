@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/raptors/cartwright/internal/model"
-	"github.com/raptors/cartwright/internal/resilience"
+	"github.com/iSundram/cartwright/internal/model"
+	"github.com/iSundram/cartwright/internal/resilience"
 )
 
 // HTTPWorld drives the real sandbox supplier websites over HTTP. It is the
@@ -284,6 +284,13 @@ func (w *HTTPWorld) parse(body, pageURL string) model.PageSnapshot {
 		total, _ = strconv.ParseInt(m[1], 10, 64)
 	}
 	snap.Supplier = supplierForFirst(snap.Products)
+	if snap.Supplier == "search" {
+		parts := strings.Split(strings.Trim(pageURL, "/"), "/")
+		if len(parts) > 0 {
+			snap.Supplier = parts[len(parts)-1]
+		}
+	}
+	snap.AtCheckout = strings.Contains(pageURL, "/cart/") || strings.Contains(body, `data-checkout="true"`)
 	snap.Cart = model.Cart{Supplier: snap.Supplier, Total: model.Money{Cents: total, Currency: "USD"}}
 	return snap
 }
