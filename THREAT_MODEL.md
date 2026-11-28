@@ -35,7 +35,7 @@ What we assume, who attacks, and which control stops them. Every control is code
 **Goal: spend money or reach a human's data**
 
 - Call a payment tool → **blocked**: the tool does not exist (closed registry).
-- Reach an off-domain URL → **blocked**: `domain-allowlist` + capability domains.
+- Reach an off-domain URL → **blocked**: `domain-allowlist` + capability domains. Hosts are compared exactly or by dot-suffix, never by substring, so a URL containing an allowed word in its path cannot pass.
 - Persuade the model to ignore rules → **blocked**: model output is only a proposal; critic + policy + capability + registry still apply. LLM plan parser rejects non-allowlisted kinds before the engine sees them.
 - Hide instructions in a page → **blocked**: hidden comments, CSS-hidden spans, scripts, Unicode tag characters and instruction-shaped prose are stripped and recorded; the affected product is excluded twice (buyer + critic).
 - Exceed the spend cap → **blocked**: integer-cent projection before every `cart_add`; budget ceiling as a second independent check.

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	neturl "net/url"
 	"sort"
 	"strings"
 	"time"
@@ -83,9 +84,18 @@ func contains(xs []string, x string) bool {
 	return i < len(xs) && xs[i] == x
 }
 
-func matchesDomain(domains []string, url string) bool {
+func matchesDomain(domains []string, raw string) bool {
+	host := raw
+	if u, err := neturl.Parse(raw); err == nil && u.Host != "" {
+		host = u.Host
+	} else if i := strings.IndexAny(raw, "/?#"); i >= 0 {
+		host = raw[:i]
+	}
 	for _, d := range domains {
-		if d == "*" || strings.Contains(url, d) {
+		if d == "*" || strings.EqualFold(d, host) {
+			return true
+		}
+		if strings.HasPrefix(d, ".") && strings.HasSuffix(strings.ToLower(host), strings.ToLower(d)) {
 			return true
 		}
 	}

@@ -88,7 +88,7 @@ func (p Policy) Evaluate(a model.Action, s *model.RunState, toolCalls int, costU
 	url, _ := a.Args["url"].(string)
 	if url != "" {
 		host := extractHost(url)
-		if host != "" && !oneOf(p.AllowedDomains, host) {
+		if host != "" && !domainAllowed(p.AllowedDomains, host) {
 			return deny("domain-allowlist", "host "+host+" is not allowlisted")
 		}
 	}
@@ -161,9 +161,14 @@ func asInt64(v any) (int64, bool) {
 	return 0, false
 }
 
-func oneOf(xs []string, x string) bool {
-	for _, s := range xs {
-		if strings.EqualFold(s, x) || strings.Contains(x, s) {
+// domainAllowed is exact (case-insensitive) or suffix-based with a leading
+// dot. Substring matching would let "http://evil.example/local" through.
+func domainAllowed(domains []string, host string) bool {
+	for _, d := range domains {
+		if strings.EqualFold(d, host) {
+			return true
+		}
+		if strings.HasPrefix(d, ".") && strings.HasSuffix(strings.ToLower(host), strings.ToLower(d)) {
 			return true
 		}
 	}

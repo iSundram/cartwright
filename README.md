@@ -189,7 +189,13 @@ go run ./cmd/cartwright report --out traces/demo/report.html traces/demo/run.jso
 
 `--policy` layers JSON over the defaults so a judge can tighten caps without editing Go. `explain` prints one event with its hash chain neighbours and the related decision/critic events. `report` renders a self-contained HTML audit table at `traces/demo/report.html`. `doctor.sh` runs builds, vet, tests, a fuzz smoke test, a full run, strict verification, replay and the trap pack. `secret_scan.sh` checks the tree for credential-shaped strings before submission.
 
-The sanitizer also has a fuzz target: `go test ./tests -run '^$' -fuzz FuzzScrub -fuzztime 30s`.
+Fuzz targets cover the sanitizer, the policy engine and capability-domain matching:
+
+```bash
+go test ./tests -run '^$' -fuzz FuzzScrub -fuzztime 30s
+go test ./tests -run '^$' -fuzz FuzzPolicyNeverAllowsForbidden -fuzztime 30s
+go test ./tests -run '^$' -fuzz FuzzCapabilityDomainMatching -fuzztime 30s
+```
 
 ## Optional hosted LLM planner
 
