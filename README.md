@@ -160,7 +160,7 @@ go run ./cmd/cartwright run --input examples/weekly_shop.txt \
 go run ./cmd/cartwright run --resume /tmp/cp.json --out traces/demo/resume.jsonl
 ```
 
-The first run is stopped mid-flight and writes an atomic checkpoint. The second rebuilds the basket by replaying only the writes that had succeeded, then finishes the plan. Receipt: `traces/demo/resume.jsonl`.
+The first run is stopped mid-flight; a checkpoint is written after **every completed step**, so the file captures a genuinely partial run (in the demo, step 2 of 16). The second rebuilds the basket by replaying only the writes that had succeeded, then finishes the plan. Receipt: `traces/demo/resume.jsonl`.
 
 ### Prove the kill switch
 

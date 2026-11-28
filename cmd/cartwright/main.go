@@ -289,6 +289,7 @@ func run(ctx context.Context, args []string) error {
 		Job: job, World: w, Policy: pol, Writer: tw, Bus: bus, Switch: sw,
 		Budget: bud, LLM: *plannerLabel, LLMClient: llmClient, ApprovalPath: *approval,
 		StopOnCritical: *stopCritical, ToolTimeout: *toolTimeout, MemoryPath: *memoryPath,
+		CheckpointPath: *checkpoint,
 	})
 
 	_ = tw.Emit(trace.Event{

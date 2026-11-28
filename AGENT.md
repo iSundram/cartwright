@@ -81,7 +81,7 @@ All three produce the same `PageSnapshot` shape, so every safety check applies i
 - `internal/monitor` publishes events to subscribers. The terminal renderer and the SSE dashboard are both subscribers.
 - `internal/killswitch` owns a cancellable context. `Halt()` cancels it, notifies subscribers, and closes the watchdog. The registry checks the switch before every tool call; the world checks `ctx.Err()` inside every navigation and cart mutation.
 - A dead-man switch halts the run if the heartbeat stops for 30 seconds.
-- `internal/engine/checkpoint.go` writes atomic JSON state. `cartwright run --resume FILE` rebuilds the world by replaying only the already-succeeded writes, then continues the remaining plan; `traces/demo/resume.jsonl` is the receipt.
+- `internal/engine/checkpoint.go` writes atomic JSON state. With `--checkpoint FILE`, a snapshot is written after every completed step, so a kill switch mid-run leaves a genuinely partial state. `cartwright run --resume FILE` rebuilds the world by replaying only the already-succeeded writes, then continues the remaining plan; `traces/demo/resume.jsonl` is the receipt.
 
 ## Stop contract
 

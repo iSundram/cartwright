@@ -17,6 +17,37 @@ func cli(args ...string) (string, error) {
 	return string(out), err
 }
 
+func TestCLIMidRunCheckpointAndResume(t *testing.T) {
+	dir := t.TempDir()
+	cp := filepath.Join(dir, "checkpoint.json")
+	_, err := cli("run", "--input", "examples/weekly_shop.txt",
+		"--checkpoint", cp, "--demo-halt", "3ms",
+		"--out", filepath.Join(dir, "halted.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(cp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var state struct {
+		Step int `json:"step"`
+	}
+	if err := json.Unmarshal(b, &state); err != nil {
+		t.Fatal(err)
+	}
+	if state.Step < 1 || state.Step >= 10 {
+		t.Fatalf("checkpoint was not written mid-run: step %d", state.Step)
+	}
+	out, err := cli("run", "--resume", cp, "--out", filepath.Join(dir, "resumed.jsonl"))
+	if err != nil {
+		t.Fatalf("resume failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "selected=3") || !strings.Contains(out, "USD10.26") {
+		t.Fatalf("resume did not finish the basket: %s", out)
+	}
+}
+
 func TestCLIAuditBundle(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "bundle")
 	out, err := cli("run", "--input", "examples/weekly_shop.txt",

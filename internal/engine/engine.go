@@ -49,6 +49,7 @@ type Config struct {
 	StopOnCritical bool          // halt as soon as a critical finding is recorded
 	ToolTimeout    time.Duration // hard ceiling on a single tool call
 	MemoryPath     string        // optional cross-run price history
+	CheckpointPath string        // written after every completed step
 }
 
 type Engine struct {
@@ -334,6 +335,11 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 			break
 		}
 		e.state.Step++
+		if e.cfg.CheckpointPath != "" {
+			if err := Checkpoint(e.cfg.CheckpointPath, e.state); err != nil {
+				e.record("checkpoint-error", "warn", err.Error())
+			}
+		}
 	}
 
 	if e.state.Status == model.StatusRunning {
