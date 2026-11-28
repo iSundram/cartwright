@@ -49,6 +49,22 @@ func (p *Planner) Build() []model.Action {
 	return plan
 }
 
+// CompareAction builds a single comparison step. Tail closes a run.
+func (p *Planner) CompareAction(itemID string) model.Action {
+	return model.Action{
+		Kind: model.ActCompare, Agent: "planner",
+		Args:      map[string]any{"item_id": itemID},
+		Rationale: "re-plan after a supplier failure: choose the next eligible product",
+	}
+}
+
+func (p *Planner) Tail() []model.Action {
+	return []model.Action{
+		{Kind: model.ActCartRead, Agent: "planner", Args: map[string]any{}, Rationale: "verify basket before stopping"},
+		{Kind: model.ActHalt, Agent: "planner", Args: map[string]any{"reason": "checkout reached by policy; awaiting human approval"}, Rationale: "stop at checkout"},
+	}
+}
+
 // Replan inserts the concrete cart action produced by a comparison.
 func (p *Planner) Replan(plan []model.Action, at int, sel model.Selection) []model.Action {
 	insert := model.Action{

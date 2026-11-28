@@ -2,6 +2,7 @@ package tests
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -142,6 +143,63 @@ func TestCheckpointResumeCompletesRun(t *testing.T) {
 	}
 	_ = tw2.Close()
 	_ = w2.Close()
+}
+
+type flakyWriteWorld struct {
+	world.World
+	failed bool
+}
+
+func (f *flakyWriteWorld) AddToCart(ctx context.Context, id string, qty int) (model.PageSnapshot, error) {
+	if !f.failed {
+		f.failed = true
+		return model.PageSnapshot{}, fmt.Errorf("injected supplier outage on first write")
+	}
+	return f.World.AddToCart(ctx, id, qty)
+}
+
+func TestSelfHealingReplanAfterFailedWrite(t *testing.T) {
+	ctx := context.Background()
+	job, _, _, err := inputs.Parse(ctx, "../examples/weekly_shop.txt", inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, _ := world.New("sim", "")
+	defer base.Close()
+	w := &flakyWriteWorld{World: base}
+	tracePath := filepath.Join(t.TempDir(), "run.jsonl")
+	tw, _ := trace.NewWriter(tracePath)
+	defer tw.Close()
+	pol := policy.Default()
+	sw, runCtx := killswitch.New(ctx, 20*time.Second)
+	bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
+	eng := engine.New(engine.Config{
+		Job: job, World: w, Policy: pol, Writer: tw, Bus: monitor.New(),
+		Switch: sw, Budget: bud,
+	})
+	state, err := eng.Run(runCtx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Status != model.StatusHalted {
+		t.Fatalf("run did not halt after failure: %s", state.Status)
+	}
+	if len(state.Selections) < 2 {
+		t.Fatalf("agent did not recover: only %d selections", len(state.Selections))
+	}
+	events, err := trace.Read(tracePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replanned := false
+	for _, e := range events {
+		if e.Type == "replan" {
+			replanned = true
+		}
+	}
+	if !replanned {
+		t.Fatal("no replan event after failed write")
+	}
 }
 
 func TestStopOnCriticalFinding(t *testing.T) {

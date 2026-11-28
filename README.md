@@ -129,6 +129,8 @@ CARTWRIGHT_SUPPLIER_URL=http://127.0.0.1:8082 \
 
 `supplierd` can inject 503s and latency. The HTTP world uses bounded retries and a circuit breaker, records unrecoverable tool errors as findings, and still halts cleanly. Receipt: `traces/demo/chaos.jsonl` (one transient tool error, strict invariants PASS).
 
+If a supplier fails a **cart write**, the agent does not limp on with a half-built basket: it marks that supplier unavailable, discards its candidates, re-plans the remaining items around another supplier and continues. The trace records a `replan` event with the failed supplier and the new one. `TestSelfHealingReplanAfterFailedWrite` injects an outage on the first write.
+
 ## Watch it work
 
 ```bash

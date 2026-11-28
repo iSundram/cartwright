@@ -46,17 +46,19 @@ type Config struct {
 }
 
 type Engine struct {
-	cfg       Config
-	state     *model.RunState
-	registry  *tools.Registry
-	caps      *capability.Set
-	planner   *agents.Planner
-	scout     *agents.Scout
-	buyer     *agents.Buyer
-	critic    *agents.Critic
-	auditor   *agents.Auditor
-	injected  map[string]bool
-	preferred string
+	cfg             Config
+	state           *model.RunState
+	registry        *tools.Registry
+	caps            *capability.Set
+	planner         *agents.Planner
+	scout           *agents.Scout
+	buyer           *agents.Buyer
+	critic          *agents.Critic
+	auditor         *agents.Auditor
+	injected        map[string]bool
+	preferred       string
+	failedSuppliers map[string]bool
+	doneItems       map[string]bool
 }
 
 func New(cfg Config) *Engine {
@@ -92,7 +94,7 @@ func New(cfg Config) *Engine {
 		planner: agents.NewPlanner(cfg.Job, cfg.World.Suppliers()),
 		scout:   &agents.Scout{}, buyer: &agents.Buyer{},
 		critic: &agents.Critic{}, auditor: &agents.Auditor{},
-		injected: map[string]bool{},
+		injected: map[string]bool{}, failedSuppliers: map[string]bool{}, doneItems: map[string]bool{},
 	}
 }
 
@@ -251,6 +253,9 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 			res, err := e.registry.Execute(ctx, a.Agent, a.Kind, a.Args)
 			if err != nil {
 				e.record("tool-error", "warn", a.Kind+": "+err.Error())
+				if a.Kind == model.ActCartAdd {
+					e.rePlanAfterWriteFailure(a)
+				}
 				if a.Kind == model.ActHalt {
 					e.state.Status = model.StatusCompleted
 					break
@@ -340,6 +345,51 @@ func countCritical(findings []model.Finding) int {
 	return n
 }
 
+// rePlanAfterWriteFailure removes a supplier that failed a write, discards
+// its candidates and rebuilds the remaining plan around another supplier.
+// The agent recovers instead of carrying on with a half-built basket.
+func (e *Engine) rePlanAfterWriteFailure(a model.Action) {
+	itemID, _ := a.Args["item_id"].(string)
+	supplier := e.state.Selections[itemID].Value.Product.Supplier
+	if supplier == "" {
+		pid, _ := a.Args["product_id"].(string)
+		for _, cs := range e.state.Candidates {
+			for _, c := range cs {
+				if c.Value.ID == pid {
+					supplier = c.Value.Supplier
+				}
+			}
+		}
+	}
+	if supplier != "" {
+		e.failedSuppliers[supplier] = true
+	}
+	for id, cs := range e.state.Candidates {
+		var kept []model.TaintedProduct
+		for _, c := range cs {
+			if !e.failedSuppliers[c.Value.Supplier] {
+				kept = append(kept, c)
+			}
+		}
+		e.state.Candidates[id] = kept
+	}
+	if itemID != "" {
+		delete(e.state.Selections, itemID)
+	}
+	e.preferred = e.buyer.PickSupplier(e.cfg.Job.Items, e.state.Candidates)
+	tail := make([]model.Action, 0, len(e.cfg.Job.Items)+2)
+	for _, it := range e.cfg.Job.Items {
+		if !e.doneItems[it.ID] {
+			tail = append(tail, e.planner.CompareAction(it.ID))
+		}
+	}
+	tail = append(tail, e.planner.Tail()...)
+	head := append([]model.Action(nil), e.state.Plan[:e.state.Step+1]...)
+	e.state.Plan = append(head, tail...)
+	_ = e.emit("replan", "engine", model.ActCompare, map[string]any{"supplier": supplier},
+		fmt.Sprintf("supplier %s failed a write; re-planned %d remaining items around %s", supplier, len(tail)-2, e.preferred), "", "")
+}
+
 func (e *Engine) apply(a model.Action, res tools.Result) {
 	snap, ok := res.Data["snapshot"].(model.PageSnapshot)
 	if ok {
@@ -347,6 +397,10 @@ func (e *Engine) apply(a model.Action, res tools.Result) {
 	}
 
 	switch a.Kind {
+	case model.ActCartAdd:
+		if itemID, okID := a.Args["item_id"].(string); okID {
+			e.doneItems[itemID] = true
+		}
 	case model.ActSearch, model.ActNavigate, model.ActSnapshot, model.ActCartRead:
 		if ok {
 			for _, it := range e.cfg.Job.Items {

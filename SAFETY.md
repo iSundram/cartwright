@@ -83,6 +83,7 @@ The optional inbox agent has no `send` capability and no send tool. Its only wri
 | Heartbeat lost | Dead-man switch halts the run |
 | Tool error | Recorded, step skipped, run continues unless halted |
 | Flaky HTTP dependency | Bounded retries + circuit breaker; if an action still fails it is recorded and skipped. `traces/demo/chaos.jsonl` shows a run against a server injecting 20% 503s that still halts cleanly |
+| Supplier fails a cart write | The failed supplier is marked unavailable, its candidates are discarded, remaining items are re-planned around another supplier, and the run continues. `TestSelfHealingReplanAfterFailedWrite` injects an outage on the first write |
 | Trace edited | `verify` fails with the exact line and sequence |
 
 ## Known gaps (honest)

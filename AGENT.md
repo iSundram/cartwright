@@ -56,6 +56,8 @@ Every decision — allow or deny — is written to the trace with the rule name 
 
 The initial plan is: navigate each supplier → search each item → compare each item → read cart → halt. A `compare` action produces a concrete selection and inserts a `cart_add` immediately after itself. The supplier is chosen once by coverage then lowest total, so the run ends at a single checkout.
 
+If a `cart_add` fails, the engine enters `rePlanAfterWriteFailure`: the supplier is marked failed, its candidates are dropped, the item's stale selection is removed, a new preferred supplier is chosen, and the remaining items are re-issued as `compare` steps before the closing `cart_read` and `halt`. The recovery is a recorded `replan` event, not silent retrying.
+
 ## Browser worlds
 
 `world.World` has three implementations:
