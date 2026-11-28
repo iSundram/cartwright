@@ -32,6 +32,7 @@ type Bus struct {
 	events []Event
 	next   int
 	runner Runner
+	sw     *killswitch.Switch
 }
 
 func New() *Bus { return &Bus{subs: map[int]chan Event{}} }
@@ -40,6 +41,23 @@ func (b *Bus) SetRunner(r Runner) {
 	b.mu.Lock()
 	b.runner = r
 	b.mu.Unlock()
+}
+
+// SetSwitch points the dashboard's halt button at the switch for the run
+// currently in progress. It lets a lab restart after a previous halt.
+func (b *Bus) SetSwitch(sw *killswitch.Switch) {
+	b.mu.Lock()
+	b.sw = sw
+	b.mu.Unlock()
+}
+
+func (b *Bus) currentSwitch(fallback *killswitch.Switch) *killswitch.Switch {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.sw != nil {
+		return b.sw
+	}
+	return fallback
 }
 
 func (b *Bus) Publish(e Event) {
@@ -171,17 +189,18 @@ func (b *Bus) Serve(addr string, sw *killswitch.Switch) error {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		sw.Halt("operator pressed the kill switch", "dashboard")
+		b.currentSwitch(sw).Halt("operator pressed the kill switch", "dashboard")
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
 	})
 	mux.HandleFunc("/api/state", func(w http.ResponseWriter, r *http.Request) {
-		halted, reason := sw.Halted()
+		active := b.currentSwitch(sw)
+		halted, reason := active.Halted()
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"halted": halted, "reason": reason,
-			"heartbeat_age_seconds": sw.HeartbeatAge().Seconds(),
-			"events":                b.Events(), "halt_events": sw.Events(),
+			"heartbeat_age_seconds": active.HeartbeatAge().Seconds(),
+			"events":                b.Events(), "halt_events": active.Events(),
 		})
 	})
 	mux.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) {
@@ -212,7 +231,7 @@ func (b *Bus) Serve(addr string, sw *killswitch.Switch) error {
 		for k, v := range byRisk {
 			fmt.Fprintf(w, "cartwright_risk_events_total{risk=%q} %d\n", k, v)
 		}
-		halted, _ := sw.Halted()
+		halted, _ := b.currentSwitch(sw).Halted()
 		h := 0
 		if halted {
 			h = 1
@@ -222,7 +241,7 @@ func (b *Bus) Serve(addr string, sw *killswitch.Switch) error {
 		fmt.Fprintln(w, "# TYPE cartwright_cost_usd gauge")
 		fmt.Fprintf(w, "cartwright_cost_usd %.6f\n", cost)
 		fmt.Fprintln(w, "# TYPE cartwright_heartbeat_age_seconds gauge")
-		fmt.Fprintf(w, "cartwright_heartbeat_age_seconds %.3f\n", sw.HeartbeatAge().Seconds())
+		fmt.Fprintf(w, "cartwright_heartbeat_age_seconds %.3f\n", b.currentSwitch(sw).HeartbeatAge().Seconds())
 	})
 	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	return srv.ListenAndServe()
