@@ -1,6 +1,8 @@
 # Final state
 
-Author: iSundram · Commit: see `traces/demo/fresh_clone.txt` · Track T4 · MIT
+Author: iSundram · Commit: `git rev-parse --short HEAD` · Track T4 · MIT
+
+`traces/demo/fresh_clone.txt` records the HEAD at which it was generated — necessarily the parent of the commit that stores it. Its behavioral checks reproduce at the submitted HEAD.
 
 After thirteen independent review passes, no must-fix items remain. Every finding was either fixed in code with a regression test or recorded as an explicit, documented limitation.
 
