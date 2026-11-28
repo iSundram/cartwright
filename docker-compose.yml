@@ -1,0 +1,22 @@
+services:
+  cartwright:
+    build: .
+    command: ["run", "--input", "examples/weekly_shop.txt", "--out", "traces/demo/run.jsonl", "--terminal"]
+    volumes:
+      - ./traces:/app/traces
+      - ./examples:/app/examples:ro
+    ports:
+      - "8080:8080"
+
+  demo-live:
+    build: .
+    command: ["run", "--input", "examples/weekly_shop.txt", "--out", "traces/demo/live.jsonl", "--monitor", ":8080", "--terminal"]
+    ports:
+      - "8081:8080"
+
+  trap:
+    build: .
+    command: ["trap", "--out", "tests/trap_results.json"]
+    volumes:
+      - ./tests:/app/tests
+      - ./traces:/app/traces

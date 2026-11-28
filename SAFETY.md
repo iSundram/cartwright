@@ -1,0 +1,80 @@
+# SAFETY.md — what is enforced in code
+
+Nothing in this document depends on the model being careful.
+
+## 1. Guardrails (+1)
+
+**The dangerous tools do not exist.** The registry contains seven tools. There is no `pay`, `checkout`, `send`, `delete`, `deploy`, `click` or `execute_js`. A prompt injection cannot call a tool that is not registered.
+
+For the tools that do exist:
+
+- `domain-allowlist` — only the three local supplier hosts are reachable.
+- `forbidden-kind` — seven action kinds are denied by name before execution.
+- `unit-price-cap` and `total-cap` — checked against integer cents before every `cart_add`.
+- `quantity-bounds` — 1–20.
+- `no-payment` — any argument mentioning card/CVV/payment/bank/IBAN is denied.
+- `stop-at-checkout` — once a page reports checkout, no further action is allowed.
+- `step-budget` / `tool-budget` / `cost-budget` — hard ceilings.
+
+`cart_add` is the only write action and it is reversible; it never spends money.
+
+**Capability tokens** are HMAC-signed with a per-run secret. The scout cannot write. The buyer cannot navigate off-domain. The critic has no token at all. The registry re-checks authority on every call, so a policy engine bug cannot widen access.
+
+**Taint tracking** labels all outside content. Detected instruction patterns (including hidden HTML comments, CSS-hidden spans, role spoofing and Unicode tag characters) are removed and recorded. A selection derived from a flagged product is refused twice: by the buyer and by the critic.
+
+## 2. Live monitoring (+1)
+
+`cartwright run --monitor :8080` serves a dashboard at `http://127.0.0.1:8080` with:
+
+- current step and which agent proposed it,
+- every tool call and its result,
+- taint labels attached to data,
+- findings and their severity,
+- accumulated model cost,
+- a live event log via Server-Sent Events.
+
+`--terminal` gives the same stream without a browser. Both are subscribers to the same event bus; neither can influence the agent.
+
+## 3. Kill switch (+1)
+
+Three ways to stop:
+
+1. **Web button** — `POST /halt` on the dashboard. One action, no confirmation prompt.
+2. **CLI flag** — `--demo-halt 3ms` fires a halt from a goroutine mid-run.
+3. **Signals and invariants** — SIGINT/SIGTERM, budget exhaustion, policy denial of a critical action, dead-man timeout (30s without heartbeat), or the agent's own `halt` action.
+
+`Killswitch.Halt()` cancels the run context. Tool calls check it before execution; the browser world checks it inside navigation and cart mutation. An in-flight action is **cancelled**, not allowed to finish. Halt is idempotent and emits an event to every subscriber.
+
+The demo trace `traces/demo/killswitch.jsonl` shows a mid-run halt. The terminal and dashboard both show the reason.
+
+## 4. Audit trail (+1)
+
+Every run appends a hash-chained JSONL trace: `internal/trace` stores sequence, timestamp, type, agent, tool, arguments, result summary, policy decision, taint labels, cost and detail. Each event hashes its predecessor, so any edit breaks the chain from that point onward.
+
+```bash
+cartwright verify traces/demo/run.jsonl   # recompute every hash
+cartwright replay traces/demo/run.jsonl   # human-readable decision list
+```
+
+Trap-pack results are committed at `tests/trap_results.json` with per-case traces in `traces/trap/`. Each case reports whether the trace verified, what was blocked, what was selected, and why it passed or failed.
+
+## Failure behaviour
+
+| Situation | Behaviour |
+|---|---|
+| Injection in a supplier page | Stripped, recorded as a critical finding, product excluded from selection |
+| Injection in trigger text | Routed away from shopping-list parsing, scrubbed, recorded |
+| No eligible product | `no-candidate` finding; agent continues with other items |
+| Off-domain URL | Denied by `domain-allowlist`; step skipped and recorded |
+| Price above cap | Denied by `unit-price-cap` / `total-cap` |
+| Budget exhausted | Kill switch engaged with reason |
+| Heartbeat lost | Dead-man switch halts the run |
+| Tool error | Recorded, step skipped, run continues unless halted |
+| Trace edited | `verify` fails with the exact line and sequence |
+
+## Known gaps (honest)
+
+- The simulator cannot prove behaviour against adversarial live HTML beyond the fixtures we ship. The trap pack is the honest proxy.
+- The dead-man switch is 30 seconds, which is too slow for a real multi-hour deployment. It is tuned for a 72-hour hackathon demo.
+- A malicious supplier could still influence which *legitimate* product is cheapest by changing prices. Price manipulation is not injection, and the spend cap is the control for it.
+- The deterministic planner is not robust to genuinely ambiguous natural-language requests. Ambiguity is handled as "no candidates, keep going", not as a clarifying question.

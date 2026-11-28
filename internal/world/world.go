@@ -1,0 +1,35 @@
+// Package world defines the narrow browser surface the agents may use.
+// There is deliberately no arbitrary click, no JavaScript evaluation and no
+// raw HTML access. A chromium implementation and a deterministic simulator
+// satisfy the same interface.
+package world
+
+import (
+	"context"
+
+	"github.com/raptors/cartwright/internal/model"
+)
+
+type SupplierInfo struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
+type World interface {
+	Navigate(ctx context.Context, url string) (model.PageSnapshot, error)
+	Search(ctx context.Context, query string) (model.PageSnapshot, error)
+	Snapshot(ctx context.Context) (model.PageSnapshot, error)
+	AddToCart(ctx context.Context, productID string, qty int) (model.PageSnapshot, error)
+	Suppliers() []SupplierInfo
+	Close() error
+}
+
+// New returns the deterministic simulator by default. Set
+// CARTWRIGHT_WORLD=chrome (built with -tags chrome) for real Chromium.
+func New(kind string, fixturePath string) (World, error) {
+	if kind == "chrome" {
+		return newChrome(fixturePath)
+	}
+	return NewSimulated(fixturePath)
+}

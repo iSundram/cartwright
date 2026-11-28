@@ -1,0 +1,4 @@
+*.tmp
+.DS_Store
+demo.mp4
+traces/demo/live.jsonl

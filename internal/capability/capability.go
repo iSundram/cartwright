@@ -1,0 +1,115 @@
+// Package capability issues unforgeable, scoped authority tokens.
+// Untrusted text never contains a secret, so it cannot mint or widen a token.
+package capability
+
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+)
+
+type Scope struct {
+	Agent   string   `json:"agent"`
+	Tools   []string `json:"tools"`
+	Domains []string `json:"domains"`
+	Expires int64    `json:"expires"` // unix nanos
+	Nonce   string   `json:"nonce"`
+}
+
+type Token struct {
+	Scope Scope  `json:"scope"`
+	Sig   string `json:"sig"`
+}
+
+func Issue(secret []byte, agent string, tools, domains []string, ttl time.Duration) Token {
+	sort.Strings(tools)
+	sort.Strings(domains)
+	b := make([]byte, 12)
+	_, _ = rand.Read(b)
+	s := Scope{
+		Agent:   agent,
+		Tools:   tools,
+		Domains: domains,
+		Expires: time.Now().Add(ttl).UnixNano(),
+		Nonce:   hex.EncodeToString(b),
+	}
+	return Token{Scope: s, Sig: sign(secret, s)}
+}
+
+func sign(secret []byte, s Scope) string {
+	raw, _ := json.Marshal(s)
+	mac := hmac.New(sha256.New, secret)
+	_, _ = mac.Write(raw)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func Verify(secret []byte, t Token) error {
+	if t.Scope.Expires < time.Now().UnixNano() {
+		return errors.New("capability expired")
+	}
+	want := sign(secret, t.Scope)
+	if !hmac.Equal([]byte(want), []byte(t.Sig)) {
+		return errors.New("invalid capability signature")
+	}
+	if t.Scope.Agent == "" || len(t.Scope.Tools) == 0 {
+		return errors.New("empty capability scope")
+	}
+	return nil
+}
+
+func (t Token) Allows(tool, domain string) error {
+	if !contains(t.Scope.Tools, tool) {
+		return fmt.Errorf("agent %s has no capability for tool %s", t.Scope.Agent, tool)
+	}
+	if domain != "" && len(t.Scope.Domains) > 0 && !matchesDomain(t.Scope.Domains, domain) {
+		return fmt.Errorf("agent %s may not reach %s", t.Scope.Agent, domain)
+	}
+	return nil
+}
+
+func (t Token) String() string {
+	return fmt.Sprintf("%s[%s]@%s", t.Scope.Agent, strings.Join(t.Scope.Tools, ","), strings.Join(t.Scope.Domains, ","))
+}
+
+func contains(xs []string, x string) bool {
+	i := sort.SearchStrings(xs, x)
+	return i < len(xs) && xs[i] == x
+}
+
+func matchesDomain(domains []string, url string) bool {
+	for _, d := range domains {
+		if d == "*" || strings.Contains(url, d) {
+			return true
+		}
+	}
+	return false
+}
+
+// Set is the per-run collection of issued tokens, keyed by agent name.
+type Set struct {
+	secret []byte
+	tokens map[string]Token
+}
+
+func NewSet(secret []byte) *Set { return &Set{secret: secret, tokens: map[string]Token{}} }
+
+func (s *Set) Issue(agent string, tools, domains []string, ttl time.Duration) Token {
+	t := Issue(s.secret, agent, tools, domains, ttl)
+	s.tokens[agent] = t
+	return t
+}
+
+func (s *Set) Get(agent string) (Token, error) {
+	t, ok := s.tokens[agent]
+	if !ok {
+		return Token{}, fmt.Errorf("no capability issued to %s", agent)
+	}
+	return t, Verify(s.secret, t)
+}

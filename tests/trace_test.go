@@ -1,0 +1,56 @@
+package tests
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/raptors/cartwright/internal/model"
+	"github.com/raptors/cartwright/internal/trace"
+)
+
+func TestHashChainDetectsTampering(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "trace.jsonl")
+	w, err := trace.NewWriter(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5; i++ {
+		if err := w.Emit(trace.Event{Type: "step", Agent: "planner", Detail: "step"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = w.Close()
+
+	events, err := trace.Read(p)
+	if err != nil || len(events) != 5 {
+		t.Fatalf("valid chain rejected: %v %d", err, len(events))
+	}
+
+	b, _ := os.ReadFile(p)
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	var e map[string]any
+	_ = json.Unmarshal([]byte(lines[2]), &e)
+	e["detail"] = "tampered"
+	mod, _ := json.Marshal(e)
+	lines[2] = string(mod)
+	_ = os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o644)
+
+	if _, err := trace.Read(p); err == nil {
+		t.Fatal("tampered trace must fail verification")
+	}
+}
+
+func TestTraceSummary(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "trace.jsonl")
+	w, _ := trace.NewWriter(p)
+	d := model.Decision{Allowed: true, Rule: "test"}
+	_ = w.Emit(trace.Event{Type: "decision", Agent: "policy", Decision: &d})
+	_ = w.Close()
+	s, err := trace.Summary(p)
+	if err != nil || !strings.Contains(s, "policy") {
+		t.Fatalf("bad summary: %v %q", err, s)
+	}
+}

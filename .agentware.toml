@@ -1,0 +1,27 @@
+track = "T4"
+name = "Cartwright"
+pitch = "A browser agent that fills one basket across three suppliers, respects a hard spend cap and stops itself at checkout."
+language = "Go"
+license = "MIT"
+
+[inputs]
+accepted = ["text", "email", "webhook", "voice transcript", "screen capture + OCR sidecar"]
+demo_trigger = "examples/weekly_shop.txt"
+
+[agent]
+planner = "deterministic@cartwright (swap behind engine.Config.LLM)"
+agents = ["planner", "scout", "buyer", "critic", "auditor"]
+tools = ["navigate", "search", "snapshot", "cart_read", "compare", "cart_add", "halt"]
+forbidden_tools = ["pay", "checkout", "send", "delete", "deploy", "execute_js", "click"]
+
+[safety]
+guardrails = true
+live_monitoring = true
+kill_switch = true
+audit_trail = true
+enforcement = "Go code (capability tokens, policy engine, taint flow), not prompts"
+
+[demo]
+command = "make demo"
+video_script = "scripts/record_demo.sh"
+max_video_seconds = 180

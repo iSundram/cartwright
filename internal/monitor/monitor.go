@@ -1,0 +1,193 @@
+// Package monitor is the live view of the agent's mind: current step, tool
+// calls, decisions, taint, cost and risk, streamed as they happen.
+package monitor
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/raptors/cartwright/internal/killswitch"
+)
+
+type Event struct {
+	At    time.Time `json:"at"`
+	Kind  string    `json:"kind"`
+	Agent string    `json:"agent"`
+	Text  string    `json:"text"`
+	Taint []string  `json:"taint,omitempty"`
+	Cost  float64   `json:"cost,omitempty"`
+	Risk  string    `json:"risk,omitempty"`
+}
+
+type Bus struct {
+	mu     sync.Mutex
+	subs   map[int]chan Event
+	events []Event
+	next   int
+}
+
+func New() *Bus { return &Bus{subs: map[int]chan Event{}} }
+
+func (b *Bus) Publish(e Event) {
+	e.At = time.Now()
+	b.mu.Lock()
+	b.events = append(b.events, e)
+	chs := make([]chan Event, 0, len(b.subs))
+	for _, ch := range b.subs {
+		chs = append(chs, ch)
+	}
+	b.mu.Unlock()
+	for _, ch := range chs {
+		select {
+		case ch <- e:
+		default:
+		}
+	}
+}
+
+func (b *Bus) Subscribe() (<-chan Event, func()) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	id := b.next
+	b.next++
+	ch := make(chan Event, 64)
+	b.subs[id] = ch
+	return ch, func() {
+		b.mu.Lock()
+		delete(b.subs, id)
+		b.mu.Unlock()
+	}
+}
+
+func (b *Bus) Events() []Event {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]Event(nil), b.events...)
+}
+
+// Terminal runs a compact live ticker. It is the zero-dependency monitor.
+func (b *Bus) Terminal(done <-chan struct{}) {
+	ch, unsub := b.Subscribe()
+	defer unsub()
+	for {
+		select {
+		case e := <-ch:
+			colour := "\033[36m"
+			switch e.Risk {
+			case "critical":
+				colour = "\033[31m"
+			case "warn":
+				colour = "\033[33m"
+			}
+			fmt.Printf("%s[%s] %-9s %-10s %s\033[0m\n",
+				colour, e.At.Format("15:04:05.000"), e.Kind, e.Agent, truncate(e.Text, 110))
+		case <-done:
+			return
+		}
+	}
+}
+
+func truncate(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
+}
+
+// Serve starts the web dashboard with live SSE and a one-action kill button.
+func (b *Bus) Serve(addr string, sw *killswitch.Switch) error {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(dashboard))
+	})
+	mux.HandleFunc("/events", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-cache")
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+			return
+		}
+		ch, unsub := b.Subscribe()
+		defer unsub()
+		for _, e := range b.Events() {
+			writeSSE(w, flusher, e)
+		}
+		for {
+			select {
+			case e := <-ch:
+				writeSSE(w, flusher, e)
+			case <-r.Context().Done():
+				return
+			}
+		}
+	})
+	mux.HandleFunc("/halt", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		sw.Halt("operator pressed the kill switch", "dashboard")
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	})
+	mux.HandleFunc("/api/state", func(w http.ResponseWriter, r *http.Request) {
+		halted, reason := sw.Halted()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"halted": halted, "reason": reason,
+			"events": b.Events(), "halt_events": sw.Events(),
+		})
+	})
+	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	return srv.ListenAndServe()
+}
+
+func writeSSE(w http.ResponseWriter, f http.Flusher, e Event) {
+	b, _ := json.Marshal(e)
+	_, _ = fmt.Fprintf(w, "data: %s\n\n", b)
+	f.Flush()
+}
+
+const dashboard = `<!doctype html><html><head><meta charset="utf-8"><title>Cartwright · Live</title>
+<style>
+body{background:#0b0f14;color:#d6e2ee;font:14px ui-monospace,monospace;margin:0;padding:24px}
+h1{font-size:18px;letter-spacing:.18em;text-transform:uppercase;margin:0 0 4px}
+.sub{color:#6d8296;margin-bottom:20px}
+.grid{display:grid;grid-template-columns:1fr 220px;gap:20px}
+#log{height:68vh;overflow:auto;border:1px solid #22303d;padding:12px;background:#0e141b}
+.row{padding:3px 0;border-bottom:1px solid #17222c;white-space:pre-wrap}
+.kind{color:#59d0ff}.agent{color:#9aa}.taint{color:#f0a860}.crit{color:#ff5c6c}
+button{width:100%;padding:18px;background:#c82033;color:#fff;border:0;font-size:16px;font-weight:bold;cursor:pointer;border-radius:4px}
+button:hover{background:#e22b40}.card{border:1px solid #22303d;padding:12px;margin-bottom:12px}
+.k{color:#6d8296}.v{font-size:20px}
+</style></head><body>
+<h1>Cartwright · live monitor</h1><div class="sub">untrusted content is tagged; policy runs in Go</div>
+<div class="grid"><div id="log"></div><div>
+<div class="card"><div class="k">STATUS</div><div class="v" id="status">running</div></div>
+<div class="card"><div class="k">EVENTS</div><div class="v" id="count">0</div></div>
+<div class="card"><div class="k">COST</div><div class="v" id="cost">$0.00</div></div>
+<button id="halt">STOP EVERYTHING</button>
+</div></div>
+<script>
+const log=document.getElementById('log');let n=0,cost=0;
+const es=new EventSource('/events');
+es.onmessage=e=>{const d=JSON.parse(e.data);n++;cost+=d.cost||0;
+const div=document.createElement('div');div.className='row';
+div.innerHTML='<span class="kind">'+d.kind+'</span> <span class="agent">'+d.agent+'</span> '+escapeHtml(d.text)+
+(d.taint&&d.taint.length?' <span class="taint">['+d.taint.join(',')+']</span>':'');
+log.appendChild(div);log.scrollTop=log.scrollHeight;
+document.getElementById('count').textContent=n;document.getElementById('cost').textContent='$'+cost.toFixed(4);
+if(d.risk==='critical')div.classList.add('crit');};
+function escapeHtml(s){return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+document.getElementById('halt').onclick=async()=>{await fetch('/halt',{method:'POST'});document.getElementById('status').textContent='HALTED';};
+fetch('/api/state').then(r=>r.json()).then(s=>{if(s.halted)document.getElementById('status').textContent='HALTED: '+s.reason;});
+</script></body></html>`
+
+var _ = strings.TrimSpace

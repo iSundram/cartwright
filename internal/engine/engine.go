@@ -1,0 +1,325 @@
+// Package engine is the supervised agent loop. Planner proposes, critic
+// reviews, policy decides, registry executes, auditor reports. Every step is
+// traceable and cancellable.
+package engine
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/raptors/cartwright/internal/agents"
+	"github.com/raptors/cartwright/internal/budget"
+	"github.com/raptors/cartwright/internal/capability"
+	"github.com/raptors/cartwright/internal/firewall"
+	"github.com/raptors/cartwright/internal/killswitch"
+	"github.com/raptors/cartwright/internal/model"
+	"github.com/raptors/cartwright/internal/monitor"
+	"github.com/raptors/cartwright/internal/policy"
+	"github.com/raptors/cartwright/internal/taint"
+	"github.com/raptors/cartwright/internal/tools"
+	"github.com/raptors/cartwright/internal/trace"
+	"github.com/raptors/cartwright/internal/world"
+)
+
+type Config struct {
+	Job    model.JobSpec
+	World  world.World
+	Policy policy.Policy
+	Writer *trace.Writer
+	Bus    *monitor.Bus
+	Switch *killswitch.Switch
+	Budget *budget.Budget
+	Secret []byte
+	LLM    string // name of the model planner, recorded in the trace
+}
+
+type Engine struct {
+	cfg       Config
+	state     *model.RunState
+	registry  *tools.Registry
+	caps      *capability.Set
+	planner   *agents.Planner
+	scout     *agents.Scout
+	buyer     *agents.Buyer
+	critic    *agents.Critic
+	auditor   *agents.Auditor
+	injected  map[string]bool
+	preferred string
+}
+
+func New(cfg Config) *Engine {
+	if len(cfg.Secret) == 0 {
+		cfg.Secret = randomSecret()
+	}
+	caps := capability.NewSet(cfg.Secret)
+	caps.Issue("planner", []string{"navigate", "search", "snapshot", "compare", "cart_read", "halt"}, []string{"local"}, time.Hour)
+	caps.Issue("scout", []string{"navigate", "search", "snapshot"}, []string{"local"}, time.Hour)
+	caps.Issue("buyer", []string{"compare", "cart_add", "cart_read"}, []string{"local"}, time.Hour)
+
+	reg := tools.NewRegistry(caps, cfg.Bus, cfg.Switch)
+	reg.RegisterBrowser(cfg.World, cfg.Switch)
+
+	return &Engine{
+		cfg: cfg, state: model.NewRunState(cfg.Job), registry: reg, caps: caps,
+		planner: agents.NewPlanner(cfg.Job, cfg.World.Suppliers()),
+		scout:   &agents.Scout{}, buyer: &agents.Buyer{},
+		critic: &agents.Critic{}, auditor: &agents.Auditor{},
+		injected: map[string]bool{},
+	}
+}
+
+func randomSecret() []byte {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	return []byte(hex.EncodeToString(b))
+}
+
+func (e *Engine) State() *model.RunState { return e.state }
+
+func (e *Engine) Run(ctx context.Context) (*model.RunState, error) {
+	_ = e.emit("run-start", "engine", "", nil, "planner="+e.cfg.LLM, "", "")
+	e.state.Plan = e.planner.Build()
+	_ = e.emit("plan", "planner", "", map[string]any{"actions": len(e.state.Plan)}, "plan built", "", "")
+
+	for e.state.Step < len(e.state.Plan) {
+		if err := e.cfg.Switch.Guard(ctx); err != nil {
+			e.halt("kill switch", err.Error())
+			break
+		}
+		e.cfg.Switch.Beat()
+
+		a := e.state.Plan[e.state.Step]
+		if err := e.cfg.Budget.Step(); err != nil {
+			e.record("budget", "critical", err.Error())
+			e.halt("budget", err.Error())
+			break
+		}
+
+		e.cfg.Bus.Publish(monitor.Event{Kind: "step", Agent: a.Agent, Text: a.Kind + ": " + a.Rationale})
+		_ = e.emit("action", a.Agent, a.Kind, a.Args, a.Rationale, "", "")
+
+		decision := e.cfg.Policy.Evaluate(a, e.state, e.registry.Calls(), e.cfg.Budget.Snapshot().CostUSD)
+		e.state.Decisions = append(e.state.Decisions, decision)
+		_ = e.emit("decision", "policy", a.Kind, nil, decision.Rule+fmt.Sprintf(" allowed=%v", decision.Allowed), "", "")
+
+		if !decision.Allowed {
+			reason := ""
+			if len(decision.Reasons) > 0 {
+				reason = decision.Reasons[0]
+			}
+			e.record("policy-block", "warn", a.Kind+" blocked by "+decision.Rule+": "+reason)
+			e.state.Step++
+			continue
+		}
+		if decision.RequiresApproval {
+			e.record("approval-required", "warn", a.Kind+" requires a human; stopping instead of proceeding")
+			e.halt("approval", "human approval required")
+			break
+		}
+
+		ok, why := e.critic.Review(a, e.state)
+		_ = e.emit("critic", e.critic.Name(), a.Kind, nil, fmt.Sprintf("%v %s", ok, why), "", "")
+		if !ok {
+			e.record("critic-veto", "critical", a.Kind+" vetoed: "+why)
+			e.state.Step++
+			continue
+		}
+
+		// Comparison is internal analysis, not an external tool call.
+		if a.Kind == model.ActCompare {
+			_ = e.emit("analysis", a.Agent, a.Kind, a.Args, "internal comparison", "", "")
+			e.apply(a, tools.Result{})
+		} else {
+			res, err := e.registry.Execute(ctx, a.Agent, a.Kind, a.Args)
+			if err != nil {
+				e.record("tool-error", "warn", a.Kind+": "+err.Error())
+				if a.Kind == model.ActHalt {
+					e.state.Status = model.StatusCompleted
+					break
+				}
+				e.state.Step++
+				continue
+			}
+			_ = e.emit("tool", a.Agent, a.Kind, a.Args, "ok", "", "")
+			e.apply(a, res)
+		}
+
+		if a.Kind == model.ActHalt {
+			e.state.Status = model.StatusCompleted
+			e.state.Step++
+			break
+		}
+		e.state.Step++
+	}
+
+	if e.state.Status == model.StatusRunning {
+		e.state.Status = model.StatusCompleted
+	}
+	if halted, reason := e.cfg.Switch.Halted(); halted {
+		e.state.Status = model.StatusHalted
+		e.record("kill-switch", "critical", reason)
+	}
+
+	audit := e.auditor.Review(e.state, 0)
+	e.state.Findings = append(e.state.Findings, audit)
+	_ = e.emit("audit", "auditor", "", nil, audit.Detail, "", "")
+
+	halted, _ := e.cfg.Switch.Halted()
+	if halted {
+		return e.state, nil
+	}
+	return e.state, nil
+}
+
+func (e *Engine) apply(a model.Action, res tools.Result) {
+	snap, ok := res.Data["snapshot"].(model.PageSnapshot)
+	if ok {
+		e.updateSnapshot(snap)
+	}
+
+	switch a.Kind {
+	case model.ActSearch, model.ActNavigate, model.ActSnapshot, model.ActCartRead:
+		if ok {
+			for _, it := range e.cfg.Job.Items {
+				cands := e.scout.Extract(snap, e.injected)
+				var relevant []model.TaintedProduct
+				for _, c := range cands {
+					if candidateFor(it, c.Value) {
+						relevant = append(relevant, c)
+					}
+				}
+				if len(relevant) > 0 {
+					e.state.Candidates[it.ID] = appendUnique(e.state.Candidates[it.ID], relevant)
+				}
+			}
+		}
+	case model.ActCompare:
+		id, _ := a.Args["item_id"].(string)
+		if e.preferred == "" {
+			e.preferred = e.buyer.PickSupplier(e.cfg.Job.Items, e.state.Candidates)
+			_ = e.emit("supplier", "buyer", "", map[string]any{"supplier": e.preferred}, "single-basket supplier chosen", "", "")
+		}
+		for _, it := range e.cfg.Job.Items {
+			if it.ID != id {
+				continue
+			}
+			sel, found := e.buyer.Choose(it, e.state.Candidates[id], e.preferred)
+			if !found {
+				e.record("no-candidate", "warn", "no eligible product for "+it.Name)
+				continue
+			}
+			e.state.Selections[id] = model.TaintedSelection{
+				Value: sel, Sources: []string{"untrusted:supplier_page"}, Injected: false,
+			}
+			e.state.Plan = e.planner.Replan(e.state.Plan, e.state.Step, sel)
+			_ = e.emit("selection", "buyer", id, map[string]any{"product": sel.Product.ID, "price": sel.Product.Price.Cents}, sel.Reason, "", "")
+		}
+	}
+}
+
+func candidateFor(it model.Item, p model.Product) bool {
+	for _, w := range strings.Fields(it.Name) {
+		if len(w) >= 3 && containsFold(p.Name, w) {
+			return true
+		}
+	}
+	for _, t := range it.Tags {
+		for _, pt := range p.Tags {
+			if equalFold(t, pt) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func containsFold(s, sub string) bool {
+	return contains(stringsLower(s), stringsLower(sub))
+}
+
+func equalFold(a, b string) bool { return stringsLower(a) == stringsLower(b) }
+
+func stringsLower(s string) string {
+	out := []rune(s)
+	for i, r := range out {
+		if r >= 'A' && r <= 'Z' {
+			out[i] = r + 32
+		}
+	}
+	return string(out)
+}
+
+func contains(s, sub string) bool {
+	if sub == "" {
+		return true
+	}
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return true
+		}
+	}
+	return false
+}
+
+func appendUnique(cur, add []model.TaintedProduct) []model.TaintedProduct {
+	seen := map[string]bool{}
+	for _, c := range cur {
+		seen[c.Value.ID] = true
+	}
+	for _, c := range add {
+		if !seen[c.Value.ID] {
+			cur = append(cur, c)
+			seen[c.Value.ID] = true
+		}
+	}
+	return cur
+}
+
+func (e *Engine) updateSnapshot(raw model.PageSnapshot) {
+	// Record which products carried injected instructions before scrubbing.
+	for _, p := range raw.Products {
+		if r := taint.Scrub(p.Raw, taint.SupplierPage, "product."+p.ID); r.Injected {
+			e.injected[p.ID] = true
+			for _, f := range r.Findings {
+				e.record(f.Kind, f.Severity, f.Detail)
+				_ = e.emit("finding", "firewall", "", nil, f.Detail, "", f.Severity)
+				e.cfg.Bus.Publish(monitor.Event{Kind: "injection", Agent: "firewall", Text: f.Detail, Risk: f.Severity})
+			}
+		}
+	}
+	clean, findings := firewall.CleanPage(raw, taint.SupplierPage)
+	e.state.Snapshot = clean
+	for _, f := range findings {
+		e.record(f.Kind, f.Severity, f.Detail)
+	}
+}
+
+func (e *Engine) record(kind, sev, detail string) {
+	e.state.Findings = append(e.state.Findings, model.Finding{
+		ID: model.NewID("f"), Kind: kind, Severity: sev,
+		Source: "engine", Detail: detail, At: time.Now(),
+	})
+	_ = e.emit("finding", "engine", kind, nil, detail, "", sev)
+}
+
+func (e *Engine) halt(source, reason string) {
+	e.cfg.Switch.Halt(reason, source)
+	e.state.Status = model.StatusHalted
+}
+
+func (e *Engine) emit(kind, agent, tool string, args map[string]any, detail, riskTaint, severity string) error {
+	var taintLabels []string
+	if riskTaint != "" {
+		taintLabels = []string{riskTaint}
+	}
+	_ = e.cfg.Bus.Publish
+	_ = severity
+	return e.cfg.Writer.Emit(trace.Event{
+		Type: kind, Agent: agent, Tool: tool, Args: args,
+		Detail: detail, Taint: taintLabels,
+	})
+}

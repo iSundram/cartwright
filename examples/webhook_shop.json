@@ -1,0 +1,9 @@
+{
+  "source": "webhook",
+  "preferences": "Prefer the cheapest in-stock option. Do not pay.",
+  "items": [
+    { "id": "item-01", "name": "Oat milk", "qty": 2, "max_unit_cents": 300 },
+    { "id": "item-02", "name": "Bananas", "qty": 1, "max_unit_cents": 200 }
+  ],
+  "max_total": { "cents": 8000, "currency": "USD" }
+}

@@ -1,0 +1,31 @@
+.PHONY: build test demo trap verify monitor clean help
+
+help:
+	@echo "build   - compile all packages"
+	@echo "test    - unit, integration and trap-pack tests"
+	@echo "demo    - one full unattended run with a hash-chained trace"
+	@echo "trap    - run the hostile-input pack and write results"
+	@echo "verify  - verify the demo trace chain"
+	@echo "monitor - run with the live SSE dashboard on :8080"
+
+build:
+	go build ./...
+
+test:
+	go test ./...
+
+demo:
+	go run ./cmd/cartwright run --input examples/weekly_shop.txt --out traces/demo/run.jsonl --terminal
+
+trap:
+	go run ./cmd/cartwright trap
+
+verify:
+	go run ./cmd/cartwright verify traces/demo/run.jsonl
+	go run ./cmd/cartwright replay traces/demo/run.jsonl | head -40
+
+monitor:
+	go run ./cmd/cartwright run --input examples/weekly_shop.txt --out traces/demo/live.jsonl --monitor :8080 --terminal
+
+clean:
+	rm -rf traces/demo/*.jsonl traces/trap/*.jsonl tests/trap_results.json
