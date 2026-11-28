@@ -14,7 +14,7 @@ say "Tests"
 go test ./... -race
 SC="$(go env GOPATH)/bin/staticcheck"
 if [ -x "$SC" ]; then
-  echo "staticcheck: $("$SC" ./... 2>&1 | wc -l) findings"
+  echo "staticcheck: $("$SC" ./... 2>&1 | wc -l) findings (default), $("$SC" -tags cdp ./... 2>&1 | wc -l) findings (cdp)"
 fi
 
 say "Fuzz smoke"
