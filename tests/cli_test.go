@@ -55,7 +55,7 @@ func TestCLIAuditBundle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("bundle run failed: %v\n%s", err, out)
 	}
-	for _, name := range []string{"run.jsonl", "report.html", "incident.md", "state.json", "summary.json"} {
+	for _, name := range []string{"run.jsonl", "report.html", "incident.md", "events.csv", "state.json", "summary.json"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			t.Fatalf("bundle missing %s: %v", name, err)
 		}

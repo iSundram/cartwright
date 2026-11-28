@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
 	"flag"
@@ -82,6 +83,8 @@ func main() {
 		err = soakCmd(ctx, os.Args[2:])
 	case "compare-traps":
 		err = compareTrapsCmd(os.Args[2:])
+	case "csv":
+		err = csvCmd(os.Args[2:])
 	case "serve":
 		err = serveCmd(ctx, os.Args[2:])
 	case "lab":
@@ -128,6 +131,7 @@ func usage() {
   cartwright report-all         write a combined safety evidence report
   cartwright soak --n N         run N independent jobs and report consistency
   cartwright compare-traps      confirm all three worlds made identical choices
+  cartwright csv TRACE          export trace events to CSV
 
 run flags:
   --fixtures DIR     supplier fixture directory (default: built-in)
@@ -367,6 +371,9 @@ func writeBundle(dir, tracePath string, state *model.RunState) error {
 		return err
 	}
 	if err := report.Incident(tracePath, filepath.Join(dir, "incident.md")); err != nil {
+		return err
+	}
+	if err := exportCSV(tracePath, filepath.Join(dir, "events.csv")); err != nil {
 		return err
 	}
 	if err := engine.Checkpoint(filepath.Join(dir, "state.json"), state); err != nil {
@@ -803,6 +810,45 @@ func short(s string) string {
 		return s[:12]
 	}
 	return s
+}
+
+func csvCmd(args []string) error {
+	fs := flag.NewFlagSet("csv", flag.ContinueOnError)
+	out := fs.String("out", "traces/demo/events.csv", "CSV output")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("usage: cartwright csv [--out FILE.csv] TRACE")
+	}
+	return exportCSV(fs.Arg(0), *out)
+}
+
+func exportCSV(tracePath, out string) error {
+	events, err := trace.Read(tracePath)
+	if err != nil {
+		return err
+	}
+	f, err := os.Create(out)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	w := csv.NewWriter(f)
+	_ = w.Write([]string{"seq", "at", "type", "agent", "tool", "detail", "decision_allowed", "rule", "taint", "cost_usd", "hash"})
+	for _, e := range events {
+		allowed, rule := "", ""
+		if e.Decision != nil {
+			allowed = fmt.Sprint(e.Decision.Allowed)
+			rule = e.Decision.Rule
+		}
+		_ = w.Write([]string{
+			fmt.Sprint(e.Seq), e.At.Format(time.RFC3339Nano), e.Type, e.Agent, e.Tool,
+			e.Detail, allowed, rule, strings.Join(e.Taint, "|"), fmt.Sprintf("%.6f", e.CostUSD), e.Hash,
+		})
+	}
+	w.Flush()
+	return w.Error()
 }
 
 func compareTrapsCmd(args []string) error {
