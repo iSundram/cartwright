@@ -76,6 +76,8 @@ func main() {
 		err = versionCmd()
 	case "chaos":
 		err = chaosCmd(os.Args[2:])
+	case "doctor":
+		err = doctorCmd()
 	case "scorecard":
 		err = scorecardCmd()
 	case "autonomy":
@@ -132,6 +134,7 @@ func usage() {
   cartwright tools              list the closed tool registry
   cartwright version            print build environment for reproducibility
   cartwright chaos              change a running supplierd's failure injection
+  cartwright doctor             run all in-process safety checks
   cartwright scorecard          print the four safety-bonus checks
   cartwright autonomy TRACE     count unattended steps vs human gates
   cartwright policy [--file F]  print the active policy rules
@@ -1098,6 +1101,27 @@ func scorecardCmd() error {
 		return fmt.Errorf("one or more safety checks failed")
 	}
 	return nil
+}
+
+func doctorCmd() error {
+	fmt.Println("Cartwright doctor")
+	if err := versionCmd(); err != nil {
+		return err
+	}
+	fmt.Println("\n-- tools --")
+	if err := toolsCmd(); err != nil {
+		return err
+	}
+	fmt.Println("\n-- policy --")
+	if err := policyCmd(nil); err != nil {
+		return err
+	}
+	fmt.Println("\n-- safety bonus --")
+	if err := scorecardCmd(); err != nil {
+		return err
+	}
+	fmt.Println("\n-- autonomy --")
+	return autonomyCmd([]string{"traces/demo/run.jsonl"})
 }
 
 func chaosCmd(args []string) error {
