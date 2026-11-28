@@ -55,6 +55,21 @@ th{color:#6d8296;position:sticky;top:0;background:#0b0f14}
 <div class="card"><div class="k">FINAL HASH</div><div class="v hash">%s</div></div>
 </div>`, len(events), tools, decisions, critical, cost, shortHash(lastHash(events)))
 
+	// A compact flow diagram: who acted, and how many events each produced.
+	agents := []string{"planner", "llm-planner", "scout", "buyer", "policy", "critic", "firewall", "auditor", "engine"}
+	counts := map[string]int{}
+	for _, e := range events {
+		counts[e.Agent]++
+	}
+	b.WriteString(`<h2 style="font-size:14px;color:#6d8296;margin:26px 0 8px">AGENT LANES</h2><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:24px">`)
+	for _, a := range agents {
+		if counts[a] == 0 {
+			continue
+		}
+		fmt.Fprintf(&b, `<div class="card"><div class="k">%s</div><div class="v">%d</div></div>`, html.EscapeString(a), counts[a])
+	}
+	b.WriteString(`</div>`)
+
 	b.WriteString(`<table><thead><tr><th>#</th><th>Type</th><th>Agent</th><th>Tool</th><th>Detail / decision</th><th>Taint</th><th>Hash</th></tr></thead><tbody>`)
 	for _, e := range events {
 		cls := ""
