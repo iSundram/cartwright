@@ -29,7 +29,7 @@ say "Benchmarks"
 go test ./tests -run '^$' -bench . -benchtime 100ms
 
 say "Unattended run + strict verification + replay"
-go run ./cmd/cartwright run --input examples/weekly_shop.txt --out /tmp/verify-all-run.jsonl >/dev/null
+go run ./cmd/cartwright run --input examples/weekly_shop.txt --out /tmp/verify-all-run.jsonl --approval /tmp/verify-all-approval.json >/dev/null
 go run ./cmd/cartwright verify --strict /tmp/verify-all-run.jsonl
 go run ./cmd/cartwright replay --execute /tmp/verify-all-run.jsonl | tail -1
 
@@ -54,8 +54,9 @@ say "Report + trace comparison"
 go run ./cmd/cartwright report --out /tmp/verify-all-report.html /tmp/verify-all-run.jsonl
 go run ./cmd/cartwright compare /tmp/verify-all-run.jsonl traces/demo/cdp.jsonl
 
-say "Docs and secrets"
+say "Docs, artifact manifest and secrets"
 python3 scripts/check_links.py
+sha256sum -c traces/MANIFEST.sha256 | tail -1
 ./scripts/secret_scan.sh
 
 printf '\nverify_all: ALL CHECKS PASSED\n'
