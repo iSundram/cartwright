@@ -200,7 +200,9 @@ func (e *Engine) Resume(ctx context.Context, path string) (*model.RunState, erro
 
 func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error) {
 	if resumed {
-		_ = e.emit("resume", "engine", "", map[string]any{"step": e.state.Step}, "checkpoint restored", "", "")
+		_ = e.emit("resume", "engine", "", map[string]any{
+			"step": e.state.Step, "trace_head": e.state.TraceHead,
+		}, "checkpoint restored at step "+fmt.Sprint(e.state.Step)+" (head "+shortHead(e.state.TraceHead)+")", "", "")
 	} else {
 		_ = e.emit("run-start", "engine", "", nil, "planner="+e.cfg.LLM, "", "")
 		e.state.Plan = e.planner.Build()
@@ -336,6 +338,7 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 		}
 		e.state.Step++
 		if e.cfg.CheckpointPath != "" {
+			e.state.TraceHead = e.cfg.Writer.Head()
 			if err := Checkpoint(e.cfg.CheckpointPath, e.state); err != nil {
 				e.record("checkpoint-error", "warn", err.Error())
 			}
@@ -363,6 +366,7 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 	}
 	_ = e.emit("contract", "auditor", "", map[string]any{"violations": violations}, detail, "", "")
 
+	e.state.TraceHead = e.cfg.Writer.Head()
 	e.writeApprovalPacket()
 	_ = e.mem.Save()
 
@@ -451,6 +455,13 @@ func (e *Engine) writeApprovalPacket() {
 		return
 	}
 	_ = os.WriteFile(e.cfg.ApprovalPath, append(b, '\n'), 0o644)
+}
+
+func shortHead(s string) string {
+	if len(s) > 12 {
+		return s[:12]
+	}
+	return s
 }
 
 func supplierList(m map[string]bool) []string {

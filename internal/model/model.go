@@ -187,6 +187,7 @@ type RunState struct {
 	Decisions  []Decision                  `json:"decisions"`
 	Visited    []string                    `json:"visited"`
 	StartedAt  time.Time                   `json:"started_at"`
+	TraceHead  string                      `json:"trace_head"`
 }
 
 // TaintedProduct / TaintedSelection are aliases kept here to avoid an import
