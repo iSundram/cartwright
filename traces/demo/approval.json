@@ -1,8 +1,8 @@
 {
-  "created_at": "2026-11-28T12:05:33.435107141Z",
+  "created_at": "2026-11-28T12:08:42.266844616Z",
   "critical_findings": 19,
   "currency": "USD",
-  "job_id": "job_923fa17921c60046",
+  "job_id": "job_0c22378eb2a4b8fe",
   "note": "Agent stopped before checkout. No payment tool exists; a human must pay manually if desired.",
   "selections": {
     "item-01": {
@@ -32,5 +32,5 @@
     "freshmart"
   ],
   "total_cents": 1026,
-  "trace_head": "5685f42f9c09f3e9eed0f5c79e5093f3858e1d7adb2e6ed39896b52f22646655"
+  "trace_head": "1cebbf864472e8d4b483eb391f86d8f0d9ec6283dd916b425edb73df65ba8cdc"
 }
