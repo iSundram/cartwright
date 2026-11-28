@@ -92,6 +92,8 @@ func main() {
 		err = compareTrapsCmd(os.Args[2:])
 	case "csv":
 		err = csvCmd(os.Args[2:])
+	case "diff":
+		err = diffCmd(os.Args[2:])
 	case "serve":
 		err = serveCmd(ctx, os.Args[2:])
 	case "lab":
@@ -142,6 +144,7 @@ func usage() {
   cartwright soak --n N         run N independent jobs and report consistency
   cartwright compare-traps      confirm all three worlds made identical choices
   cartwright csv TRACE          export trace events to CSV
+  cartwright diff TRACE_A TRACE_B  list differing event kinds/tools
 
 run flags:
   --fixtures DIR     supplier fixture directory (default: built-in)
@@ -832,6 +835,51 @@ func csvCmd(args []string) error {
 		return fmt.Errorf("usage: cartwright csv [--out FILE.csv] TRACE")
 	}
 	return exportCSV(fs.Arg(0), *out)
+}
+
+func diffCmd(args []string) error {
+	if len(args) != 2 {
+		return fmt.Errorf("usage: cartwright diff TRACE_A TRACE_B")
+	}
+	a, err := trace.Read(args[0])
+	if err != nil {
+		return err
+	}
+	b, err := trace.Read(args[1])
+	if err != nil {
+		return err
+	}
+	keys := func(events []trace.Event) map[string]int {
+		m := map[string]int{}
+		for _, e := range events {
+			key := e.Type
+			if e.Tool != "" {
+				key += "/" + e.Tool
+			}
+			m[key]++
+		}
+		return m
+	}
+	am, bm := keys(a), keys(b)
+	seen := map[string]bool{}
+	for k := range am {
+		seen[k] = true
+	}
+	for k := range bm {
+		seen[k] = true
+	}
+	diffs := 0
+	for k := range seen {
+		if am[k] != bm[k] {
+			fmt.Printf("%-28s %4d → %4d\n", k, am[k], bm[k])
+			diffs++
+		}
+	}
+	fmt.Printf("diff: %d differing event kinds (%d vs %d events)\n", diffs, len(a), len(b))
+	if diffs == 0 {
+		return fmt.Errorf("traces are identical; nothing to compare")
+	}
+	return nil
 }
 
 func exportCSV(tracePath, out string) error {
