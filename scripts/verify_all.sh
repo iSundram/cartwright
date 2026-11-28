@@ -9,6 +9,9 @@ say "Build"
 go build ./...
 go build -tags cdp ./...
 go vet ./...
+EMPTY=$(mktemp -d)
+GOMODCACHE="$EMPTY/mod" GOPATH="$EMPTY/gopath" go build ./... && echo "empty module cache build: OK"
+rm -rf "$EMPTY"
 
 say "Tests"
 go test ./... -race
