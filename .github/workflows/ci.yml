@@ -21,5 +21,9 @@ jobs:
         run: go vet ./...
       - name: Unit, integration and trap tests
         run: go test ./... -race
+      - name: Coverage (cross-package)
+        run: |
+          go test ./... -coverpkg=./... -coverprofile=coverage.out
+          go tool cover -func=coverage.out | tail -1
       - name: Secret scan
         run: ./scripts/secret_scan.sh

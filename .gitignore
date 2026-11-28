@@ -5,3 +5,4 @@ traces/lab/
 traces/watch/
 examples/inbox/outbox/
 examples/inbox/tasks/
+coverage.out
