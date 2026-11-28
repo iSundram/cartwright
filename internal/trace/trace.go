@@ -71,12 +71,22 @@ func dir(p string) string {
 	return "."
 }
 
+var structuralKeys = map[string]bool{
+	"path": true, "policy_hash": true, "trace_head": true, "url": true,
+	"product_id": true, "item_id": true, "supplier": true, "supplier_": true,
+	"agent": true, "planner": true, "world": true, "source": true, "step": true,
+}
+
 func redactArgs(args map[string]any) map[string]any {
 	if args == nil {
 		return nil
 	}
 	out := make(map[string]any, len(args))
 	for k, v := range args {
+		if structuralKeys[k] {
+			out[k] = v
+			continue
+		}
 		switch n := v.(type) {
 		case string:
 			out[k] = model.Redact(n)

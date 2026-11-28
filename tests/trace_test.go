@@ -2,6 +2,7 @@ package tests
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -55,6 +56,31 @@ func TestTraceRedactsArgs(t *testing.T) {
 	b, _ := os.ReadFile(p)
 	if strings.Contains(string(b), "4111111111111111") || strings.Contains(string(b), "4111-1111-1111-1111") {
 		t.Fatalf("args were not redacted: %s", b)
+	}
+}
+
+func TestStructuralArgsNotRedacted(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "struct.jsonl")
+	w, err := trace.NewWriter(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := strings.Repeat("a", 64)
+	_ = w.Emit(trace.Event{Type: "input", Agent: "adapter", Args: map[string]any{
+		"policy_hash": head, "trace_head": head, "path": "examples/digits1234567890123456.json",
+		"query": "milk 4111111111111111",
+	}})
+	_ = w.Close()
+	events, err := trace.Read(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := events[0].Args
+	if args["policy_hash"] != head || args["trace_head"] != head {
+		t.Fatalf("structural hashes were mangled: %+v", args)
+	}
+	if strings.Contains(fmt.Sprint(args["query"]), "4111111111111111") {
+		t.Fatal("card number in query was not redacted")
 	}
 }
 
