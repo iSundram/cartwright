@@ -646,6 +646,7 @@ func webhookCmd(ctx context.Context, args []string) error {
 		return err
 	}
 	mux := http.NewServeMux()
+	sem := make(chan struct{}, 2)
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"ok":true}`))
@@ -655,6 +656,15 @@ func webhookCmd(ctx context.Context, args []string) error {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
+		select {
+		case sem <- struct{}{}:
+			defer func() { <-sem }()
+		default:
+			http.Error(w, "too many concurrent runs", http.StatusTooManyRequests)
+			return
+		}
+		runCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		defer cancel()
 		var payload map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			http.Error(w, "bad JSON", http.StatusBadRequest)
@@ -689,14 +699,14 @@ func webhookCmd(ctx context.Context, args []string) error {
 			return
 		}
 		defer worldInst.Close()
-		sw, runCtx := killswitch.New(ctx, 20*time.Second)
+		sw, killCtx := killswitch.New(runCtx, 20*time.Second)
 		pol := policy.Default()
 		bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
 		eng := engine.New(engine.Config{
 			Job: job, World: worldInst, Policy: pol, Writer: tw,
 			Bus: monitor.New(), Switch: sw, Budget: bud, LLM: "deterministic@cartwright",
 		})
-		state, err := eng.Run(runCtx)
+		state, err := eng.Run(killCtx)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

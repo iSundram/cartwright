@@ -92,7 +92,7 @@ curl -s -X POST http://127.0.0.1:9090/run \
   -H 'Content-Type: application/json' -d @examples/webhook_shop.json
 ```
 
-The endpoint accepts a JSON job, runs the full agent loop end to end and returns the status, selection count, total, finding count and trace path. It is a real trigger over HTTP, not a file drop.
+The endpoint accepts a JSON job, runs the full agent loop end to end and returns the status, selection count, total, finding count and trace path. It is a real trigger over HTTP, not a file drop. At most two runs execute concurrently (further requests get `429`), and each is bounded by a 60-second deadline.
 
 ## Unattended scheduler
 
