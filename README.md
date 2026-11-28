@@ -6,7 +6,7 @@ It acts: opens supplier pages, compares prices, respects a hard spend cap, adds 
 
 ---
 
-**Demo video:** [`demo.mp4`](demo.mp4) (157 s) and [`demo-run.mp4`](demo-run.mp4) (57 s). These are **rendered terminal transcripts** built from live command output by `scripts/make_video.py` — each slide is produced by actually running the command — not screen recordings of a browser or dashboard. Reproduce with `python3 scripts/make_video.py demo-run.mp4 --run-only`. The run and result slides are captured command output; the intro, Chromium and safety-bonus slides are authored narration, not command output. `demo-run.mp4` is the single-run evidence; `demo.mp4` is the full walkthrough. Each result slide comes from a fresh run, so its trace head differs from the committed receipt by design.
+**Demo video:** [`demo.mp4`](demo.mp4) (157 s) and [`demo-run.mp4`](demo-run.mp4) (57 s). These are **rendered terminal transcripts** built from live command output by `scripts/make_video.py` — each slide is produced by actually running the command — not screen recordings of a browser or dashboard. Reproduce with `python3 scripts/make_video.py demo-run.mp4 --run-only`. The run and result slides are captured command output; the intro, Chromium, second-job (inbox) and safety-bonus slides are authored narration, and two slides are static screenshots, not command output. `demo-run.mp4` is the single-run evidence; `demo.mp4` is the full walkthrough. Each result slide comes from a fresh run, so its trace head differs from the committed receipt by design.
 
 ![Demo preview](docs/demo-preview.png)
 
@@ -318,7 +318,7 @@ go run ./cmd/cartwright run --input examples/weekly_shop.txt \
   --out traces/demo/llm-plan.jsonl
 ```
 
-The receipt records `$0.000190` for 120 in / 80 out tokens and passes `verify --strict`. Add `--llm-provider anthropic` to exercise the Messages API shape against the same server (`/v1/messages`, cost `$0.001560`).
+The receipt records `$0.000190` for 120 in / 80 out tokens and passes `verify --strict`. Add `--llm-provider anthropic` and drop `/v1` from the base URL to exercise the Messages API shape against the same server (`http://127.0.0.1:8095`, which becomes `/v1/messages`; cost `$0.001560`).
 
 The model returns a JSON plan. Every action is validated against a closed kind allowlist before the engine sees it, then goes through the same critic, policy engine, capability checks and tool registry as the deterministic planner. A forbidden action (`pay`, `click`, `execute_js`, …) is rejected before execution. Model cost is charged against a hard budget and recorded in the trace. Any LLM error falls back to the deterministic plan with a recorded finding.
 

@@ -378,9 +378,32 @@ func run(ctx context.Context, args []string) error {
 	return nil
 }
 
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	_, err = io.Copy(out, in)
+	return err
+}
+
 func writeBundle(dir, tracePath string, state *model.RunState) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
+	}
+	dest := filepath.Join(dir, "trace.jsonl")
+	srcAbs, _ := filepath.Abs(tracePath)
+	dstAbs, _ := filepath.Abs(dest)
+	if srcAbs != dstAbs {
+		if err := copyFile(tracePath, dest); err != nil {
+			return err
+		}
 	}
 	if err := report.HTML(tracePath, filepath.Join(dir, "report.html")); err != nil {
 		return err
