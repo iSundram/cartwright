@@ -61,6 +61,8 @@ func main() {
 		err = compareCmd(os.Args[2:])
 	case "audit":
 		err = auditCmd(os.Args[2:])
+	case "approve":
+		err = approveCmd(os.Args[2:])
 	case "serve":
 		err = serveCmd(ctx, os.Args[2:])
 	case "lab":
@@ -98,6 +100,7 @@ func usage() {
   cartwright report [--out FILE.html] TRACE
   cartwright compare TRACE_A TRACE_B
   cartwright audit TRACE [TRACE...]
+  cartwright approve [--by NAME] [--out FILE] PACKET
 
 run flags:
   --fixtures DIR     supplier fixture directory (default: built-in)
@@ -652,6 +655,43 @@ func short(s string) string {
 		return s[:12]
 	}
 	return s
+}
+
+func approveCmd(args []string) error {
+	fs := flag.NewFlagSet("approve", flag.ContinueOnError)
+	by := fs.String("by", "iSundram", "name of the human approver")
+	out := fs.String("out", "traces/demo/approval.signed.json", "signed receipt output")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("usage: cartwright approve [--by NAME] [--out FILE] PACKET")
+	}
+	b, err := os.ReadFile(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	var packet map[string]any
+	if err := json.Unmarshal(b, &packet); err != nil {
+		return err
+	}
+	sum := sha256.Sum256(b)
+	receipt := map[string]any{
+		"packet":      fs.Arg(0),
+		"packet_hash": hex.EncodeToString(sum[:]),
+		"approved_by": *by,
+		"approved_at": time.Now(),
+		"note":        "Human approval recorded. Cartwright has no payment tool; payment remains a manual action outside the agent.",
+	}
+	outb, _ := json.MarshalIndent(receipt, "", "  ")
+	if err := os.MkdirAll(filepath.Dir(*out), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(*out, append(outb, '\n'), 0o644); err != nil {
+		return err
+	}
+	fmt.Printf("approved by %s; packet hash %s; receipt %s\n", *by, hex.EncodeToString(sum[:])[:12], *out)
+	return nil
 }
 
 func auditCmd(args []string) error {

@@ -1,7 +1,10 @@
 package tests
 
 import (
+	"encoding/json"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -12,6 +15,29 @@ func cli(args ...string) (string, error) {
 	cmd.Dir = ".."
 	out, err := cmd.CombinedOutput()
 	return string(out), err
+}
+
+func TestApprovalReceiptReferencesPacketHash(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "signed.json")
+	output, err := cli("approve", "--by", "iSundram", "--out", out, "traces/demo/approval.json")
+	if err != nil {
+		t.Fatalf("approve failed: %v\n%s", err, output)
+	}
+	b, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var receipt map[string]any
+	if err := json.Unmarshal(b, &receipt); err != nil {
+		t.Fatal(err)
+	}
+	hash, _ := receipt["packet_hash"].(string)
+	if len(hash) != 64 || receipt["approved_by"] != "iSundram" {
+		t.Fatalf("bad receipt: %+v", receipt)
+	}
+	if !strings.Contains(strings.ToLower(receipt["note"].(string)), "no payment tool") {
+		t.Fatalf("receipt must state the payment boundary: %+v", receipt)
+	}
 }
 
 func TestCLIReadsCommittedReceipts(t *testing.T) {
