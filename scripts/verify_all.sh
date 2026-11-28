@@ -27,6 +27,7 @@ go test ./tests -run '^$' -fuzz FuzzCapabilityDomainMatching -fuzztime 2s >/dev/
 go test ./tests -run '^$' -fuzz FuzzEngineHostileTrigger -fuzztime 2s >/dev/null
 
 say "Cross-world agreement (needs supplierd + Chromium)"
+go test -tags cdp ./tests -run TestCDPWorldAgainstFakeDevTools -v | tail -4
 go test -tags cdp ./tests -run TestAllWorldsAgree -v | tail -6
 
 say "Benchmarks"

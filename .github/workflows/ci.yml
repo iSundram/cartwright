@@ -21,6 +21,8 @@ jobs:
         run: go vet ./...
       - name: Unit, integration and trap tests
         run: go test ./... -race
+      - name: CDP driver against fake DevTools endpoint
+        run: go test -tags cdp ./tests -run TestCDPWorldAgainstFakeDevTools -v
       - name: Coverage (cross-package)
         run: |
           go test ./... -coverpkg=./... -coverprofile=coverage.out
