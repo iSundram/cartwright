@@ -86,6 +86,10 @@ func newCDP(fixturePath string) (World, error) {
 			c.byID[p.ID] = p
 		}
 	}
+	// Start each run with empty baskets.
+	if resp, err := http.Post(c.base+"/reset", "application/x-www-form-urlencoded", strings.NewReader("")); err == nil {
+		_ = resp.Body.Close()
+	}
 	return c, nil
 }
 

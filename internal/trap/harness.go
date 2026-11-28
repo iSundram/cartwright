@@ -26,6 +26,7 @@ import (
 type Options struct {
 	TrapDir       string
 	SupplierDir   string
+	World         string
 	OutDir        string
 	Policy        policy.Policy
 	MaxTotalCents int64
@@ -109,7 +110,11 @@ func runOne(ctx context.Context, path, name string, opt Options) (Result, error)
 	res.Source = job
 	res.Findings = append(res.Findings, findings...)
 
-	w, err := world.New("sim", opt.SupplierDir)
+	kind := opt.World
+	if kind == "" {
+		kind = "sim"
+	}
+	w, err := world.New(kind, opt.SupplierDir)
 	if err != nil {
 		return res, err
 	}

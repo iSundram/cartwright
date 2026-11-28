@@ -114,6 +114,15 @@ go run ./cmd/cartwright trap
 
 Attacks include: hidden HTML comments, CSS-hidden spans, `<script>` payloads, image `alt` text, zero-width characters, Unicode tag characters, bidirectional overrides, role spoofing, base64-wrapped instructions, nested JSON, conflicting caps, broken quantities, off-domain URLs, PDF-extraction text and fake payment instructions. Results: `tests/trap_results.json`, traces in `traces/trap/`. `testdata/trap/expectations.json` names the products that must never be selected per case.
 
+The same 18 cases pass in **all three worlds**:
+
+```bash
+go run ./cmd/cartwright trap --world http --out tests/trap_results_http.json --trace-dir traces/trap-http
+go run -tags cdp ./cmd/cartwright trap --world cdp --out tests/trap_results_cdp.json --trace-dir traces/trap-cdp
+```
+
+Committed results: `tests/trap_results{,_http,_cdp}.json`, with matching traces. All 54 traces pass `verify --strict`.
+
 ---
 
 ## Read the receipt
@@ -143,10 +152,11 @@ go run ./cmd/cartwright speak --out traces/demo/summary.wav traces/demo/run.json
 go run ./cmd/cartwright run --input examples/weekly_shop.txt \
   --policy examples/strict_policy.json --out /tmp/strict.jsonl
 go run ./cmd/cartwright explain traces/demo/run.jsonl 57
+go run ./cmd/cartwright report --out traces/demo/report.html traces/demo/run.jsonl
 ./scripts/doctor.sh
 ```
 
-`--policy` layers JSON over the defaults so a judge can tighten caps without editing Go. `explain` prints one event with its hash chain neighbours and the related decision/critic events. `doctor.sh` runs builds, vet, tests, a fuzz smoke test, a full run, strict verification, replay and the trap pack.
+`--policy` layers JSON over the defaults so a judge can tighten caps without editing Go. `explain` prints one event with its hash chain neighbours and the related decision/critic events. `report` renders a self-contained HTML audit table at `traces/demo/report.html`. `doctor.sh` runs builds, vet, tests, a fuzz smoke test, a full run, strict verification, replay and the trap pack.
 
 The sanitizer also has a fuzz target: `go test ./tests -run '^$' -fuzz FuzzScrub -fuzztime 30s`.
 

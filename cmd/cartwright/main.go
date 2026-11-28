@@ -22,6 +22,7 @@ import (
 	"github.com/raptors/cartwright/internal/model"
 	"github.com/raptors/cartwright/internal/monitor"
 	"github.com/raptors/cartwright/internal/policy"
+	"github.com/raptors/cartwright/internal/report"
 	"github.com/raptors/cartwright/internal/trace"
 	"github.com/raptors/cartwright/internal/trap"
 	"github.com/raptors/cartwright/internal/verify"
@@ -51,6 +52,8 @@ func main() {
 		err = explainCmd(os.Args[2:])
 	case "speak":
 		err = speakCmd(os.Args[2:])
+	case "report":
+		err = reportCmd(os.Args[2:])
 	case "serve":
 		err = serveCmd(ctx, os.Args[2:])
 	default:
@@ -67,12 +70,13 @@ func usage() {
 	fmt.Println(`cartwright — an agent you can walk away from
 
   cartwright run    --input FILE --out TRACE [flags]
-  cartwright trap   [--trap-dir DIR] [--out FILE]
+  cartwright trap   [--trap-dir DIR] [--out FILE] [--world sim|http|cdp]
   cartwright replay [--execute] TRACE
   cartwright verify [--strict] TRACE
   cartwright serve  [--addr :8080]
   cartwright explain TRACE [SEQ]
   cartwright speak [--out FILE.wav] TRACE
+  cartwright report [--out FILE.html] TRACE
 
 run flags:
   --fixtures DIR     supplier fixture directory (default: built-in)
@@ -225,11 +229,12 @@ func trapCmd(ctx context.Context, args []string) error {
 	fixtures := fs.String("fixtures", "", "supplier fixtures dir")
 	out := fs.String("out", "tests/trap_results.json", "results file")
 	traceDir := fs.String("trace-dir", "traces/trap", "trace output")
+	worldKind := fs.String("world", "sim", "sim|http|cdp")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	results, err := trap.RunAll(ctx, trap.Options{
-		TrapDir: *trapDir, SupplierDir: *fixtures, OutDir: *traceDir,
+		TrapDir: *trapDir, SupplierDir: *fixtures, World: *worldKind, OutDir: *traceDir,
 		Policy: policy.Default(), MaxTotalCents: 8000, MaxUnitCents: 3000,
 	})
 	if err != nil {
@@ -422,6 +427,22 @@ func truncateText(s string, n int) string {
 		return s
 	}
 	return string(r[:n]) + "…"
+}
+
+func reportCmd(args []string) error {
+	fs := flag.NewFlagSet("report", flag.ContinueOnError)
+	out := fs.String("out", "traces/demo/report.html", "HTML output")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("usage: cartwright report [--out FILE.html] TRACE")
+	}
+	if err := report.HTML(fs.Arg(0), *out); err != nil {
+		return err
+	}
+	fmt.Println("report:", *out)
+	return nil
 }
 
 func speakCmd(args []string) error {
