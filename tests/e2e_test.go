@@ -309,6 +309,32 @@ func TestStopOnCriticalFinding(t *testing.T) {
 	}
 }
 
+func TestEverySelectionHasASuccessfulWrite(t *testing.T) {
+	events, err := trace.Read("../traces/demo/run.jsonl")
+	if err != nil {
+		t.Skip("demo trace not present")
+	}
+	added := map[string]bool{}
+	for _, e := range events {
+		if e.Type == "tool" && e.Tool == model.ActCartAdd {
+			if id, ok := e.Args["product_id"].(string); ok {
+				added[id] = true
+			}
+		}
+	}
+	if len(added) == 0 {
+		t.Fatal("no successful cart writes in demo trace")
+	}
+	for _, e := range events {
+		if e.Type == "selection" {
+			id, _ := e.Args["product"].(string)
+			if !added[id] {
+				t.Fatalf("selection %s has no successful cart_add", id)
+			}
+		}
+	}
+}
+
 func TestApprovalPacketAtCheckout(t *testing.T) {
 	ctx := context.Background()
 	job, _, _, err := inputs.Parse(ctx, "../examples/weekly_shop.txt", inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
