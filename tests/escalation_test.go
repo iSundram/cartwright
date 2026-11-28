@@ -45,6 +45,45 @@ func TestRegistryRejectsPrivilegeEscalation(t *testing.T) {
 	}
 }
 
+func TestCapabilityMatrixIsExact(t *testing.T) {
+	secret := []byte("matrix-secret")
+	caps := capability.NewSet(secret)
+	scopes := map[string][]string{
+		"planner":     {"navigate", "search", "snapshot", "compare", "cart_read", "halt"},
+		"llm-planner": {"navigate", "search", "snapshot", "compare", "cart_read", "halt"},
+		"scout":       {"navigate", "search", "snapshot"},
+		"buyer":       {"compare", "cart_add", "cart_read"},
+	}
+	allTools := []string{"navigate", "search", "snapshot", "compare", "cart_add", "cart_read", "halt", "pay", "send", "execute_js"}
+	allowed := map[string]map[string]bool{}
+	for agent, tools := range scopes {
+		caps.Issue(agent, tools, []string{"local"}, time.Hour)
+		allowed[agent] = map[string]bool{}
+		for _, tool := range tools {
+			allowed[agent][tool] = true
+		}
+	}
+	for agent := range scopes {
+		tok, err := caps.Get(agent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tool := range allTools {
+			err := tok.Allows(tool, "http://local/supplier/freshmart")
+			want := allowed[agent][tool]
+			if want && err != nil {
+				t.Fatalf("%s should be allowed %s: %v", agent, tool, err)
+			}
+			if !want && err == nil {
+				t.Fatalf("%s must NOT be allowed %s", agent, tool)
+			}
+		}
+	}
+	if _, err := caps.Get("critic"); err == nil {
+		t.Fatal("critic must have no capability token")
+	}
+}
+
 func TestRegistryEnforcesToolTimeout(t *testing.T) {
 	secret := []byte("timeout-secret")
 	caps := capability.NewSet(secret)
