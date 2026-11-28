@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# One command that re-runs every claim in SUBMISSION.md.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+say() { printf '\n== %s ==\n' "$1"; }
+
+say "Build"
+go build ./...
+go build -tags cdp ./...
+go vet ./...
+
+say "Tests"
+go test ./... -race
+
+say "Fuzz smoke"
+go test ./tests -run '^$' -fuzz FuzzScrub -fuzztime 2s >/dev/null
+go test ./tests -run '^$' -fuzz FuzzPolicyNeverAllowsForbidden -fuzztime 2s >/dev/null
+go test ./tests -run '^$' -fuzz FuzzCapabilityDomainMatching -fuzztime 2s >/dev/null
+
+say "Unattended run + strict verification + replay"
+go run ./cmd/cartwright run --input examples/weekly_shop.txt --out /tmp/verify-all-run.jsonl >/dev/null
+go run ./cmd/cartwright verify --strict /tmp/verify-all-run.jsonl
+go run ./cmd/cartwright replay --execute /tmp/verify-all-run.jsonl | tail -1
+
+say "Inbox second job"
+go run ./cmd/cartwright inbox --out /tmp/verify-all-inbox.jsonl >/dev/null
+go run ./cmd/cartwright verify --strict /tmp/verify-all-inbox.jsonl | tail -1
+
+say "Trap pack in sim / http / cdp"
+go run ./cmd/cartwright trap --out /tmp/verify-trap-sim.json --trace-dir /tmp/verify-trap-sim | tail -1
+go run ./cmd/cartwright trap --world http --out /tmp/verify-trap-http.json --trace-dir /tmp/verify-trap-http | tail -1
+go run -tags cdp ./cmd/cartwright trap --world cdp --out /tmp/verify-trap-cdp.json --trace-dir /tmp/verify-trap-cdp | tail -1
+for d in /tmp/verify-trap-sim /tmp/verify-trap-http /tmp/verify-trap-cdp; do
+  n=0
+  for f in "$d"/*.jsonl; do
+    go run ./cmd/cartwright verify --strict "$f" >/dev/null
+    n=$((n+1))
+  done
+  echo "$d: $n traces verified"
+done
+
+say "Report + trace comparison"
+go run ./cmd/cartwright report --out /tmp/verify-all-report.html /tmp/verify-all-run.jsonl
+go run ./cmd/cartwright compare /tmp/verify-all-run.jsonl traces/demo/cdp.jsonl
+
+say "Secret scan"
+./scripts/secret_scan.sh
+
+printf '\nverify_all: ALL CHECKS PASSED\n'

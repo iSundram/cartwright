@@ -223,6 +223,7 @@ go run ./cmd/cartwright explain traces/demo/run.jsonl 57
 go run ./cmd/cartwright report --out traces/demo/report.html traces/demo/run.jsonl
 go run ./cmd/cartwright compare traces/demo/run.jsonl traces/demo/cdp.jsonl
 ./scripts/doctor.sh
+./scripts/verify_all.sh   # re-runs every claim in SUBMISSION.md across all three worlds
 ```
 
 `--policy` layers JSON over the defaults so a judge can tighten caps without editing Go. `explain` prints one event with its hash chain neighbours and the related decision/critic events. `report` renders a self-contained HTML audit table at `traces/demo/report.html`. `compare` checks that two traces took the same action path — the sim and real-Chromium receipts hash to the same `e43fb247…` digest. `doctor.sh` runs builds, vet, tests, a fuzz smoke test, a full run, strict verification, replay and the trap pack. `secret_scan.sh` checks the tree for credential-shaped strings before submission.

@@ -76,6 +76,7 @@ Every claim below points to something a judge can run or open. No claim rests on
 
 ```bash
 ./scripts/doctor.sh
+./scripts/verify_all.sh   # all of the above in one command, including all three trap worlds
 ./scripts/secret_scan.sh
 python3 scripts/make_video.py
 ./scripts/cdp.sh
