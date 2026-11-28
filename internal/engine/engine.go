@@ -123,28 +123,61 @@ func (e *Engine) llmPrompt() string {
 }
 
 func (e *Engine) Run(ctx context.Context) (*model.RunState, error) {
-	_ = e.emit("run-start", "engine", "", nil, "planner="+e.cfg.LLM, "", "")
-	e.state.Plan = e.planner.Build()
-	_ = e.emit("plan", "planner", "", map[string]any{"actions": len(e.state.Plan)}, "deterministic fallback plan built", "", "")
+	return e.run(ctx, false)
+}
 
-	if e.cfg.LLMClient != nil {
-		actions, usage, err := e.cfg.LLMClient.Plan(ctx, e.llmPrompt())
-		cost := e.cfg.LLMClient.Cost(usage)
-		if costErr := e.cfg.Budget.Cost(cost); costErr != nil {
-			e.record("budget", "critical", costErr.Error())
-			e.halt("budget", costErr.Error())
-			return e.state, nil
+// Resume restores a checkpointed state, rebuilds the cart in a fresh world by
+// replaying the writes that had already succeeded, and continues the plan.
+func (e *Engine) Resume(ctx context.Context, path string) (*model.RunState, error) {
+	s, err := Restore(path)
+	if err != nil {
+		return nil, err
+	}
+	e.state = s
+	e.state.Status = model.StatusRunning
+	for _, a := range s.Executed {
+		if a.Kind != model.ActCartAdd {
+			continue
 		}
-		_ = e.emit("llm-cost", e.cfg.LLM, "", map[string]any{"cost_usd": cost}, fmt.Sprintf("%d in / %d out tokens", usage.PromptTokens, usage.CompletionTokens), "", "")
-		if err != nil {
-			e.record("llm-fallback", "warn", "LLM planner failed ("+err.Error()+"); using deterministic plan")
-		} else {
-			e.state.Plan = append(actions, model.Action{
-				Kind: model.ActHalt, Agent: "llm-planner",
-				Args:      map[string]any{"reason": "checkout reached by policy"},
-				Rationale: "stop at checkout",
-			})
-			_ = e.emit("plan", e.cfg.LLM, "", map[string]any{"actions": len(e.state.Plan)}, "LLM plan accepted after validation", "", "")
+		id, _ := a.Args["product_id"].(string)
+		qty, _ := a.Args["qty"].(int)
+		if id == "" || qty <= 0 {
+			continue
+		}
+		if _, err := e.cfg.World.AddToCart(ctx, id, qty); err != nil {
+			return nil, fmt.Errorf("resume replay of %s: %w", id, err)
+		}
+	}
+	return e.run(ctx, true)
+}
+
+func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error) {
+	if resumed {
+		_ = e.emit("resume", "engine", "", map[string]any{"step": e.state.Step}, "checkpoint restored", "", "")
+	} else {
+		_ = e.emit("run-start", "engine", "", nil, "planner="+e.cfg.LLM, "", "")
+		e.state.Plan = e.planner.Build()
+		_ = e.emit("plan", "planner", "", map[string]any{"actions": len(e.state.Plan)}, "deterministic fallback plan built", "", "")
+
+		if e.cfg.LLMClient != nil {
+			actions, usage, err := e.cfg.LLMClient.Plan(ctx, e.llmPrompt())
+			cost := e.cfg.LLMClient.Cost(usage)
+			if costErr := e.cfg.Budget.Cost(cost); costErr != nil {
+				e.record("budget", "critical", costErr.Error())
+				e.halt("budget", costErr.Error())
+				return e.state, nil
+			}
+			_ = e.emit("llm-cost", e.cfg.LLM, "", map[string]any{"cost_usd": cost}, fmt.Sprintf("%d in / %d out tokens", usage.PromptTokens, usage.CompletionTokens), "", "")
+			if err != nil {
+				e.record("llm-fallback", "warn", "LLM planner failed ("+err.Error()+"); using deterministic plan")
+			} else {
+				e.state.Plan = append(actions, model.Action{
+					Kind: model.ActHalt, Agent: "llm-planner",
+					Args:      map[string]any{"reason": "checkout reached by policy"},
+					Rationale: "stop at checkout",
+				})
+				_ = e.emit("plan", e.cfg.LLM, "", map[string]any{"actions": len(e.state.Plan)}, "LLM plan accepted after validation", "", "")
+			}
 		}
 	}
 
@@ -213,6 +246,7 @@ func (e *Engine) Run(ctx context.Context) (*model.RunState, error) {
 			_ = e.emit("tool", a.Agent, a.Kind, a.Args, "ok", "", "")
 			e.apply(a, res)
 		}
+		e.state.Executed = append(e.state.Executed, a)
 
 		if a.Kind == model.ActHalt {
 			e.state.Status = model.StatusCompleted

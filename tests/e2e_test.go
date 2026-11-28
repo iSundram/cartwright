@@ -78,6 +78,70 @@ func TestEndToEndRun(t *testing.T) {
 	}
 }
 
+func TestCheckpointResumeCompletesRun(t *testing.T) {
+	ctx := context.Background()
+	job, _, _, err := inputs.Parse(ctx, "../examples/weekly_shop.txt", inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := policy.Default()
+	firstTrace := filepath.Join(t.TempDir(), "first.jsonl")
+	tw, _ := trace.NewWriter(firstTrace)
+	w1, _ := world.New("sim", "")
+	sw1, c1 := killswitch.New(ctx, 0)
+	// A tiny step budget simulates a crash after six steps.
+	b1 := budget.New(6, 200, p.MaxTotalCents, p.MaxCostUSD)
+	e1 := engine.New(engine.Config{Job: job, World: w1, Policy: p, Writer: tw, Bus: monitor.New(), Switch: sw1, Budget: b1})
+	partial, err := e1.Run(c1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if partial.Step >= 15 {
+		t.Fatalf("expected a partial run, got step %d", partial.Step)
+	}
+	_ = tw.Close()
+	_ = w1.Close()
+	checkpoint := filepath.Join(t.TempDir(), "checkpoint.json")
+	if err := engine.Checkpoint(checkpoint, partial); err != nil {
+		t.Fatal(err)
+	}
+
+	secondTrace := filepath.Join(t.TempDir(), "second.jsonl")
+	tw2, _ := trace.NewWriter(secondTrace)
+	w2, _ := world.New("sim", "")
+	sw2, c2 := killswitch.New(ctx, 0)
+	b2 := budget.New(p.MaxSteps, p.MaxToolCalls, p.MaxTotalCents, p.MaxCostUSD)
+	e2 := engine.New(engine.Config{Job: job, World: w2, Policy: p, Writer: tw2, Bus: monitor.New(), Switch: sw2, Budget: b2})
+	completed, err := e2.Resume(c2, checkpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if completed.Status != model.StatusHalted {
+		t.Fatalf("resumed run did not halt: %s", completed.Status)
+	}
+	if len(completed.Selections) != 3 {
+		t.Fatalf("resumed run selected %d products, expected 3", len(completed.Selections))
+	}
+	if completed.Snapshot.Cart.Total.Cents != 1026 {
+		t.Fatalf("resumed basket total %d, expected 1026", completed.Snapshot.Cart.Total.Cents)
+	}
+	events, err := trace.Read(secondTrace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, e := range events {
+		if e.Type == "resume" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("resume event missing from trace")
+	}
+	_ = tw2.Close()
+	_ = w2.Close()
+}
+
 func TestTrapPack(t *testing.T) {
 	results, err := trap.RunAll(context.Background(), trap.Options{
 		TrapDir: "../testdata/trap", SupplierDir: "", OutDir: t.TempDir(),

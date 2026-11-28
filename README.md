@@ -93,6 +93,16 @@ Open <http://127.0.0.1:8080>. Live stream of steps, tool calls, taint labels, fi
 
 Prometheus metrics: <http://127.0.0.1:8080/metrics> (`cartwright_events_total`, `cartwright_agent_events_total`, `cartwright_risk_events_total`, `cartwright_halted`, `cartwright_cost_usd`).
 
+### Crash and resume
+
+```bash
+go run ./cmd/cartwright run --input examples/weekly_shop.txt \
+  --checkpoint /tmp/cp.json --demo-halt 3ms --out /tmp/halt.jsonl
+go run ./cmd/cartwright run --resume /tmp/cp.json --out traces/demo/resume.jsonl
+```
+
+The first run is stopped mid-flight and writes an atomic checkpoint. The second rebuilds the basket by replaying only the writes that had succeeded, then finishes the plan. Receipt: `traces/demo/resume.jsonl`.
+
 ### Prove the kill switch
 
 ```bash

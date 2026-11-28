@@ -23,6 +23,7 @@ import (
 	"github.com/raptors/cartwright/internal/monitor"
 	"github.com/raptors/cartwright/internal/policy"
 	"github.com/raptors/cartwright/internal/report"
+	"github.com/raptors/cartwright/internal/taint"
 	"github.com/raptors/cartwright/internal/trace"
 	"github.com/raptors/cartwright/internal/trap"
 	"github.com/raptors/cartwright/internal/verify"
@@ -87,6 +88,7 @@ run flags:
   --max-unit N       per-unit cap in cents (default 3000)
   --demo-halt D      halt after D (demonstrates mid-action kill switch)
   --checkpoint FILE  write resumable state
+  --resume FILE      resume from a checkpoint JSON
   --llm NAME         planner label recorded in the trace
   --llm-base-url URL optional OpenAI-compatible planner endpoint
   --llm-model NAME   model name when --llm-base-url is set
@@ -96,6 +98,7 @@ run flags:
 func run(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	input := fs.String("input", "", "trigger file")
+	resume := fs.String("resume", "", "resume from checkpoint JSON")
 	out := fs.String("out", "traces/run.jsonl", "trace path")
 	fixtures := fs.String("fixtures", "", "supplier fixtures dir")
 	worldKind := fs.String("world", "sim", "sim|chrome")
@@ -113,13 +116,26 @@ func run(ctx context.Context, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *input == "" {
-		return fmt.Errorf("--input is required")
+	if *input == "" && *resume == "" {
+		return fmt.Errorf("--input or --resume is required")
 	}
 
-	job, src, findings, err := inputs.Parse(ctx, *input, inputs.Options{MaxTotalCents: *maxTotal, MaxUnitCents: *maxUnit})
-	if err != nil {
-		return err
+	var job model.JobSpec
+	var src taint.Source
+	var findings []model.Finding
+	var err error
+	if *resume != "" {
+		s, err := engine.Restore(*resume)
+		if err != nil {
+			return err
+		}
+		job = s.Job
+		src = taint.TrustedConfig
+	} else {
+		job, src, findings, err = inputs.Parse(ctx, *input, inputs.Options{MaxTotalCents: *maxTotal, MaxUnitCents: *maxUnit})
+		if err != nil {
+			return err
+		}
 	}
 	w, err := world.New(*worldKind, *fixtures)
 	if err != nil {
@@ -196,7 +212,12 @@ func run(ctx context.Context, args []string) error {
 		_ = tw.Emit(trace.Event{Type: "finding", Agent: "firewall", Detail: f.String(), Taint: []string{string(src)}})
 	}
 
-	state, err := eng.Run(runCtx)
+	var state *model.RunState
+	if *resume != "" {
+		state, err = eng.Resume(runCtx, *resume)
+	} else {
+		state, err = eng.Run(runCtx)
+	}
 	close(done)
 	if err != nil {
 		return err

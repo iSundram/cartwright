@@ -166,6 +166,7 @@ type Selection struct {
 type RunState struct {
 	Job        JobSpec                     `json:"job"`
 	Plan       []Action                    `json:"plan"`
+	Executed   []Action                    `json:"executed"`
 	Step       int                         `json:"step"`
 	Status     Status                      `json:"status"`
 	CurrentURL string                      `json:"current_url"`
