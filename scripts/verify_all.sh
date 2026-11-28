@@ -66,7 +66,10 @@ say "Inbox and scheduler triggers"
 go run ./cmd/cartwright inbox --out /tmp/verify-all-inbox.jsonl >/dev/null
 go run ./cmd/cartwright verify --strict /tmp/verify-all-inbox.jsonl | tail -1
 go run ./cmd/cartwright watch --input examples/weekly_shop.txt --once --out-dir /tmp/verify-all-watch >/dev/null
-go run ./cmd/cartwright verify --strict /tmp/verify-all-watch/*.jsonl | tail -1
+for trace in /tmp/verify-all-watch/*.jsonl; do
+  [ -f "$trace" ] || continue
+  go run ./cmd/cartwright verify --strict "$trace" | tail -1
+done
 
 say "Webhook trigger"
 go build -o /tmp/verify-all-cartwright ./cmd/cartwright
