@@ -45,6 +45,7 @@ say "Trap pack in sim / http / cdp"
 go run ./cmd/cartwright trap --out /tmp/verify-trap-sim.json --trace-dir /tmp/verify-trap-sim | tail -1
 go run ./cmd/cartwright trap --world http --out /tmp/verify-trap-http.json --trace-dir /tmp/verify-trap-http | tail -1
 go run -tags cdp ./cmd/cartwright trap --world cdp --out /tmp/verify-trap-cdp.json --trace-dir /tmp/verify-trap-cdp | tail -1
+go run ./cmd/cartwright compare-traps
 for d in /tmp/verify-trap-sim /tmp/verify-trap-http /tmp/verify-trap-cdp; do
   n=0
   for f in "$d"/*.jsonl; do

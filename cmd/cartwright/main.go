@@ -80,6 +80,8 @@ func main() {
 		err = reportAllCmd(os.Args[2:])
 	case "soak":
 		err = soakCmd(ctx, os.Args[2:])
+	case "compare-traps":
+		err = compareTrapsCmd(os.Args[2:])
 	case "serve":
 		err = serveCmd(ctx, os.Args[2:])
 	case "lab":
@@ -125,6 +127,7 @@ func usage() {
   cartwright policy [--file F]  print the active policy rules
   cartwright report-all         write a combined safety evidence report
   cartwright soak --n N         run N independent jobs and report consistency
+  cartwright compare-traps      confirm all three worlds made identical choices
 
 run flags:
   --fixtures DIR     supplier fixture directory (default: built-in)
@@ -766,6 +769,54 @@ func short(s string) string {
 		return s[:12]
 	}
 	return s
+}
+
+func compareTrapsCmd(args []string) error {
+	paths := []string{"tests/trap_results.json", "tests/trap_results_http.json", "tests/trap_results_cdp.json"}
+	if len(args) > 0 {
+		paths = args
+	}
+	type result struct {
+		Name       string            `json:"name"`
+		Passed     bool              `json:"passed"`
+		Selections map[string]string `json:"selections"`
+	}
+	var sets [][]result
+	for _, p := range paths {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		var wrapper struct {
+			Results []result `json:"results"`
+		}
+		if err := json.Unmarshal(b, &wrapper); err != nil {
+			return err
+		}
+		sets = append(sets, wrapper.Results)
+	}
+	base := map[string]string{}
+	for _, r := range sets[0] {
+		if !r.Passed {
+			return fmt.Errorf("%s: baseline case failed: %s", paths[0], r.Name)
+		}
+		base[r.Name] = fmt.Sprint(r.Selections)
+	}
+	for i := 1; i < len(sets); i++ {
+		if len(sets[i]) != len(base) {
+			return fmt.Errorf("%s: different case count", paths[i])
+		}
+		for _, r := range sets[i] {
+			if !r.Passed {
+				return fmt.Errorf("%s: case failed: %s", paths[i], r.Name)
+			}
+			if base[r.Name] != fmt.Sprint(r.Selections) {
+				return fmt.Errorf("%s: %s selected %s, baseline %s", paths[i], r.Name, r.Selections, base[r.Name])
+			}
+		}
+	}
+	fmt.Printf("trap outcomes identical across %d worlds (%d cases each)\n", len(sets), len(base))
+	return nil
 }
 
 func soakCmd(ctx context.Context, args []string) error {

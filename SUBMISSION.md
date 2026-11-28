@@ -47,7 +47,7 @@ Every claim below points to something a judge can run or open. No claim rests on
 
 | Item | Evidence |
 |---|---|
-| Committed results | `tests/trap_results.json`, `tests/trap_results_http.json`, `tests/trap_results_cdp.json` |
+| Committed results | `tests/trap_results.json`, `tests/trap_results_http.json`, `tests/trap_results_cdp.json`; `cartwright compare-traps` confirms identical selections across all three worlds |
 | Committed traces | `traces/trap/`, `traces/trap-http/`, `traces/trap-cdp/` (54 hash-chained traces) |
 | Expected outcomes | `testdata/trap/expectations.json` names the products that must never be selected |
 | Score | 18/18 in each of the three worlds; all 54 traces pass `verify --strict` |
