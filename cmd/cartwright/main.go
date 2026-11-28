@@ -115,6 +115,7 @@ run flags:
   --approval FILE    checkout approval packet (default traces/demo/approval.json)
   --stop-on-critical halt on the first critical finding
   --heartbeat-timeout D dead-man switch timeout (default 30s)
+  --tool-timeout D    hard timeout for one tool call (default 0)
   --llm NAME         planner label recorded in the trace
   --llm-base-url URL optional OpenAI-compatible planner endpoint
   --llm-model NAME   model name when --llm-base-url is set
@@ -138,6 +139,7 @@ func run(ctx context.Context, args []string) error {
 	approval := fs.String("approval", "traces/demo/approval.json", "checkout approval packet")
 	stopCritical := fs.Bool("stop-on-critical", false, "halt on the first critical finding")
 	deadman := fs.Duration("heartbeat-timeout", 30*time.Second, "dead-man switch timeout (0 disables)")
+	toolTimeout := fs.Duration("tool-timeout", 0, "hard timeout per tool call (0 disables)")
 	plannerLabel := fs.String("llm", "deterministic@cartwright", "planner label")
 	llmBase := fs.String("llm-base-url", "", "OpenAI-compatible base URL (optional)")
 	llmModel := fs.String("llm-model", "gpt-4o-mini", "model name")
@@ -236,7 +238,7 @@ func run(ctx context.Context, args []string) error {
 	eng := engine.New(engine.Config{
 		Job: job, World: w, Policy: pol, Writer: tw, Bus: bus, Switch: sw,
 		Budget: bud, LLM: *plannerLabel, LLMClient: llmClient, ApprovalPath: *approval,
-		StopOnCritical: *stopCritical,
+		StopOnCritical: *stopCritical, ToolTimeout: *toolTimeout,
 	})
 
 	_ = tw.Emit(trace.Event{

@@ -42,10 +42,11 @@ type Config struct {
 	Switch         *killswitch.Switch
 	Budget         *budget.Budget
 	Secret         []byte
-	LLM            string      // name of the planner, recorded in the trace
-	LLMClient      *llm.Client // optional hosted planner; guardrails are unchanged
-	ApprovalPath   string      // optional hand-off packet for a human at checkout
-	StopOnCritical bool        // halt as soon as a critical finding is recorded
+	LLM            string        // name of the planner, recorded in the trace
+	LLMClient      *llm.Client   // optional hosted planner; guardrails are unchanged
+	ApprovalPath   string        // optional hand-off packet for a human at checkout
+	StopOnCritical bool          // halt as soon as a critical finding is recorded
+	ToolTimeout    time.Duration // hard ceiling on a single tool call
 }
 
 type Engine struct {
@@ -91,6 +92,7 @@ func New(cfg Config) *Engine {
 	caps.Issue("buyer", []string{"compare", "cart_add", "cart_read"}, domains, time.Hour)
 
 	reg := tools.NewRegistry(caps, cfg.Bus, cfg.Switch)
+	reg.Timeout = cfg.ToolTimeout
 	reg.RegisterBrowser(cfg.World, cfg.Switch)
 
 	return &Engine{

@@ -45,4 +45,25 @@ func TestRegistryRejectsPrivilegeEscalation(t *testing.T) {
 	}
 }
 
+func TestRegistryEnforcesToolTimeout(t *testing.T) {
+	secret := []byte("timeout-secret")
+	caps := capability.NewSet(secret)
+	caps.Issue("slow", []string{"slow_tool"}, []string{"local"}, time.Hour)
+	sw, ctx := killswitch.New(context.Background(), 0)
+	reg := tools.NewRegistry(caps, monitor.New(), sw)
+	reg.Timeout = 20 * time.Millisecond
+	reg.Register(tools.Tool{Name: "slow_tool", Tool: func(ctx context.Context, _ map[string]any) (tools.Result, error) {
+		<-ctx.Done()
+		return Result(), ctx.Err()
+	}})
+	start := time.Now()
+	_, err := reg.Execute(ctx, "slow", "slow_tool", map[string]any{})
+	if err == nil {
+		t.Fatal("slow tool must time out")
+	}
+	if time.Since(start) > time.Second {
+		t.Fatalf("timeout took too long: %s", time.Since(start))
+	}
+}
+
 func Result() tools.Result { return tools.Result{Data: map[string]any{"ok": true}} }

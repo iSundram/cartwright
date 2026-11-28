@@ -166,7 +166,7 @@ go run ./cmd/cartwright run --input examples/weekly_shop.txt \
   --stop-on-critical --out /tmp/early.jsonl
 ```
 
-The dead-man watchdog is configurable (`--heartbeat-timeout 5s`, or `0` to disable) and uses 30 s by default.
+The dead-man watchdog is configurable (`--heartbeat-timeout 5s`, or `0` to disable) and uses 30 s by default. A per-call ceiling is also available (`--tool-timeout 5s`, default `0`); a timed-out tool is recorded as a tool error and the loop continues or re-plans.
 
 A separate goroutine halts the run after 3 ms. The committed trace shows a partially completed basket and an explicit halt reason.
 

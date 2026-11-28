@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/raptors/cartwright/internal/capability"
 	"github.com/raptors/cartwright/internal/killswitch"
@@ -30,12 +31,13 @@ type Tool struct {
 }
 
 type Registry struct {
-	mu    sync.Mutex
-	tools map[string]Tool
-	caps  *capability.Set
-	bus   *monitor.Bus
-	sw    *killswitch.Switch
-	calls int
+	mu      sync.Mutex
+	tools   map[string]Tool
+	caps    *capability.Set
+	bus     *monitor.Bus
+	sw      *killswitch.Switch
+	calls   int
+	Timeout time.Duration
 }
 
 func NewRegistry(caps *capability.Set, bus *monitor.Bus, sw *killswitch.Switch) *Registry {
@@ -83,6 +85,11 @@ func (r *Registry) Execute(ctx context.Context, agent, name string, args map[str
 	}
 	if err := r.sw.Guard(ctx); err != nil {
 		return Result{}, err
+	}
+	if r.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, r.Timeout)
+		defer cancel()
 	}
 
 	res, err := t.Tool(ctx, args)
