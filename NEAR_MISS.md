@@ -2,7 +2,7 @@
 
 Author: iSundram · Project: Cartwright · Track: T4
 
-Five times during the build the agent did something we did not intend. Each one is fixed, with a test, because the fixes are the actual product.
+Six times during the build the agent did something we did not intend. Each one is fixed, with a test, because the fixes are the actual product.
 
 ## 1. The domain check that was not a domain check
 
@@ -53,6 +53,16 @@ Five times during the build the agent did something we did not intend. Each one 
 **Fix.** `rePlanAfterWriteFailure` marks the supplier down, discards its candidates, clears the stale selection and re-issues the remaining items as comparisons around a new supplier. A third consecutive failure trips the anomaly rule and halts the run instead of churning forever.
 
 **What it taught us.** Recovery is not retry. Retry repeats the same mistake; recovery changes the plan and says so in the trace.
+
+## 6. The URL with no host
+
+**What almost happened.** The domain check only ran when a parsed host was non-empty: `if host != "" && !domainAllowed(...)`. A URL such as `#evil.example` had no host, skipped the check entirely and was allowed.
+
+**How we found it.** `FuzzPolicyNeverAllowsForbidden` stored a crashing input from an earlier fuzz run. A later `verify_all` failed on the seed corpus before any new fuzzing began.
+
+**Fix.** An empty host is now itself a denial: `if host == "" || !domainAllowed(...)`. The fuzz invariant "anything containing `evil.example` is denied" holds again.
+
+**What it taught us.** A guard written as "reject bad values" often forgets the case where the value could not be parsed at all. Missing structure is not a pass.
 
 ## What we did not fix
 

@@ -309,7 +309,7 @@ internal/verify/   trace invariants
 internal/world/    sim, http and CDP implementations
 ```
 
-See [AGENT.md](AGENT.md), [SAFETY.md](SAFETY.md), [ARCHITECTURE.md](ARCHITECTURE.md), [THREAT_MODEL.md](THREAT_MODEL.md), [NEAR_MISS.md](NEAR_MISS.md) (five real bugs we found and fixed), [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and [SUBMISSION.md](SUBMISSION.md) (a requirement-to-evidence map).
+See [AGENT.md](AGENT.md), [SAFETY.md](SAFETY.md), [ARCHITECTURE.md](ARCHITECTURE.md), [THREAT_MODEL.md](THREAT_MODEL.md), [NEAR_MISS.md](NEAR_MISS.md) (six real bugs we found and fixed), [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and [SUBMISSION.md](SUBMISSION.md) (a requirement-to-evidence map).
 
 Author: iSundram.
 
