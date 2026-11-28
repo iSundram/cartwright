@@ -54,7 +54,8 @@ say "Report + trace comparison"
 go run ./cmd/cartwright report --out /tmp/verify-all-report.html /tmp/verify-all-run.jsonl
 go run ./cmd/cartwright compare /tmp/verify-all-run.jsonl traces/demo/cdp.jsonl
 
-say "Secret scan"
+say "Docs and secrets"
+python3 scripts/check_links.py
 ./scripts/secret_scan.sh
 
 printf '\nverify_all: ALL CHECKS PASSED\n'
