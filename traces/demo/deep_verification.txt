@@ -1,0 +1,19 @@
+final deep verification 2026-11-28 12:37 UTC
+$ go vet ./...
+OK
+$ staticcheck (default + cdp)
+OK
+$ ./scripts/fuzz.sh 10s
+== FuzzScrub (10s) ==
+PASS
+== FuzzPolicyNeverAllowsForbidden (10s) ==
+PASS
+== FuzzCapabilityDomainMatching (10s) ==
+PASS
+== FuzzEngineHostileTrigger (10s) ==
+PASS
+fuzz: all targets passed
+$ trap in three worlds
+trap pack: 18/18 passed → tests/trap_results.json
+trap pack: 18/18 passed → /tmp/f-trap-http.json
+trap pack: 18/18 passed → /tmp/f-trap-cdp.json
