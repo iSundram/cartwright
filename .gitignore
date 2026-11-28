@@ -8,3 +8,5 @@ examples/inbox/tasks/
 examples/inbox/invites/
 examples/inbox/bookings.json
 coverage.out
+__pycache__/
+*.pyc
