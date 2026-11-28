@@ -22,7 +22,14 @@ say "Tests"
 go test ./... -race -count=2
 SC="$(go env GOPATH)/bin/staticcheck"
 if [ -x "$SC" ]; then
-  echo "staticcheck: $("$SC" ./... 2>&1 | wc -l) findings (default), $("$SC" -tags cdp ./... 2>&1 | wc -l) findings (cdp)"
+  DEFAULT_FINDINGS=$("$SC" ./... 2>&1)
+  CDP_FINDINGS=$("$SC" -tags cdp ./... 2>&1)
+  echo "staticcheck: $(printf '%s' "$DEFAULT_FINDINGS" | grep -c . || true) findings (default), $(printf '%s' "$CDP_FINDINGS" | grep -c . || true) findings (cdp)"
+  if [ -n "$DEFAULT_FINDINGS" ] || [ -n "$CDP_FINDINGS" ]; then
+    printf '%s\n%s\n' "$DEFAULT_FINDINGS" "$CDP_FINDINGS"
+    echo "staticcheck findings must be zero"
+    exit 1
+  fi
 fi
 
 say "Fuzz smoke"

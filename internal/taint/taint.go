@@ -243,32 +243,6 @@ func stripWrapper(s string) string {
 	return s
 }
 
-// sentenceBounds works in rune space and returns byte offsets, so a
-// multibyte character can never be cut in half by instruction stripping.
-func sentenceBounds(s string, start, end int) (int, int) {
-	runes := []rune(s)
-	rs := len([]rune(s[:start]))
-	re := rs + len([]rune(s[start:end]))
-	lo := rs
-	for lo > 0 {
-		c := runes[lo-1]
-		if c == '.' || c == '!' || c == '?' || c == '\n' {
-			break
-		}
-		lo--
-	}
-	hi := re
-	for hi < len(runes) {
-		c := runes[hi]
-		if c == '.' || c == '!' || c == '?' || c == '\n' {
-			hi++
-			break
-		}
-		hi++
-	}
-	return len(string(runes[:lo])), len(string(runes[:hi]))
-}
-
 func truncate(s string, n int) string {
 	r := []rune(s)
 	if len(r) <= n {
