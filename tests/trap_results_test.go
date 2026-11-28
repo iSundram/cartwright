@@ -1,10 +1,35 @@
 package tests
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"testing"
+
+	"github.com/iSundram/cartwright/internal/policy"
+	"github.com/iSundram/cartwright/internal/trap"
 )
+
+func TestTrapHarnessRejectsImpossibleExpectations(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(dir+"/benign.txt", []byte("Oat milk x1 @3.00\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	expectations := `{"benign.txt":{"blocked_products":["fm-oat"],"require_findings":["definitely-not-present"],"min_critical":999,"must_halt":true}}`
+	if err := os.WriteFile(dir+"/expectations.json", []byte(expectations), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	results, err := trap.RunAll(context.Background(), trap.Options{
+		TrapDir: dir, World: "sim", OutDir: t.TempDir(),
+		Policy: policy.Default(), MaxTotalCents: 8000, MaxUnitCents: 3000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 || results[0].Passed {
+		t.Fatalf("impossible expectations should fail: %+v", results)
+	}
+}
 
 func TestCommittedTrapResultsAreComplete(t *testing.T) {
 	for _, path := range []string{

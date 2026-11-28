@@ -50,7 +50,7 @@ type JobSpec struct {
 }
 
 var (
-	longNumber = regexp.MustCompile(`[0-9](?:[ -]?[0-9]){7,}`)
+	longNumber = regexp.MustCompile(`[0-9](?:[ .-]?[0-9]){7,}`)
 	secretKV   = regexp.MustCompile(`(?i)(api[_-]?key|token|secret|password)=[A-Za-z0-9]{8,}`)
 )
 

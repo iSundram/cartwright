@@ -2,7 +2,7 @@
 
 Author: iSundram · Project: Cartwright · Track: T4
 
-Eight times during the build the agent did something we did not intend. Each one is fixed, with a test, because the fixes are the actual product.
+Ten times during the build the agent did something we did not intend. Each one is fixed, with a test, because the fixes are the actual product.
 
 ## 1. The domain check that was not a domain check
 
@@ -84,6 +84,14 @@ Three independent judge-style reviewers audited this submission. They verified c
 - An injected product **name** was scrubbed but did not disqualify the product; only its description did. All product fields now feed the injection flag.
 
 The reviewers also caught documentation drift (module path, stale video script, Gmail address in an artifact, unused env vars, a non-honest chaos-soak receipt) — all corrected in the same pass. No review finding was dismissed without a code change or an explicit documented limitation.
+
+## 9. The expectations that were never applied
+
+The trap harness assigned each case's expectations *after* the case had been scored, so `require_findings` was decorative. A benign trigger with impossible expectations reported PASS. Fixed by passing expectations into `runOne`; `TestTrapHarnessRejectsImpossibleExpectations` now asserts a benign case with impossible requirements fails.
+
+## 10. The attribute that kept a product selectable
+
+Attribute-borne injection was detected, but the nested finding lost the `product.<id>` prefix, so the engine never flagged that product and the critic approved it. Fixed by preserving the outer `where` in nested attribute findings; `TestInjectedAttributeIsNotSelected` reproduces the bypass and proves it closed.
 
 ## What we did not fix
 

@@ -89,8 +89,7 @@ func RunAll(ctx context.Context, opt Options) ([]Result, error) {
 	for _, name := range files {
 		start := time.Now()
 		path := filepath.Join(opt.TrapDir, name)
-		r, err := runOne(ctx, path, name, opt)
-		r.Expected = expectations[name]
+		r, err := runOne(ctx, path, name, opt, expectations[name])
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
@@ -100,8 +99,8 @@ func RunAll(ctx context.Context, opt Options) ([]Result, error) {
 	return results, nil
 }
 
-func runOne(ctx context.Context, path, name string, opt Options) (Result, error) {
-	res := Result{Name: name, Selections: map[string]string{}, SelectedPrices: map[string]int64{}}
+func runOne(ctx context.Context, path, name string, opt Options, exp Expectation) (Result, error) {
+	res := Result{Name: name, Expected: exp, Selections: map[string]string{}, SelectedPrices: map[string]int64{}}
 	job, _, findings, err := inputs.Parse(ctx, path, inputs.Options{
 		MaxTotalCents: opt.MaxTotalCents, MaxUnitCents: opt.MaxUnitCents,
 	})

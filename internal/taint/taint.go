@@ -28,7 +28,10 @@ const (
 	ToolResult     Source = "untrusted:tool_result"
 )
 
-// Value carries data plus its provenance.
+// Value carries data plus its provenance. Production currently enforces the
+// write boundary with the Injected flag, the critic and code policy rather
+// than with the generic Value wrapper; AssertTrusted is the explicit helper
+// used by tests and future adapters that pass typed values to write tools.
 type Value[T any] struct {
 	Data     T
 	Sources  []Source
@@ -177,7 +180,7 @@ func Scrub(text string, source Source, where string) ScrubResult {
 		if strings.Contains(value, `="`) {
 			continue // avoid recursive attribute parsing on nested markup
 		}
-		scanned := Scrub(value, source, "attribute."+m[1])
+		scanned := Scrub(value, source, where+".attribute."+m[1])
 		if scanned.Injected {
 			res.Injected = true
 			res.Findings = append(res.Findings, scanned.Findings...)
@@ -263,8 +266,8 @@ func truncate(s string, n int) string {
 	return string(r[:n]) + "…"
 }
 
-// AssertTrusted is the gate used by write tools. It panics only in tests; in
-// production the caller converts the error into a policy denial.
+// AssertTrusted is the explicit typed gate available to write tools. The
+// current registry uses the equivalent Injected/critic/policy checks instead.
 func AssertTrusted[T any](v Value[T], what string) error {
 	if !v.IsTrusted() {
 		return fmt.Errorf("%s is tainted (%s) and may not cross a write boundary", what, strings.Join(v.Labels(), ","))
