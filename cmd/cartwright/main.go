@@ -158,7 +158,7 @@ run flags:
   --demo-halt D      halt after D (demonstrates mid-action kill switch)
   --checkpoint FILE  write resumable state
   --resume FILE      resume from a checkpoint JSON
-  --approval FILE    checkout approval packet (default traces/demo/approval.json)
+  --approval FILE    checkout approval packet (default $TMPDIR/cartwright-approval.json)
   --stop-on-critical halt on the first critical finding
   --heartbeat-timeout D dead-man switch timeout (default 30s)
   --tool-timeout D    hard timeout for one tool call (default 0)
