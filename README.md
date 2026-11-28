@@ -100,6 +100,8 @@ The endpoint accepts a JSON job, runs the full agent loop end to end and returns
 go run ./cmd/cartwright watch --input examples/weekly_shop.txt --every 1h
 # one cycle for a judge:
 go run ./cmd/cartwright watch --input examples/weekly_shop.txt --once
+# stdin is a trigger too:
+cat examples/webhook_shop.json | go run ./cmd/cartwright run --input - --json
 ```
 
 `watch` runs the same job on a schedule, with a fresh world, capability secret, kill switch and trace per cycle. It is the "walk away and let it run overnight" mode; SIGINT stops it between cycles.

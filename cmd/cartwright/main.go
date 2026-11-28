@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/signal"
@@ -163,6 +164,21 @@ func run(ctx context.Context, args []string) error {
 	var src taint.Source
 	var findings []model.Finding
 	var err error
+	if *input == "-" {
+		b, readErr := io.ReadAll(os.Stdin)
+		if readErr != nil {
+			return readErr
+		}
+		f, createErr := os.CreateTemp("", "cartwright-stdin-*.json")
+		if createErr != nil {
+			return createErr
+		}
+		name := f.Name()
+		defer os.Remove(name)
+		_, _ = f.Write(b)
+		_ = f.Close()
+		*input = name
+	}
 	if *resume != "" {
 		s, err := engine.Restore(*resume)
 		if err != nil {
