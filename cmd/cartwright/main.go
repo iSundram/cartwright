@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -71,6 +72,8 @@ func main() {
 		err = incidentCmd(os.Args[2:])
 	case "tools":
 		err = toolsCmd()
+	case "version":
+		err = versionCmd()
 	case "scorecard":
 		err = scorecardCmd()
 	case "autonomy":
@@ -125,6 +128,7 @@ func usage() {
   cartwright approve [--by NAME] [--out FILE] PACKET
   cartwright incident [--out FILE.md] TRACE
   cartwright tools              list the closed tool registry
+  cartwright version            print build environment for reproducibility
   cartwright scorecard          print the four safety-bonus checks
   cartwright autonomy TRACE     count unattended steps vs human gates
   cartwright policy [--file F]  print the active policy rules
@@ -1090,6 +1094,16 @@ func scorecardCmd() error {
 	if !forbiddenOK || !capsOK || !monitorOK || killReason == "" || !auditOK {
 		return fmt.Errorf("one or more safety checks failed")
 	}
+	return nil
+}
+
+func versionCmd() error {
+	fmt.Println("Cartwright v1.0.0")
+	fmt.Println("author: iSundram")
+	fmt.Println("repository: https://github.com/iSundram/cartwright")
+	fmt.Printf("go: %s\n", runtime.Version())
+	fmt.Printf("platform: %s/%s\n", runtime.GOOS, runtime.GOARCH)
+	fmt.Println("track: T4 — Browser Agent")
 	return nil
 }
 
