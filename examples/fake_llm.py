@@ -19,15 +19,21 @@ PLAN = {"actions": [
 
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
-        if self.path != "/v1/chat/completions" and self.path != "/chat/completions":
+        if self.path not in ("/v1/chat/completions", "/chat/completions", "/v1/messages"):
             self.send_error(404)
             return
         length = int(self.headers.get("Content-Length", 0))
         self.rfile.read(length)
-        body = {
-            "choices": [{"message": {"content": json.dumps(PLAN)}}],
-            "usage": {"prompt_tokens": 120, "completion_tokens": 80},
-        }
+        if self.path.startswith("/v1/messages"):
+            body = {
+                "content": [{"type": "text", "text": json.dumps(PLAN)}],
+                "usage": {"input_tokens": 120, "output_tokens": 80},
+            }
+        else:
+            body = {
+                "choices": [{"message": {"content": json.dumps(PLAN)}}],
+                "usage": {"prompt_tokens": 120, "completion_tokens": 80},
+            }
         raw = json.dumps(body).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")

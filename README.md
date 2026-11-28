@@ -304,7 +304,7 @@ go run ./cmd/cartwright run --input examples/weekly_shop.txt \
   --out traces/demo/llm-plan.jsonl
 ```
 
-The receipt records `$0.000190` for 120 in / 80 out tokens and passes `verify --strict`.
+The receipt records `$0.000190` for 120 in / 80 out tokens and passes `verify --strict`. Add `--llm-provider anthropic` to exercise the Messages API shape against the same server (`/v1/messages`, cost `$0.001560`).
 
 The model returns a JSON plan. Every action is validated against a closed kind allowlist before the engine sees it, then goes through the same critic, policy engine, capability checks and tool registry as the deterministic planner. A forbidden action (`pay`, `click`, `execute_js`, …) is rejected before execution. Model cost is charged against a hard budget and recorded in the trace. Any LLM error falls back to the deterministic plan with a recorded finding.
 

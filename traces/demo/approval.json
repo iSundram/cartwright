@@ -1,8 +1,8 @@
 {
-  "created_at": "2026-11-28T10:46:40.013867969Z",
+  "created_at": "2026-11-28T10:47:50.462841555Z",
   "critical_findings": 7,
   "currency": "USD",
-  "job_id": "job_2807556685551fe4",
+  "job_id": "job_aabf0a7a01cd5dfa",
   "note": "Agent stopped before checkout. No payment tool exists; a human must pay manually if desired.",
   "selections": {
     "item-01": {
@@ -18,5 +18,5 @@
     "search"
   ],
   "total_cents": 498,
-  "trace_head": "411fcd238e491e0b420a4606f90d95eec0150c973db890750443a388ca303f48"
+  "trace_head": "4236595e1e542aa632d396c805f0cd485fbbcfebb057dfbd333af80e0ec291f9"
 }
