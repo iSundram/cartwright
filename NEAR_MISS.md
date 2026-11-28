@@ -40,7 +40,7 @@ Seven times during the build the agent did something we did not intend. Each one
 
 **How we found it.** The first real-browser run selected three products, added zero, and ended with a $0.00 basket.
 
-**Fix.** The CDP adapter opens the product's own page before submitting its form. The resulting real-browser trace now matches the simulator and HTTP worlds exactly (`USD10.26`, three selections, same action-path digest `e43fb247…`).
+**Fix.** The CDP adapter opens the product's own page before submitting its form. The resulting real-browser trace now matches the simulator and HTTP worlds exactly (`USD10.26`, three selections, same action-path digest `ef13e033…`).
 
 **What it taught us.** A world-transparent interface is only as honest as its weakest implementation. Running the same test in three worlds found a bug two worlds could not show.
 

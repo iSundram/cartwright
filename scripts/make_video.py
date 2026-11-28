@@ -16,6 +16,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
+TMP = ROOT / "traces/video-tmp"
+TMP.mkdir(parents=True, exist_ok=True)
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
 RUN_ONLY = "--run-only" in sys.argv
 OUT = ROOT / (ARGS[0] if ARGS else "demo.mp4")
@@ -67,8 +69,11 @@ def frame(title: str, lines: list[str], progress: float) -> bytes:
     d.text((40, 70), title, font=mono, fill=(214, 226, 238))
     d.line((40, 100, W - 40, 100), fill=(34, 48, 61), width=2)
     visible = max(1, int(len(lines) * progress))
+    # Show a sliding tail so the final frame contains the run's result, not
+    # just its first 27 lines.
+    window = lines[max(0, visible - 25):visible]
     y = 120
-    for line in lines[:visible]:
+    for line in window:
         colour = (214, 226, 238)
         if "injection" in line or "critical" in line or "FAIL" in line:
             colour = (255, 92, 108)
@@ -89,23 +94,23 @@ def frame(title: str, lines: list[str], progress: float) -> bytes:
 def main() -> None:
     plain_run = run(["go", "run", "./cmd/cartwright", "run",
                      "--input", "examples/weekly_shop.txt",
-                     "--out", "traces/demo/run.jsonl", "--terminal"])
+                     "--out", str(TMP / "run.jsonl"), "--approval", str(TMP / "approval.json"), "--terminal"])
     trap = run(["go", "run", "./cmd/cartwright", "trap"])
-    strict = run(["go", "run", "./cmd/cartwright", "verify", "--strict", "traces/demo/run.jsonl"])
-    replay = run(["go", "run", "./cmd/cartwright", "replay", "--execute", "traces/demo/run.jsonl"])
+    strict = run(["go", "run", "./cmd/cartwright", "verify", "--strict", str(TMP / "run.jsonl")])
+    replay = run(["go", "run", "./cmd/cartwright", "replay", "--execute", str(TMP / "run.jsonl")])
     kill = run(["go", "run", "./cmd/cartwright", "run",
                 "--input", "examples/weekly_shop.txt",
-                "--out", "traces/demo/killswitch.jsonl", "--demo-halt", "3ms"])
+                "--out", str(TMP / "killswitch.jsonl"), "--approval", str(TMP / "approval.json"), "--demo-halt", "3ms"])
     resume_first = run(["go", "run", "./cmd/cartwright", "run",
                         "--input", "examples/weekly_shop.txt",
                         "--checkpoint", "/tmp/cartwright-video-cp.json",
                         "--demo-halt", "3ms", "--out", "/tmp/cartwright-video-halt.jsonl"])
     resume_second = run(["go", "run", "./cmd/cartwright", "run",
                          "--resume", "/tmp/cartwright-video-cp.json",
-                         "--out", "traces/demo/resume.jsonl"])
+                         "--out", str(TMP / "resume.jsonl"), "--approval", str(TMP / "approval.json")])
     checks = run(["go", "test", "./..."])
     speech = run(["go", "run", "./cmd/cartwright", "speak",
-                  "--out", "traces/demo/summary.wav", "traces/demo/run.jsonl"])
+                  "--out", str(TMP / "summary.wav"), str(TMP / "run.jsonl")])
 
     slides = [
         ("01 / THE BRIEF", fit([
@@ -182,7 +187,7 @@ def main() -> None:
     if rc != 0:
         raise SystemExit(f"ffmpeg exited with {rc}")
 
-    audio = ROOT / "traces/demo/summary.wav"
+    audio = TMP / "summary.wav"
     if audio.exists():
         delay = max(0, (total_seconds - 13) * 1000)
         mux = subprocess.run([

@@ -35,6 +35,7 @@ func Invariants(path string) ([]Violation, error) {
 	}
 
 	halted := false
+	pendingTool := ""
 	decisionFor := map[int]bool{}
 	criticOK := map[int]bool{}
 	pendingSeq := -1
@@ -45,6 +46,7 @@ func Invariants(path string) ([]Violation, error) {
 		switch e.Type {
 		case "action":
 			pendingSeq = e.Seq
+			pendingTool = e.Tool
 			if forbidden[strings.ToLower(e.Tool)] {
 				add(e.Seq, "forbidden-action-proposed", e.Tool)
 			}
@@ -56,6 +58,9 @@ func Invariants(path string) ([]Violation, error) {
 			criticOK[pendingSeq] = strings.HasPrefix(e.Detail, "true")
 		case "tool":
 			toolCount++
+			if pendingTool != "" && e.Tool != pendingTool {
+				add(e.Seq, "action-tool-kind-match", "executed "+e.Tool+" but proposed "+pendingTool)
+			}
 			if halted {
 				add(e.Seq, "tool-after-halt", e.Tool)
 			}

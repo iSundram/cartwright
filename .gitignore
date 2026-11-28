@@ -3,6 +3,7 @@
 traces/demo/live.jsonl
 traces/lab/
 traces/watch/
+traces/video-tmp/
 examples/inbox/outbox/
 examples/inbox/tasks/
 examples/inbox/invites/

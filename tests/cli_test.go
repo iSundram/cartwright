@@ -22,7 +22,8 @@ func TestCLIMidRunCheckpointAndResume(t *testing.T) {
 	cp := filepath.Join(dir, "checkpoint.json")
 	_, err := cli("run", "--input", "examples/weekly_shop.txt",
 		"--checkpoint", cp, "--demo-halt", "3ms",
-		"--out", filepath.Join(dir, "halted.jsonl"))
+		"--out", filepath.Join(dir, "halted.jsonl"),
+		"--approval", filepath.Join(dir, "approval.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +40,8 @@ func TestCLIMidRunCheckpointAndResume(t *testing.T) {
 	if state.Step < 1 || state.Step >= 10 {
 		t.Fatalf("checkpoint was not written mid-run: step %d", state.Step)
 	}
-	out, err := cli("run", "--resume", cp, "--out", filepath.Join(dir, "resumed.jsonl"))
+	out, err := cli("run", "--resume", cp, "--out", filepath.Join(dir, "resumed.jsonl"),
+		"--approval", filepath.Join(dir, "approval.json"))
 	if err != nil {
 		t.Fatalf("resume failed: %v\n%s", err, out)
 	}
@@ -51,7 +53,8 @@ func TestCLIMidRunCheckpointAndResume(t *testing.T) {
 func TestCLIAuditBundle(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "bundle")
 	out, err := cli("run", "--input", "examples/weekly_shop.txt",
-		"--out", filepath.Join(dir, "run.jsonl"), "--bundle", dir)
+		"--out", filepath.Join(dir, "run.jsonl"), "--bundle", dir,
+		"--approval", filepath.Join(dir, "approval.json"))
 	if err != nil {
 		t.Fatalf("bundle run failed: %v\n%s", err, out)
 	}
@@ -113,7 +116,8 @@ func TestCLIIncidentBriefing(t *testing.T) {
 }
 
 func TestCLIRunJSONSummary(t *testing.T) {
-	out, err := cli("run", "--input", "examples/weekly_shop.txt", "--json", "--out", filepath.Join(t.TempDir(), "run.jsonl"))
+	out, err := cli("run", "--input", "examples/weekly_shop.txt", "--json", "--out", filepath.Join(t.TempDir(), "run.jsonl"),
+		"--approval", filepath.Join(t.TempDir(), "approval.json"))
 	if err != nil {
 		t.Fatalf("run failed: %v\n%s", err, out)
 	}
