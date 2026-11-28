@@ -162,6 +162,10 @@ func serveFakeCDP(conn net.Conn) {
 				value = "complete"
 			case strings.Contains(req.Params.Expression, "outerHTML"):
 				value = string(docJSON)
+			case strings.Contains(req.Params.Expression, "querySelector"):
+				value = "ok"
+			case strings.Contains(req.Params.Expression, "location.href"):
+				value = "http://local/supplier/freshmart"
 			case strings.Contains(req.Params.Expression, "location.pathname"):
 				value = "/supplier/freshmart"
 			default:

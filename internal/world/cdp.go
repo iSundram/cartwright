@@ -210,18 +210,42 @@ func first(a, b string) string {
 	return b
 }
 
-func (c *CDPWorld) waitReady(ctx context.Context) error {
+func (c *CDPWorld) waitReady(ctx context.Context, wantURL string) error {
+	u, _ := url.Parse(wantURL)
+	wantPath := u.Path
 	deadline := time.Now().Add(8 * time.Second)
 	for time.Now().Before(deadline) {
 		state, err := c.evaluate(ctx, "document.readyState")
-		if err == nil && strings.Contains(state, "complete") {
-			return nil
+		if err != nil {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(50 * time.Millisecond):
+			}
+			continue
 		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(50 * time.Millisecond):
+		if !strings.Contains(state, "complete") {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(50 * time.Millisecond):
+			}
+			continue
 		}
+		// readyState can stay "complete" from the previous page while the
+		// navigation is still in flight. Wait for the URL to match too.
+		if href, err := c.evaluate(ctx, "location.href"); err == nil {
+			hu, _ := url.Parse(href)
+			if hu.Path != wantPath {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(50 * time.Millisecond):
+				}
+				continue
+			}
+		}
+		return nil
 	}
 	return fmt.Errorf("page did not finish loading")
 }
@@ -233,7 +257,7 @@ func (c *CDPWorld) Navigate(ctx context.Context, rawURL string) (model.PageSnaps
 	if _, err := c.ws.Call("Page.navigate", map[string]any{"url": rawURL}); err != nil {
 		return model.PageSnapshot{}, err
 	}
-	if err := c.waitReady(ctx); err != nil {
+	if err := c.waitReady(ctx, rawURL); err != nil {
 		return model.PageSnapshot{}, err
 	}
 	for _, s := range c.catalog {
@@ -270,6 +294,25 @@ func (c *CDPWorld) AddToCart(ctx context.Context, productID string, qty int) (mo
 	if _, err := c.Navigate(ctx, c.base+"/p/"+productID); err != nil {
 		return model.PageSnapshot{}, err
 	}
+	// Wait until the form is actually present before clicking. A stale page
+	// can otherwise swallow the click and leave the run half-built.
+	deadline := time.Now().Add(5 * time.Second)
+	present := false
+	for time.Now().Before(deadline) {
+		check := fmt.Sprintf(`document.querySelector('[data-add=%s]') ? 'ok' : 'missing'`, strconv.Quote(productID))
+		if v, err := c.evaluate(ctx, check); err == nil && v == "ok" {
+			present = true
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return model.PageSnapshot{}, ctx.Err()
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	if !present {
+		return model.PageSnapshot{}, fmt.Errorf("add button did not render for %s", productID)
+	}
 	expr := fmt.Sprintf(`(() => {
     const b = document.querySelector('[data-add=%s]');
     if (!b) return 'missing';
@@ -286,7 +329,7 @@ func (c *CDPWorld) AddToCart(ctx context.Context, productID string, qty int) (mo
 	if result != "ok" {
 		return model.PageSnapshot{}, fmt.Errorf("add button not found for %s", productID)
 	}
-	deadline := time.Now().Add(8 * time.Second)
+	deadline = time.Now().Add(8 * time.Second)
 	supplier := ""
 	for time.Now().Before(deadline) {
 		path, err := c.evaluate(ctx, "location.pathname")

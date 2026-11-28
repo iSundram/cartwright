@@ -65,6 +65,13 @@ func TestAllWorldsAgree(t *testing.T) {
 	if !reachable("http://127.0.0.1:8081/health") || !reachable("http://127.0.0.1:9222/json/version") {
 		t.Skip("start supplierd and Chromium, or run scripts/cdp.sh")
 	}
+	// A previous chaos demo may have left failure injection enabled.
+	reset, _ := http.NewRequest(http.MethodPost, "http://127.0.0.1:8081/chaos",
+		strings.NewReader(`{"fail_rate":0,"latency_ms":0}`))
+	reset.Header.Set("Content-Type", "application/json")
+	if resp, err := http.DefaultClient.Do(reset); err == nil {
+		_ = resp.Body.Close()
+	}
 	want := runWorld(t, "sim")
 	for _, kind := range []string{"http", "cdp"} {
 		t.Run(kind, func(t *testing.T) {
