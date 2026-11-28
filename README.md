@@ -267,6 +267,8 @@ go test ./tests -run '^$' -fuzz FuzzScrub -fuzztime 30s
 go test ./tests -run '^$' -fuzz FuzzPolicyNeverAllowsForbidden -fuzztime 30s
 go test ./tests -run '^$' -fuzz FuzzCapabilityDomainMatching -fuzztime 30s
 go test ./tests -run '^$' -fuzz FuzzEngineHostileTrigger -fuzztime 30s
+# or all four at once:
+./scripts/fuzz.sh 30s
 ```
 
 The last one fuzzes the whole agent loop with arbitrary trigger text and asserts a clean stop, no forbidden action, no injected selection, cap compliance and a passing stop contract.
