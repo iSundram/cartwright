@@ -8,8 +8,8 @@ go test ./tests -run '^$' -bench . -benchtime 1s
 
 | Function | Time/op | Allocs/op | Notes |
 |---|---:|---:|---|
-| `taint.Scrub` on a hostile product description | ~208 µs | 27 | ~10 regex scans over ~170 bytes; runs per product per snapshot |
-| `policy.Evaluate` on a `cart_add` | ~7.9 µs | 10 | Integer-cent projections, no allocations from maps |
+| `taint.Scrub` on a hostile product description | ~65–210 µs (run-to-run) | 27 | ~10 regex scans over ~170 bytes; runs per product per snapshot |
+| `policy.Evaluate` on a `cart_add` | ~2.7–8 µs (run-to-run) | 10 | Integer-cent projections, no allocations from maps |
 
 A full unattended browser run completes in roughly 5 ms in the simulator, ~80 ms through the HTTP sandbox and ~1.3 s through real Chromium (the CDP run includes 16 page loads and form submissions).
 
