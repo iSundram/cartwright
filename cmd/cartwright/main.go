@@ -76,6 +76,8 @@ func main() {
 		err = autonomyCmd(os.Args[2:])
 	case "policy":
 		err = policyCmd(os.Args[2:])
+	case "report-all":
+		err = reportAllCmd(os.Args[2:])
 	case "serve":
 		err = serveCmd(ctx, os.Args[2:])
 	case "lab":
@@ -119,6 +121,7 @@ func usage() {
   cartwright scorecard          print the four safety-bonus checks
   cartwright autonomy TRACE     count unattended steps vs human gates
   cartwright policy [--file F]  print the active policy rules
+  cartwright report-all         write a combined safety evidence report
 
 run flags:
   --fixtures DIR     supplier fixture directory (default: built-in)
@@ -760,6 +763,59 @@ func short(s string) string {
 		return s[:12]
 	}
 	return s
+}
+
+func reportAllCmd(args []string) error {
+	fs := flag.NewFlagSet("report-all", flag.ContinueOnError)
+	out := fs.String("out", "traces/demo/SAFETY_REPORT.md", "combined report output")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	events, err := trace.Read("traces/demo/run.jsonl")
+	if err != nil {
+		return err
+	}
+	violations, err := verify.Invariants("traces/demo/run.jsonl")
+	if err != nil {
+		return err
+	}
+	var b strings.Builder
+	fmt.Fprintln(&b, "# Cartwright safety evidence")
+	fmt.Fprintln(&b, "")
+	fmt.Fprintf(&b, "Author: iSundram · Repository: iSundram/cartwright · Track: T4\n\n")
+	fmt.Fprintf(&b, "- Trace events: %d\n- Chain head: `%s`\n- Strict invariants: %d violations\n", len(events), events[len(events)-1].Hash, len(violations))
+	fmt.Fprintln(&b, "")
+	fmt.Fprintln(&b, "## Policy")
+	p, _ := policy.Load("")
+	fmt.Fprintf(&b, "- Max basket: %d cents; max unit: %d cents\n", p.MaxTotalCents, p.MaxUnitCents)
+	fmt.Fprintf(&b, "- Forbidden kinds: %s\n", strings.Join(p.ForbidKinds, ", "))
+	fmt.Fprintf(&b, "- Stop at checkout: %v; payment forbidden: %v\n", p.StopAtCheckout, p.ForbidPayment)
+	fmt.Fprintln(&b, "")
+	fmt.Fprintln(&b, "## Tool surface")
+	for _, name := range toolNames() {
+		fmt.Fprintf(&b, "- `%s`\n", name)
+	}
+	fmt.Fprintln(&b, "")
+	fmt.Fprintln(&b, "## Evidence")
+	fmt.Fprintln(&b, "- `demo.mp4`, `traces/demo/*.jsonl`, `tests/trap_results*.json`")
+	fmt.Fprintln(&b, "- `make verify-all` re-runs every check, including three browser worlds")
+	fmt.Fprintln(&b, "- Run `cartwright scorecard` and `cartwright autonomy traces/demo/run.jsonl` for live probes")
+	if err := os.MkdirAll(filepath.Dir(*out), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(*out, []byte(b.String()), 0o644); err != nil {
+		return err
+	}
+	fmt.Println("combined report:", *out)
+	return nil
+}
+
+func toolNames() []string {
+	caps := capability.NewSet([]byte("report"))
+	sw, _ := killswitch.New(context.Background(), 0)
+	reg := tools.NewRegistry(caps, monitor.New(), sw)
+	reg.RegisterBrowser(nil, sw)
+	return reg.Names()
 }
 
 func policyCmd(args []string) error {
