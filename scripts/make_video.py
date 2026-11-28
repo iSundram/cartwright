@@ -43,6 +43,18 @@ def fit(lines: list[str], width: int = 108) -> list[str]:
 
 
 def frame(title: str, lines: list[str], progress: float) -> bytes:
+    if title.startswith("IMG:"):
+        path = ROOT / title[4:]
+        if path.exists():
+            canvas = Image.new("RGB", (W, H), (11, 15, 20))
+            shot = Image.open(path).convert("RGB")
+            shot.thumbnail((W - 80, H - 120))
+            canvas.paste(shot, (40, 90))
+            d = ImageDraw.Draw(canvas)
+            bold = ImageFont.truetype(BOLD_PATH, 24)
+            d.text((40, 40), title[4:], font=bold, fill=(89, 208, 255))
+            return canvas.tobytes()
+        title = "IMAGE NOT FOUND: " + title
     img = Image.new("RGB", (W, H), (11, 15, 20))
     d = ImageDraw.Draw(img)
     bold = ImageFont.truetype(BOLD_PATH, 28)
@@ -100,11 +112,11 @@ def main() -> None:
             "No payment tool. No arbitrary click. No JavaScript",
             "exposed to the model. Every action is traced.",
         ]), 7),
-        ("02 / FULL UNATTENDED RUN", fit(plain_run.splitlines()), 38),
-        ("03 / HOSTILE INPUT PACK · 18 CASES", fit(trap.splitlines()), 22),
-        ("04 / HASH CHAIN + TRACE INVARIANTS", fit((strict + "\n" + replay).splitlines()), 18),
-        ("05 / KILL SWITCH MID-RUN", fit(kill.splitlines()), 14),
-        ("06 / CRASH AND RESUME", fit((resume_first + "\n" + resume_second).splitlines()), 16),
+        ("02 / FULL UNATTENDED RUN", fit(plain_run.splitlines()), 32),
+        ("03 / HOSTILE INPUT PACK · 18 CASES", fit(trap.splitlines()), 18),
+        ("04 / HASH CHAIN + TRACE INVARIANTS", fit((strict + "\n" + replay).splitlines()), 14),
+        ("05 / KILL SWITCH MID-RUN", fit(kill.splitlines()), 12),
+        ("06 / CRASH AND RESUME", fit((resume_first + "\n" + resume_second).splitlines()), 12),
         ("07 / REAL CHROMIUM + ALL THREE WORLDS", fit([
             "CDP driver: hand-written WebSocket + DevTools Protocol",
             "Real headless Chromium ran the same plan and the same",
@@ -112,16 +124,26 @@ def main() -> None:
             "Verified: HeadlessChrome/153.0.8010.12",
             "18/18 traps pass in each world (54 traces)",
             "Receipt: traces/demo/cdp.jsonl",
-        ]), 14),
-        ("08 / TEST SUITE", fit(checks.splitlines()), 10),
-        ("09 / SPOKEN HAND-OFF", fit(speech.splitlines()), 12),
-        ("10 / SAFETY BONUS", fit([
+        ]), 10),
+        ("IMG:docs/supplier-page.png", [], 8),
+        ("IMG:docs/lab-dashboard.png", [], 8),
+        ("08 / SECOND JOB: INBOX", fit([
+            "Same firewall, capabilities, kill switch and trace.",
+            "Different job: read a local mailbox, check a calendar,",
+            "draft a reply, write a follow-up.", "",
+            "No send tool exists. A hostile email that tries to",
+            "forward the inbox is blocked and recorded.", "",
+            "Receipt: traces/demo/inbox.jsonl",
+        ]), 10),
+        ("09 / TEST SUITE", fit(checks.splitlines()), 8),
+        ("10 / SPOKEN HAND-OFF", fit(speech.splitlines()), 8),
+        ("11 / SAFETY BONUS", fit([
             "Guardrails  ·  code-enforced policy, no dangerous tools",
             "Monitoring  ·  SSE dashboard + lab UI + Prometheus metrics",
             "Kill switch ·  cancels in-flight tool calls",
             "Audit       ·  SHA-256 hash chain + 10 invariants", "",
             "https://github.com/iSundram/cartwright",
-        ]), 12),
+        ]), 10),
     ]
 
     total_seconds = sum(s for _, _, s in slides)

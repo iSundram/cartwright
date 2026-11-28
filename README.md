@@ -6,7 +6,7 @@ It acts: opens supplier pages, compares prices, respects a hard spend cap, adds 
 
 ---
 
-**Demo video:** [`demo.mp4`](demo.mp4) (125 s). It is generated from live command output by `scripts/make_video.py`, not from a prerecorded script: run `python3 scripts/make_video.py` to reproduce it.
+**Demo video:** [`demo.mp4`](demo.mp4) (157 s). It is generated from live command output by `scripts/make_video.py`, not from a prerecorded script: run `python3 scripts/make_video.py` to reproduce it.
 
 ![Demo preview](docs/demo-preview.png)
 
