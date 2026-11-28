@@ -1,9 +1,10 @@
 // Package taint implements information-flow tracking.
 //
 // Every value that originates outside the trusted configuration is labelled.
-// A labelled value can be read and reasoned about, but it can never be used
-// as the argument of a write tool unless a deterministic policy has
-// re-classified it. This is enforced in Go, not in a prompt.
+// A labelled value can be read and reasoned about. The production write
+// boundary is enforced by the critic, the code policy engine and the Injected
+// flag derived from scrubbing; typed Values and AssertTrusted are available
+// for adapters that want the explicit gate. None of this relies on a prompt.
 package taint
 
 import (
