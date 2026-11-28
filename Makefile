@@ -1,4 +1,4 @@
-.PHONY: build test demo trap verify monitor clean help
+.PHONY: build test demo trap verify monitor clean help doctor verify-all
 
 help:
 	@echo "build   - compile all packages"
@@ -7,6 +7,8 @@ help:
 	@echo "trap    - run the hostile-input pack and write results"
 	@echo "verify  - verify the demo trace chain"
 	@echo "monitor - run with the live SSE dashboard on :8080"
+	@echo "doctor  - full pre-flight check"
+	@echo "verify-all - every claim in SUBMISSION.md, all three worlds"
 
 build:
 	go build ./...
@@ -26,6 +28,12 @@ verify:
 
 monitor:
 	go run ./cmd/cartwright run --input examples/weekly_shop.txt --out traces/demo/live.jsonl --monitor :8080 --terminal
+
+doctor:
+	./scripts/doctor.sh
+
+verify-all:
+	./scripts/verify_all.sh
 
 clean:
 	rm -rf traces/demo/*.jsonl traces/trap/*.jsonl tests/trap_results.json
