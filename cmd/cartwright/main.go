@@ -313,10 +313,15 @@ func run(ctx context.Context, args []string) error {
 	}
 
 	if *jsonOut {
+		stopReason := "checkout reached by policy"
+		if h, r := sw.Halted(); h && r != "" {
+			stopReason = r
+		}
 		b, _ := json.Marshal(map[string]any{
 			"job": job.ID, "status": state.Status, "items": len(job.Items),
 			"selections": len(state.Selections), "total_cents": state.Snapshot.Cart.Total.Cents,
 			"findings": len(state.Findings), "trace": *out,
+			"stop_reason": stopReason,
 		})
 		fmt.Println(string(b))
 	} else {
