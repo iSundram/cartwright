@@ -144,6 +144,12 @@ go run ./cmd/cartwright run --input examples/weekly_shop.txt \
 
 Open <http://127.0.0.1:8080>. Live stream of steps, tool calls, taint labels, findings and cost, with a **STOP EVERYTHING** button that cancels the run context mid-action.
 
+To replay a committed trace on the same dashboard instead of running live:
+
+```bash
+go run ./cmd/cartwright serve --addr :8080 --replay traces/demo/run.jsonl
+```
+
 Prometheus metrics: <http://127.0.0.1:8080/metrics> (`cartwright_events_total`, `cartwright_agent_events_total`, `cartwright_risk_events_total`, `cartwright_halted`, `cartwright_cost_usd`).
 
 ### Crash and resume

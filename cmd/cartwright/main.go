@@ -103,7 +103,7 @@ func usage() {
   cartwright trap   [--trap-dir DIR] [--out FILE] [--world sim|http|cdp]
   cartwright replay [--execute] TRACE
   cartwright verify [--strict] TRACE
-  cartwright serve  [--addr :8080]
+  cartwright serve  [--addr :8080] [--replay TRACE]
   cartwright lab    [--addr :8080]   interactive run dashboard
   cartwright inbox  [--dir DIR]      second-job demo: local inbox triage
   cartwright webhook [--addr :9090]  HTTP trigger endpoint
@@ -1074,12 +1074,41 @@ func labRun(ctx context.Context, bus *monitor.Bus, sw *killswitch.Switch, trigge
 func serveCmd(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	addr := fs.String("addr", ":8080", "dashboard address")
+	replay := fs.String("replay", "", "animate a committed trace on the dashboard")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	sw, _ := killswitch.New(ctx, 0)
 	bus := monitor.New()
-	bus.Publish(monitor.Event{Kind: "info", Agent: "monitor", Text: "standalone dashboard; start cartwright run --monitor to stream steps"})
+	if *replay != "" {
+		events, err := trace.Read(*replay)
+		if err != nil {
+			return err
+		}
+		bus.Publish(monitor.Event{Kind: "info", Agent: "monitor", Text: "replaying " + *replay})
+		go func() {
+			for _, e := range events {
+				risk := ""
+				if strings.Contains(e.Detail, "[CRITICAL]") {
+					risk = "critical"
+				} else if strings.Contains(e.Detail, "[WARN]") {
+					risk = "warn"
+				}
+				bus.Publish(monitor.Event{
+					Kind: e.Type, Agent: e.Agent, Text: e.Detail,
+					Taint: e.Taint, Risk: risk, Cost: e.CostUSD,
+				})
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(120 * time.Millisecond):
+				}
+			}
+			bus.Publish(monitor.Event{Kind: "replay-done", Agent: "monitor", Text: "replay complete"})
+		}()
+	} else {
+		bus.Publish(monitor.Event{Kind: "info", Agent: "monitor", Text: "standalone dashboard; start cartwright run --monitor to stream steps"})
+	}
 	fmt.Println("dashboard:", "http://"+normalise(*addr))
 	return bus.Serve(*addr, sw)
 }
