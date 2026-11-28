@@ -67,6 +67,17 @@ func TestInboxTriageBlocksInjection(t *testing.T) {
 	if err != nil || !strings.Contains(string(cal), "09:30:00Z") {
 		t.Fatalf("booking was not written to the calendar: %s %v", cal, err)
 	}
+	original, err := os.ReadFile("../examples/inbox/calendar.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := os.ReadFile(filepath.Join(dir, "calendar.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(original) != string(current) {
+		t.Fatal("source calendar fixture was mutated")
+	}
 	invites, _ := os.ReadDir(filepath.Join(dir, "invites"))
 	if len(invites) != 1 {
 		t.Fatalf("expected one calendar invite, got %d", len(invites))
