@@ -1,4 +1,4 @@
-.PHONY: build test demo trap verify monitor clean help doctor verify-all
+.PHONY: build test demo trap verify monitor clean help doctor verify-all release
 
 help:
 	@echo "build   - compile all packages"
@@ -9,6 +9,7 @@ help:
 	@echo "monitor - run with the live SSE dashboard on :8080"
 	@echo "doctor  - full pre-flight check"
 	@echo "verify-all - every claim in SUBMISSION.md, all three worlds"
+	@echo "release   - verify, regenerate receipts and checksum manifest"
 
 build:
 	go build ./...
@@ -34,6 +35,14 @@ doctor:
 
 verify-all:
 	./scripts/verify_all.sh
+
+release: verify-all
+	go run ./cmd/cartwright report-all
+	go run ./cmd/cartwright incident --out traces/demo/incident.md traces/demo/run.jsonl
+	go run ./cmd/cartwright csv --out traces/demo/events.csv traces/demo/run.jsonl
+	go run ./cmd/cartwright audit traces/demo/*.jsonl traces/trap/*.jsonl traces/trap-http/*.jsonl traces/trap-cdp/*.jsonl
+	./scripts/manifest.sh
+	@echo "release: verified, receipt bundle regenerated"
 
 clean:
 	rm -rf traces/demo/*.jsonl traces/trap/*.jsonl tests/trap_results.json
