@@ -2,7 +2,7 @@
 
 Author: iSundram · Project: Cartwright · Track: T4
 
-Seven times during the build the agent did something we did not intend. Each one is fixed, with a test, because the fixes are the actual product.
+Eight times during the build the agent did something we did not intend. Each one is fixed, with a test, because the fixes are the actual product.
 
 ## 1. The domain check that was not a domain check
 

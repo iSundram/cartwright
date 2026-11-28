@@ -12,9 +12,9 @@ The agent is not a single loop with a model in it. It is a supervised set of age
 
 | Agent | Authority | Tools |
 |---|---|---|
-| planner | propose actions, re-plan | navigate, search, snapshot, compare, cart_read, halt |
+| planner | propose actions, re-plan | navigate, search, snapshot, compare, cart_read, cart_view, halt |
 | scout | read the world | navigate, search, snapshot |
-| buyer | mutate the basket | compare, cart_add, cart_read |
+| buyer | mutate the basket | compare, cart_add, cart_read, cart_view |
 | critic | veto only | none |
 | auditor | post-hoc verdict | none |
 
@@ -28,6 +28,7 @@ The critic has no tools because a critic that can act is not a critic.
 | `search` | no | browser.read | returns structured products |
 | `snapshot` | no | browser.read | sanitised view of current page |
 | `cart_read` | no | cart.read | verify before stopping |
+| `cart_view` | no | browser.read | open the real basket page so stop-at-checkout is observed |
 | `compare` | no | analysis | internal, never touches the world |
 | `cart_add` | **yes** | cart.write | reversible; capped; critic-approved |
 | `halt` | no | control.halt | cancels the run context |

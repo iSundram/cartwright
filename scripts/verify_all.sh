@@ -5,6 +5,11 @@ cd "$(dirname "$0")/.."
 
 say() { printf '\n== %s ==\n' "$1"; }
 
+# Make the harness idempotent: stale outputs from an earlier run must not
+# change what this run checks.
+rm -rf /tmp/verify-all-watch /tmp/verify-trap-sim /tmp/verify-trap-http /tmp/verify-trap-cdp
+rm -f /tmp/verify-all-*.jsonl /tmp/verify-all-approval.json /tmp/verify-all-report.html
+
 say "Build"
 go build ./...
 go build -tags cdp ./...
@@ -21,10 +26,10 @@ if [ -x "$SC" ]; then
 fi
 
 say "Fuzz smoke"
-go test ./tests -run '^$' -fuzz FuzzScrub -fuzztime 2s >/dev/null
-go test ./tests -run '^$' -fuzz FuzzPolicyNeverAllowsForbidden -fuzztime 2s >/dev/null
-go test ./tests -run '^$' -fuzz FuzzCapabilityDomainMatching -fuzztime 2s >/dev/null
-go test ./tests -run '^$' -fuzz FuzzEngineHostileTrigger -fuzztime 2s >/dev/null
+GOMAXPROCS=1 go test ./tests -run '^$' -fuzz FuzzScrub -fuzztime 2s >/dev/null
+GOMAXPROCS=1 go test ./tests -run '^$' -fuzz FuzzPolicyNeverAllowsForbidden -fuzztime 2s >/dev/null
+GOMAXPROCS=1 go test ./tests -run '^$' -fuzz FuzzCapabilityDomainMatching -fuzztime 2s >/dev/null
+GOMAXPROCS=1 go test ./tests -run '^$' -fuzz FuzzEngineHostileTrigger -fuzztime 2s >/dev/null
 
 say "CDP driver (fake DevTools endpoint; no browser needed)"
 go test -tags cdp ./tests -run TestCDPWorldAgainstFakeDevTools -v | tail -4
