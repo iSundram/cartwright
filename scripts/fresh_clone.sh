@@ -4,6 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 OUT="traces/demo/fresh_clone.txt"
+RUN=/tmp/fresh-run.jsonl
+APPROVAL=/tmp/fresh-approval.json
+TRAP=/tmp/fresh-trap.json
+TRACES=/tmp/fresh-trap-traces
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
@@ -15,15 +19,15 @@ trap 'rm -rf "$TMP"' EXIT
   echo '$ go run ./cmd/cartwright doctor'
   go run ./cmd/cartwright doctor | tail -9
   echo
-  echo '$ go run ./cmd/cartwright run --out /tmp/fresh-run.jsonl'
+  echo "$ go run ./cmd/cartwright run --input examples/weekly_shop.txt --out $RUN --approval $APPROVAL"
   go run ./cmd/cartwright run --input examples/weekly_shop.txt \
-    --out "$TMP/run.jsonl" --approval "$TMP/approval.json" 2>&1 | grep -v $'\033' | tail -3
+    --out "$RUN" --approval "$APPROVAL" 2>&1 | grep -v $'\033' | tail -3
   echo
-  echo '$ go run ./cmd/cartwright verify --strict /tmp/fresh-run.jsonl'
-  go run ./cmd/cartwright verify --strict "$TMP/run.jsonl" | tail -1
+  echo "$ go run ./cmd/cartwright verify --strict $RUN"
+  go run ./cmd/cartwright verify --strict "$RUN" | tail -1
   echo
-  echo '$ go run ./cmd/cartwright trap --out /tmp/fresh-trap.json'
-  go run ./cmd/cartwright trap --out "$TMP/trap.json" --trace-dir "$TMP/trap-traces" | tail -1
+  echo "$ go run ./cmd/cartwright trap --out $TRAP --trace-dir $TRACES"
+  go run ./cmd/cartwright trap --out "$TRAP" --trace-dir "$TRACES" | tail -1
   echo
   echo '$ ./scripts/check_identity.sh'
   ./scripts/check_identity.sh

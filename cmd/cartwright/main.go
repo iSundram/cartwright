@@ -186,7 +186,7 @@ func run(ctx context.Context, args []string) error {
 	maxUnit := fs.Int64("max-unit", 3000, "unit cap in cents")
 	demoHalt := fs.Duration("demo-halt", 0, "halt after duration")
 	checkpoint := fs.String("checkpoint", "", "checkpoint path")
-	approval := fs.String("approval", "traces/demo/approval.json", "checkout approval packet")
+	approval := fs.String("approval", filepath.Join(os.TempDir(), "cartwright-approval.json"), "checkout approval packet")
 	stopCritical := fs.Bool("stop-on-critical", false, "halt on the first critical finding")
 	deadman := fs.Duration("heartbeat-timeout", 30*time.Second, "dead-man switch timeout (0 disables)")
 	toolTimeout := fs.Duration("tool-timeout", 0, "hard timeout per tool call (0 disables)")

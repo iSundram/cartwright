@@ -151,7 +151,7 @@ def main() -> None:
             "Guardrails  ·  code-enforced policy, no dangerous tools",
             "Monitoring  ·  SSE dashboard + lab UI + Prometheus metrics",
             "Kill switch ·  cancels in-flight tool calls",
-            "Audit       ·  SHA-256 hash chain + 10 invariants", "",
+            "Audit       ·  SHA-256 hash chain + 11 invariants", "",
             "https://github.com/iSundram/cartwright",
         ]), 10),
     ]

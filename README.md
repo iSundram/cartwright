@@ -39,7 +39,7 @@ trace: traces/demo/live.jsonl (gitignored; committed receipts stay immutable)
 
 Evidence from a **fresh clone** of the public repo (no cache warmed, no browser, no keys): [`traces/demo/fresh_clone.txt`](traces/demo/fresh_clone.txt).
 
-`status=halted` is the **success** condition: the agent finished the basket and stopped itself before checkout. It also writes [`traces/demo/approval.json`](traces/demo/approval.json): suppliers, selections, total (summed from actual selections, not just the visible cart), critical-finding count and the trace head. That packet grants no authority — there is no payment tool to unlock.
+`status=halted` is the **success** condition: the agent finished the basket and stopped itself before checkout. A run writes an approval packet to a temporary path by default, so demos never overwrite committed evidence. The committed [`traces/demo/approval.json`](traces/demo/approval.json) is the canonical example: suppliers, selections, total (summed from actual selections, not just the visible cart), critical-finding count and the trace head. That packet grants no authority — there is no payment tool to unlock.
 
 ---
 

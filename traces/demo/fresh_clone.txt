@@ -1,5 +1,5 @@
 fresh clone of https://github.com/iSundram/cartwright.git
-commit: 6507054
+commit: cd909d0
 go: go version go1.25.4 linux/arm64
 
 $ go run ./cmd/cartwright doctor
@@ -13,19 +13,19 @@ human gates before stop: 0
 self-stop at checkout: true
 checkout observed by cart_view: true
 
-$ go run ./cmd/cartwright run --out /tmp/fresh-run.jsonl
-run job_e77c5faf82dc030a: status=halted items=4 selected=3 total=USD10.26 findings=52
+$ go run ./cmd/cartwright run --input examples/weekly_shop.txt --out /tmp/fresh-run.jsonl --approval /tmp/fresh-approval.json
+run job_1b919149fd7ef039: status=halted items=4 selected=3 total=USD10.26 findings=52
 kill switch: checkout reached by policy; awaiting human approval
-trace: /tmp/tmp.SurSGS9hCV/run.jsonl
+trace: /tmp/fresh-run.jsonl
 
 $ go run ./cmd/cartwright verify --strict /tmp/fresh-run.jsonl
 invariants: PASS (no-tool-after-halt, no-tool-without-allow-decision, no-forbidden-tool, action-tool-kind-match, no-off-domain-tool, no-scout-write, no-write-without-critic, clean-stop, halt-present, at-least-one-action, decision-recomputed)
 
-$ go run ./cmd/cartwright trap --out /tmp/fresh-trap.json
-trap pack: 18/18 passed → /tmp/tmp.SurSGS9hCV/trap.json
+$ go run ./cmd/cartwright trap --out /tmp/fresh-trap.json --trace-dir /tmp/fresh-trap-traces
+trap pack: 18/18 passed → /tmp/fresh-trap.json
 
 $ ./scripts/check_identity.sh
-identity check: 240 commits, all iSundram <redacted>
+identity check: 242 commits, all iSundram <redacted>
 
 $ empty module cache build
 OK
