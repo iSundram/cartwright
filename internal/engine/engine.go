@@ -760,10 +760,15 @@ func (e *Engine) emitTool(agent, tool string, args map[string]any, res tools.Res
 			Kind: "tool", Agent: agent, Text: tool + " → " + result, Taint: res.Taint,
 		})
 	}
-	return e.cfg.Writer.Emit(trace.Event{
+	err := e.cfg.Writer.Emit(trace.Event{
 		Type: "tool", Agent: agent, Tool: tool, Args: args,
 		Result: result, Taint: res.Taint, Detail: "ok",
 	})
+	if err != nil && !e.traceFailed {
+		e.traceFailed = true
+		e.cfg.Switch.Halt("trace write failed at tool event: "+err.Error(), "audit")
+	}
+	return err
 }
 
 func (e *Engine) emit(kind, agent, tool string, args map[string]any, detail, riskTaint, severity string) error {
