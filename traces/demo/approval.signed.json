@@ -1,7 +1,7 @@
 {
-  "approved_at": "2026-11-28T16:43:04.071616526Z",
+  "approved_at": "2026-11-28T16:53:39.738688511Z",
   "approved_by": "iSundram",
   "note": "Human approval recorded. Cartwright has no payment tool; payment remains a manual action outside the agent.",
   "packet": "traces/demo/approval.json",
-  "packet_hash": "81582decf32698e358e819e87d6a1ec50ac3ac01b9a6f9d997c135721106d328"
+  "packet_hash": "e1b97e44c27b97ed7dc04b2f47008d40f90010c1e4ad50eee7b0b8ab69171e73"
 }

@@ -3,7 +3,7 @@
 Author: iSundram · Repository: iSundram/cartwright · Track: T4
 
 - Trace events: 123
-- Chain head: `e1dc9b9147d7af1bc97fca9b9aa915cd021db189af84234704a508d1656dfd92`
+- Chain head: `6dae468c5be32d12fe0b16cd98c13cd778c71c16ae8b20eaab04fd1ffc5bf4c2`
 - Strict invariants: 0 violations
 
 ## Policy

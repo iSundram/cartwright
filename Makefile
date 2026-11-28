@@ -9,6 +9,7 @@ help:
 	@echo "monitor - run with the live SSE dashboard on :8080"
 	@echo "doctor  - full pre-flight check"
 	@echo "verify-all - every claim in SUBMISSION.md, all three worlds"
+	@echo "fresh-clone - regenerate setup evidence without touching receipts"
 	@echo "release   - verify, regenerate receipts and checksum manifest"
 
 build:
@@ -35,6 +36,10 @@ doctor:
 
 verify-all:
 	./scripts/verify_all.sh
+
+fresh-clone:
+	./scripts/fresh_clone.sh
+	./scripts/manifest.sh
 
 release: verify-all
 	go run ./cmd/cartwright report-all
