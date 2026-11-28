@@ -14,6 +14,7 @@ Every stop is a recorded event with a reason, not a silent exit.
 | Heartbeat lost | dead-man switch | `internal/killswitch`, `--heartbeat-timeout` |
 | Operator presses STOP | web button, signal, `--demo-halt` | `traces/demo/killswitch.jsonl` |
 | Final invariants fail | stop contract flips status to `failed` | `TestStopContractDetectsBadState` |
+| Audit sink fails | first write error engages the kill switch before any tool call | `TestAuditFailureStopsTheAgent` |
 
 ## What a clean stop must satisfy
 

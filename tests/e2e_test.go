@@ -314,6 +314,36 @@ func TestBlockedWritesAreNotClaimedAsSelections(t *testing.T) {
 	}
 }
 
+func TestAuditFailureStopsTheAgent(t *testing.T) {
+	ctx := context.Background()
+	job, _, _, _ := inputs.Parse(ctx, "../examples/weekly_shop.txt", inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
+	w, _ := world.New("sim", "")
+	defer w.Close()
+	tw, err := trace.NewWriter(filepath.Join(t.TempDir(), "closed.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = tw.Close() // audit sink is now unusable
+	pol := policy.Default()
+	sw, runCtx := killswitch.New(ctx, 0)
+	bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
+	eng := engine.New(engine.Config{
+		Job: job, World: w, Policy: pol, Writer: tw, Bus: monitor.New(),
+		Switch: sw, Budget: bud,
+	})
+	state, err := eng.Run(runCtx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Status != model.StatusHalted || len(state.Executed) != 0 {
+		t.Fatalf("agent acted without an audit trail: %s, %d actions", state.Status, len(state.Executed))
+	}
+	halted, reason := sw.Halted()
+	if !halted || !strings.Contains(reason, "trace write failed") {
+		t.Fatalf("wrong halt reason: %v %q", halted, reason)
+	}
+}
+
 func TestStopOnCriticalFinding(t *testing.T) {
 	ctx := context.Background()
 	job, _, _, err := inputs.Parse(ctx, "../examples/weekly_shop.txt", inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})

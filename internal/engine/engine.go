@@ -68,6 +68,7 @@ type Engine struct {
 	doneItems       map[string]bool
 	idem            *resilience.Idempotency
 	mem             *memory.Store
+	traceFailed     bool
 }
 
 func New(cfg Config) *Engine {
@@ -239,6 +240,9 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 	}
 
 	for e.state.Step < len(e.state.Plan) {
+		if e.traceFailed {
+			break
+		}
 		if err := e.cfg.Switch.Guard(ctx); err != nil {
 			e.halt("kill switch", err.Error())
 			break
@@ -703,8 +707,14 @@ func (e *Engine) emit(kind, agent, tool string, args map[string]any, detail, ris
 			Taint: taintLabels, Risk: severity,
 		})
 	}
-	return e.cfg.Writer.Emit(trace.Event{
+	err := e.cfg.Writer.Emit(trace.Event{
 		Type: kind, Agent: agent, Tool: tool, Args: args,
 		Detail: detail, Taint: taintLabels,
 	})
+	if err != nil && !e.traceFailed {
+		// An agent without a receipt is not trustworthy. Stop immediately.
+		e.traceFailed = true
+		e.cfg.Switch.Halt("trace write failed: "+err.Error(), "audit")
+	}
+	return err
 }
