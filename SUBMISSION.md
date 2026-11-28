@@ -63,7 +63,7 @@ Every claim below points to something a judge can run or open. No claim rests on
 
 ## Repeatability
 
-`traces/demo/soak-100.txt`: 100 independent simulator runs, zero failures, every run `halted / 3 selections / 1026 cents`. `traces/demo/soak-cdp.txt`: 5 runs through real Chromium, identical result. Reproduce with `cartwright soak --n 100` or `go run -tags cdp ./cmd/cartwright soak --n 5 --world cdp`.
+`traces/demo/soak-100.txt` and `soak-300.txt`: 100 and 300 independent simulator runs, zero failures, every run `halted / 3 selections / 1026 cents`. `traces/demo/soak-cdp.txt`: 5 runs through real Chromium, identical result. Reproduce with `cartwright soak --n 100` or `go run -tags cdp ./cmd/cartwright soak --n 5 --world cdp`.
 
 ## Reliability evidence
 
