@@ -18,6 +18,9 @@ go test ./tests -run '^$' -fuzz FuzzScrub -fuzztime 2s >/dev/null
 go test ./tests -run '^$' -fuzz FuzzPolicyNeverAllowsForbidden -fuzztime 2s >/dev/null
 go test ./tests -run '^$' -fuzz FuzzCapabilityDomainMatching -fuzztime 2s >/dev/null
 
+say "Benchmarks"
+go test ./tests -run '^$' -bench . -benchtime 100ms
+
 say "Unattended run + strict verification + replay"
 go run ./cmd/cartwright run --input examples/weekly_shop.txt --out /tmp/verify-all-run.jsonl >/dev/null
 go run ./cmd/cartwright verify --strict /tmp/verify-all-run.jsonl
