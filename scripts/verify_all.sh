@@ -12,6 +12,10 @@ go vet ./...
 
 say "Tests"
 go test ./... -race
+SC="$(go env GOPATH)/bin/staticcheck"
+if [ -x "$SC" ]; then
+  echo "staticcheck: $("$SC" ./... 2>&1 | wc -l) findings"
+fi
 
 say "Fuzz smoke"
 go test ./tests -run '^$' -fuzz FuzzScrub -fuzztime 2s >/dev/null
