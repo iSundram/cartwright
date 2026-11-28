@@ -68,6 +68,12 @@ func (s *Switch) watchDog() {
 
 func (s *Switch) Beat() { s.heartbeat.Store(time.Now().UnixNano()) }
 
+// HeartbeatAge is used by the dashboard to show how long ago the agent
+// reported progress.
+func (s *Switch) HeartbeatAge() time.Duration {
+	return time.Since(time.Unix(0, s.heartbeat.Load()))
+}
+
 // Halt is idempotent and safe to call from any goroutine.
 func (s *Switch) Halt(reason, source string) {
 	if !s.halted.CompareAndSwap(false, true) {

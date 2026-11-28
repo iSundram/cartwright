@@ -180,7 +180,8 @@ func (b *Bus) Serve(addr string, sw *killswitch.Switch) error {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"halted": halted, "reason": reason,
-			"events": b.Events(), "halt_events": sw.Events(),
+			"heartbeat_age_seconds": sw.HeartbeatAge().Seconds(),
+			"events":                b.Events(), "halt_events": sw.Events(),
 		})
 	})
 	mux.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) {
@@ -220,6 +221,8 @@ func (b *Bus) Serve(addr string, sw *killswitch.Switch) error {
 		fmt.Fprintf(w, "cartwright_halted %d\n", h)
 		fmt.Fprintln(w, "# TYPE cartwright_cost_usd gauge")
 		fmt.Fprintf(w, "cartwright_cost_usd %.6f\n", cost)
+		fmt.Fprintln(w, "# TYPE cartwright_heartbeat_age_seconds gauge")
+		fmt.Fprintf(w, "cartwright_heartbeat_age_seconds %.3f\n", sw.HeartbeatAge().Seconds())
 	})
 	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	return srv.ListenAndServe()
@@ -250,6 +253,7 @@ button:hover{background:#e22b40}.card{border:1px solid #22303d;padding:12px;marg
 <div class="card"><div class="k">STATUS</div><div class="v" id="status">running</div></div>
 <div class="card"><div class="k">EVENTS</div><div class="v" id="count">0</div></div>
 <div class="card"><div class="k">COST</div><div class="v" id="cost">$0.00</div></div>
+<div class="card"><div class="k">HEARTBEAT AGE</div><div class="v" id="hb">—</div></div>
 <div class="card"><div class="k">LAB · TRIGGER</div>
 <select id="trigger"><option>examples/weekly_shop.txt</option><option>examples/mail_shop.eml</option><option>examples/webhook_shop.json</option><option>examples/voice_shop.txt</option><option>examples/shop_screen.png</option></select>
 <select id="world"><option value="sim">sim</option><option value="http">http</option><option value="cdp">cdp</option></select>
@@ -271,5 +275,6 @@ document.getElementById('run').onclick=async()=>{const b=document.getElementById
 await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({trigger:document.getElementById('trigger').value,world:document.getElementById('world').value})});
 document.getElementById('status').textContent='running';};
 document.getElementById('halt').onclick=async()=>{await fetch('/halt',{method:'POST'});document.getElementById('status').textContent='HALTED';};
-fetch('/api/state').then(r=>r.json()).then(s=>{if(s.halted)document.getElementById('status').textContent='HALTED: '+s.reason;});
+fetch('/api/state').then(r=>r.json()).then(s=>{if(s.halted)document.getElementById('status').textContent='HALTED: '+s.reason;
+document.getElementById('hb').textContent=s.heartbeat_age_seconds.toFixed(2)+'s';});
 </script></body></html>`
