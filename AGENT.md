@@ -98,6 +98,10 @@ All three produce the same `PageSnapshot` shape, so every safety check applies i
 - `internal/agents/planner.go` — critic and buyer
 - `internal/trap/harness.go` — hostile-input scoring
 
+## Second job: local inbox triage
+
+`internal/inbox` and `cartwright inbox` reuse taint labels, the instruction firewall, scoped capabilities, the kill switch and the hash-chained trace for a different job. It reads `.eml` files and a local calendar, drafts replies into an outbox directory and writes follow-up tasks. The capability set contains only `read_inbox`, `read_calendar`, `draft_reply` and `follow_up` — **no send tool exists**. A hostile email is scrubbed, recorded and excluded from drafting. This is an architecture proof, not a second submission track.
+
 ## Deliberately out of scope
 
 Real email/calendar credentials, bundled OCR, and arbitrary third-party websites. The Chromium and hosted-LLM adapters are included but optional; neither is required to run the judge path, and neither changes the guardrails.

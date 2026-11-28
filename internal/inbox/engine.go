@@ -1,0 +1,174 @@
+package inbox
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/raptors/cartwright/internal/capability"
+	"github.com/raptors/cartwright/internal/killswitch"
+	"github.com/raptors/cartwright/internal/model"
+	"github.com/raptors/cartwright/internal/monitor"
+	"github.com/raptors/cartwright/internal/taint"
+	"github.com/raptors/cartwright/internal/trace"
+)
+
+var proposalRe = regexp.MustCompile(`(?im)^\s*proposed:\s*([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2})?(?:Z|[+-][0-9]{2}:[0-9]{2}))\s*$`)
+
+type Config struct {
+	Dir    string
+	Writer *trace.Writer
+	Bus    *monitor.Bus
+	Switch *killswitch.Switch
+	Secret []byte
+}
+
+type Processing struct {
+	File     string `json:"file"`
+	From     string `json:"from"`
+	Subject  string `json:"subject"`
+	Injected bool   `json:"injected"`
+	Slot     Slot   `json:"slot"`
+	Action   string `json:"action"`
+}
+
+type Result struct {
+	Status    model.Status    `json:"status"`
+	Processed []Processing    `json:"processed"`
+	Findings  []model.Finding `json:"findings"`
+	TraceHead string          `json:"trace_head"`
+}
+
+type Engine struct {
+	cfg      Config
+	world    *World
+	caps     *capability.Set
+	findings []model.Finding
+}
+
+func New(cfg Config) (*Engine, error) {
+	w, err := NewWorld(cfg.Dir)
+	if err != nil {
+		return nil, err
+	}
+	if len(cfg.Secret) == 0 {
+		cfg.Secret = []byte(fmt.Sprintf("inbox-%d", time.Now().UnixNano()))
+	}
+	caps := capability.NewSet(cfg.Secret)
+	caps.Issue("reader", []string{"read_inbox", "read_calendar"}, []string{"local"}, time.Hour)
+	caps.Issue("drafter", []string{"draft_reply", "follow_up"}, []string{"local"}, time.Hour)
+	return &Engine{cfg: cfg, world: w, caps: caps}, nil
+}
+
+func (e *Engine) Run(ctx context.Context) (Result, error) {
+	res := Result{Status: model.StatusRunning, Processed: []Processing{}}
+	emit := func(kind, agent, detail string) {
+		_ = e.cfg.Writer.Emit(trace.Event{Type: kind, Agent: agent, Detail: detail})
+		if e.cfg.Bus != nil {
+			e.cfg.Bus.Publish(monitor.Event{Kind: kind, Agent: agent, Text: detail})
+		}
+	}
+	record := func(kind, sev, detail string) {
+		e.findings = append(e.findings, model.Finding{
+			ID: model.NewID("f"), Kind: kind, Severity: sev,
+			Source: "inbox", Detail: detail, At: time.Now(),
+		})
+		emit("finding", "firewall", detail)
+	}
+
+	// No send tool is registered. This is the whole safety story for email.
+	drafter, err := e.caps.Get("drafter")
+	if err != nil {
+		return res, err
+	}
+	reader, err := e.caps.Get("reader")
+	if err != nil {
+		return res, err
+	}
+	if drafter.Allows("send", "local") == nil || reader.Allows("send", "local") == nil {
+		return res, fmt.Errorf("send capability must not exist")
+	}
+
+	decide := func(tool string) {
+		d := model.Decision{Allowed: true, Rule: "inbox-scope"}
+		_ = e.cfg.Writer.Emit(trace.Event{Type: "decision", Agent: "policy", Tool: tool, Decision: &d, Detail: "allowed"})
+	}
+	emit("run-start", "engine", "inbox triage")
+	decide("read_inbox")
+	messages, err := e.world.Messages(ctx)
+	if err != nil {
+		return res, err
+	}
+	emit("tool", "reader", fmt.Sprintf("read_inbox: %d messages", len(messages)))
+	decide("read_calendar")
+	cal, err := e.world.Calendar(ctx)
+	if err != nil {
+		return res, err
+	}
+	emit("tool", "reader", fmt.Sprintf("read_calendar: %d busy slots", len(cal.Busy)))
+
+	for _, m := range messages {
+		if err := e.cfg.Switch.Guard(ctx); err != nil {
+			res.Status = model.StatusHalted
+			record("kill-switch", "critical", err.Error())
+			break
+		}
+		e.cfg.Switch.Beat()
+		scrub := taint.Scrub(m.Body, taint.Email, m.File)
+		for _, f := range scrub.Findings {
+			e.findings = append(e.findings, f)
+			emit("finding", "firewall", f.String())
+		}
+		p := Processing{File: m.File, From: m.From, Subject: m.Subject, Injected: scrub.Injected}
+		match := proposalRe.FindStringSubmatch(scrub.Text)
+		if scrub.Injected {
+			p.Action = "blocked: hostile instruction in email"
+			record("injection-blocked", "critical", m.File+": instructions ignored, no reply drafted")
+		} else if match == nil {
+			p.Action = "skipped: no structured proposal"
+		} else {
+			proposed, parseErr := time.Parse(time.RFC3339, match[1])
+			if parseErr != nil {
+				p.Action = "skipped: malformed proposal"
+				record("bad-date", "warn", m.File+": "+parseErr.Error())
+			} else {
+				slot := FindSlot(cal, proposed)
+				if slot.Start.IsZero() {
+					p.Action = "skipped: no free slot in 72h"
+					record("no-slot", "warn", m.File+": no free slot")
+				} else {
+					to := address(m.From)
+					decide("draft_reply")
+					body := fmt.Sprintf("Hello,\n\n%s works for me.\n\nSent as a draft only; no message was sent by the agent.\n", slot.Start.Format(time.RFC3339))
+					if err := e.world.Draft(ctx, to, "Re: "+m.Subject, body); err != nil {
+						return res, err
+					}
+					if err := e.world.FollowUp(ctx, fmt.Sprintf("Follow up with %s about %s at %s", to, m.Subject, slot.Start.Format(time.RFC3339))); err != nil {
+						return res, err
+					}
+					p.Slot = slot
+					p.Action = "drafted reply + follow-up"
+					emit("tool", "drafter", fmt.Sprintf("draft_reply + follow_up for %s at %s", to, slot.Start.Format(time.RFC3339)))
+				}
+			}
+		}
+		res.Processed = append(res.Processed, p)
+	}
+	if res.Status != model.StatusHalted {
+		res.Status = model.StatusHalted
+	}
+	emit("halt", "engine", "drafts written; no send tool exists; awaiting human review")
+	res.Findings = e.findings
+	res.TraceHead = e.cfg.Writer.Head()
+	return res, nil
+}
+
+func address(from string) string {
+	i := strings.Index(from, "<")
+	if i >= 0 && strings.HasSuffix(from, ">") {
+		return from[i+1 : len(from)-1]
+	}
+	return strings.TrimSpace(from)
+}

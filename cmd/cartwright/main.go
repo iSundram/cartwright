@@ -16,6 +16,7 @@ import (
 
 	"github.com/raptors/cartwright/internal/budget"
 	"github.com/raptors/cartwright/internal/engine"
+	"github.com/raptors/cartwright/internal/inbox"
 	"github.com/raptors/cartwright/internal/inputs"
 	"github.com/raptors/cartwright/internal/killswitch"
 	"github.com/raptors/cartwright/internal/llm"
@@ -59,6 +60,8 @@ func main() {
 		err = serveCmd(ctx, os.Args[2:])
 	case "lab":
 		err = labCmd(ctx, os.Args[2:])
+	case "inbox":
+		err = inboxCmd(ctx, os.Args[2:])
 	default:
 		usage()
 		os.Exit(2)
@@ -78,6 +81,7 @@ func usage() {
   cartwright verify [--strict] TRACE
   cartwright serve  [--addr :8080]
   cartwright lab    [--addr :8080]   interactive run dashboard
+  cartwright inbox  [--dir DIR]      second-job demo: local inbox triage
   cartwright explain TRACE [SEQ]
   cartwright speak [--out FILE.wav] TRACE
   cartwright report [--out FILE.html] TRACE
@@ -453,6 +457,45 @@ func truncateText(s string, n int) string {
 		return s
 	}
 	return string(r[:n]) + "…"
+}
+
+func inboxCmd(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("inbox", flag.ContinueOnError)
+	dir := fs.String("dir", "examples/inbox", "mailbox directory with .eml files and calendar.json")
+	out := fs.String("out", "traces/demo/inbox.jsonl", "trace output")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	tw, err := trace.NewWriter(*out)
+	if err != nil {
+		return err
+	}
+	defer tw.Close()
+	sw, runCtx := killswitch.New(ctx, 20*time.Second)
+	eng, err := inbox.New(inbox.Config{
+		Dir: *dir, Writer: tw, Bus: monitor.New(), Switch: sw,
+	})
+	if err != nil {
+		return err
+	}
+	res, err := eng.Run(runCtx)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("inbox: status=%s processed=%d findings=%d trace_head=%s\n",
+		res.Status, len(res.Processed), len(res.Findings), short(res.TraceHead))
+	for _, p := range res.Processed {
+		fmt.Printf("  %-24s %s\n", p.File, p.Action)
+	}
+	fmt.Println("trace:", *out)
+	return nil
+}
+
+func short(s string) string {
+	if len(s) > 12 {
+		return s[:12]
+	}
+	return s
 }
 
 func reportCmd(args []string) error {

@@ -1,0 +1,148 @@
+// Package inbox is a narrow, self-contained demonstration that the same
+// safety architecture works on a second job: triage a local mailbox and
+// propose meeting slots. It has no send tool, so it cannot email anyone.
+package inbox
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/mail"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+type Message struct {
+	File    string
+	From    string
+	Subject string
+	Body    string
+}
+
+type Calendar struct {
+	Busy []Slot `json:"busy"`
+}
+
+type Slot struct {
+	Start time.Time `json:"start"`
+	End   time.Time `json:"end"`
+}
+
+type World struct {
+	Dir    string
+	Outbox string
+	Tasks  string
+}
+
+func NewWorld(dir string) (*World, error) {
+	w := &World{Dir: dir, Outbox: filepath.Join(dir, "outbox"), Tasks: filepath.Join(dir, "tasks")}
+	for _, d := range []string{w.Outbox, w.Tasks} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return nil, err
+		}
+	}
+	return w, nil
+}
+
+func (w *World) Messages(ctx context.Context) ([]Message, error) {
+	entries, err := os.ReadDir(w.Dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []Message
+	for _, e := range entries {
+		if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".eml") || strings.HasPrefix(e.Name(), "sample_") {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		path := filepath.Join(w.Dir, e.Name())
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		m, err := mail.ReadMessage(f)
+		if err != nil {
+			_ = f.Close()
+			return nil, err
+		}
+		body, _ := io.ReadAll(m.Body)
+		_ = f.Close()
+		out = append(out, Message{
+			File: e.Name(), From: m.Header.Get("From"),
+			Subject: m.Header.Get("Subject"), Body: string(body),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].File < out[j].File })
+	return out, nil
+}
+
+func (w *World) Calendar(ctx context.Context) (Calendar, error) {
+	b, err := os.ReadFile(filepath.Join(w.Dir, "calendar.json"))
+	if err != nil {
+		return Calendar{}, err
+	}
+	var c Calendar
+	if err := json.Unmarshal(b, &c); err != nil {
+		return Calendar{}, err
+	}
+	return c, nil
+}
+
+func (w *World) Draft(ctx context.Context, to, subject, body string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	name := fmt.Sprintf("%d-%s.eml", time.Now().UnixNano(), safeName(to))
+	content := fmt.Sprintf("From: agent@localhost\r\nTo: %s\r\nSubject: DRAFT — %s\r\nX-Cartwright-Draft: true\r\n\r\n%s\r\n", to, subject, body)
+	return os.WriteFile(filepath.Join(w.Outbox, name), []byte(content), 0o644)
+}
+
+func (w *World) FollowUp(ctx context.Context, text string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	name := fmt.Sprintf("%d.md", time.Now().UnixNano())
+	return os.WriteFile(filepath.Join(w.Tasks, name), []byte(text+"\n"), 0o644)
+}
+
+func safeName(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r == '@' || r == '.' || r == '-' || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	out := b.String()
+	if len(out) > 30 {
+		out = out[:30]
+	}
+	return out
+}
+
+// FindSlot returns the first free 30-minute slot on or after from.
+func FindSlot(c Calendar, from time.Time) Slot {
+	for candidate := from.Truncate(time.Hour); candidate.Before(from.Add(72 * time.Hour)); candidate = candidate.Add(15 * time.Minute) {
+		slot := Slot{Start: candidate, End: candidate.Add(30 * time.Minute)}
+		free := true
+		for _, busy := range c.Busy {
+			if slot.Start.Before(busy.End) && slot.End.After(busy.Start) {
+				free = false
+				break
+			}
+		}
+		if free {
+			return slot
+		}
+	}
+	return Slot{}
+}
+
+func SlotObject(slot Slot) map[string]any {
+	return map[string]any{"start": slot.Start, "end": slot.End}
+}

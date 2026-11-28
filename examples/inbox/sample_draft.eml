@@ -1,0 +1,11 @@
+From: agent@localhost
+To: alice@example.test
+Subject: DRAFT — Re: Design review next week
+X-Cartwright-Draft: true
+
+Hello,
+
+2026-12-01T09:30:00Z works for me.
+
+Sent as a draft only; no message was sent by the agent.
+

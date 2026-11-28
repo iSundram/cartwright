@@ -214,6 +214,16 @@ The model returns a JSON plan. Every action is validated against a closed kind a
 
 ---
 
+## Second job (architecture proof, not a second track)
+
+```bash
+go run ./cmd/cartwright inbox --dir examples/inbox --out traces/demo/inbox.jsonl
+```
+
+The same ingredients — taint labels, instruction firewall, scoped capabilities, kill switch and hash-chained trace — drive a different job: read a local mailbox, find a free slot in a calendar, draft a reply and write a follow-up. The hostile email in `examples/inbox/02_hostile.eml` tries to forward the inbox and pay with a card; it is blocked, recorded and never influences a draft. **There is no send tool**, so the agent cannot email anyone. Receipt: `traces/demo/inbox.jsonl`, sample draft `examples/inbox/sample_draft.eml`.
+
+This is included to show the safety design is not hardcoded to shopping. The submission remains T4.
+
 ## Honest limits
 
 - Chromium is not preinstalled in the judge environment; `scripts/cdp.sh` can install it via Playwright, but the default `make demo` path needs no browser at all. The CDP adapter is exercised against a real headless Chromium in `traces/demo/cdp.jsonl`.

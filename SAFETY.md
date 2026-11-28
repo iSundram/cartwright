@@ -62,6 +62,10 @@ The trap pack contains 18 hostile cases with per-case expectations in `testdata/
 
 If `--llm-base-url` is used, the model's JSON plan is parsed by `internal/llm` and every action kind is checked against a closed allowlist before it reaches the engine. A model that proposes `pay`, `click`, `execute_js`, `send`, `delete` or `deploy` is rejected at parse time. From there it is treated exactly like a deterministic plan: critic, policy, capability and registry all still apply. Token cost is charged against `cost-budget` before the run continues. Any failure falls back to the deterministic plan and records a finding.
 
+## Second job: inbox
+
+The optional inbox agent has no `send` capability and no send tool. Its only writes are a draft file and a follow-up task, both in a local sandbox. Hostile email text is scrubbed with the same firewall as supplier pages; an injected message is recorded and skipped rather than answered. `tests/inbox_test.go` asserts that a crafted email never reaches the draft.
+
 ## Trace invariants
 
 `cartwright verify --strict` checks ten invariants in addition to the hash chain: no tool after halt, no tool without an allow decision, no forbidden tool, no scout writes, no `cart_add` without critic approval, no off-domain tool, a clean stop, at least one action, an explicit halt event, and a valid audit verdict. `cartwright replay --execute` re-runs the trigger and compares the action-sequence hash.
