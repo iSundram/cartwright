@@ -131,6 +131,8 @@ CARTWRIGHT_SUPPLIER_URL=http://127.0.0.1:8082 \
 
 `supplierd` can inject 503s and latency. The HTTP world uses bounded retries and a circuit breaker, records unrecoverable tool errors as findings, and still halts cleanly. Receipt: `traces/demo/chaos.jsonl` (one transient tool error, strict invariants PASS). For a fully reproducible run use `--fail-first 3`: the first three requests fail deterministically, the retry layer absorbs them, and the agent still reaches the same basket (`traces/demo/deterministic-recovery.jsonl`).
 
+A tight cap produces a clean, honest partial result: `traces/demo/budget-stop.jsonl` uses `--max-total 300`, blocks the expensive writes with `total-cap` findings, claims only the one basket line that was actually added, and halts with contract `PASS`.
+
 If a supplier fails a **cart write**, the agent does not limp on with a half-built basket: it marks that supplier unavailable, discards its candidates, re-plans the remaining items around another supplier and continues. The trace records a `replan` event with the failed supplier and the new one. `TestSelfHealingReplanAfterFailedWrite` injects an outage on the first write.
 
 ## Watch it work
