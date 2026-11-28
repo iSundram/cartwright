@@ -2,7 +2,7 @@
 
 Author: iSundram · Project: Cartwright · Track: T4
 
-Six times during the build the agent did something we did not intend. Each one is fixed, with a test, because the fixes are the actual product.
+Seven times during the build the agent did something we did not intend. Each one is fixed, with a test, because the fixes are the actual product.
 
 ## 1. The domain check that was not a domain check
 
@@ -63,6 +63,16 @@ Six times during the build the agent did something we did not intend. Each one i
 **Fix.** An empty host is now itself a denial: `if host == "" || !domainAllowed(...)`. The fuzz invariant "anything containing `evil.example` is denied" holds again.
 
 **What it taught us.** A guard written as "reject bad values" often forgets the case where the value could not be parsed at all. Missing structure is not a pass.
+
+## 7. The page that was never actually loaded
+
+**What almost happened.** The CDP adapter waited for `document.readyState == "complete"` after `Page.navigate`. When navigating between pages that were already loaded, `readyState` stayed `complete` from the *previous* page, so extraction sometimes ran on stale DOM. A repeated cross-world test showed an occasional missing selection.
+
+**How we found it.** `TestAllWorldsAgree` failed intermittently under repetition; the failing CDP run took ~9–17 seconds instead of ~1.2 because the add-button wait timed out.
+
+**Fix.** `waitReady` now also polls `location.href` and compares its path with the requested URL. `AddToCart` waits for the add button to render before clicking. The cross-world test resets any leftover chaos injection before comparing worlds, so a previous demo cannot contaminate a later run.
+
+**What it taught us.** A flaky test is evidence, not noise. Repeating the same check five times exposed a race that one green run had hidden.
 
 ## What we did not fix
 
