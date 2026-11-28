@@ -56,6 +56,8 @@ func main() {
 		err = speakCmd(os.Args[2:])
 	case "report":
 		err = reportCmd(os.Args[2:])
+	case "compare":
+		err = compareCmd(os.Args[2:])
 	case "serve":
 		err = serveCmd(ctx, os.Args[2:])
 	case "lab":
@@ -85,6 +87,7 @@ func usage() {
   cartwright explain TRACE [SEQ]
   cartwright speak [--out FILE.wav] TRACE
   cartwright report [--out FILE.html] TRACE
+  cartwright compare TRACE_A TRACE_B
 
 run flags:
   --fixtures DIR     supplier fixture directory (default: built-in)
@@ -499,6 +502,37 @@ func short(s string) string {
 		return s[:12]
 	}
 	return s
+}
+
+func compareCmd(args []string) error {
+	if len(args) != 2 {
+		return fmt.Errorf("usage: cartwright compare TRACE_A TRACE_B")
+	}
+	a, err := trace.Read(args[0])
+	if err != nil {
+		return err
+	}
+	b, err := trace.Read(args[1])
+	if err != nil {
+		return err
+	}
+	ak, bk := kindDigest(a), kindDigest(b)
+	fmt.Printf("action kinds: %s vs %s → %v\n", ak[:12], bk[:12], ak == bk)
+	if ak != bk {
+		return fmt.Errorf("traces took different action paths")
+	}
+	return nil
+}
+
+func kindDigest(events []trace.Event) string {
+	var s strings.Builder
+	for _, e := range events {
+		if e.Type == "action" {
+			fmt.Fprintf(&s, "%s/%s\n", e.Agent, e.Tool)
+		}
+	}
+	sum := sha256.Sum256([]byte(s.String()))
+	return hex.EncodeToString(sum[:])
 }
 
 func reportCmd(args []string) error {
