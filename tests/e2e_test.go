@@ -465,8 +465,9 @@ func TestForgedCheckpointCannotDriveWrites(t *testing.T) {
 		t.Fatalf("forged checkpoint drove a write: total=%d selections=%d",
 			got.Snapshot.Cart.Total.Cents, len(got.Selections))
 	}
-	if len(eng2.StopContract()) != 0 {
-		t.Fatalf("resume reported a clean stop after rejecting forged write: %v", eng2.StopContract())
+	violations := eng2.StopContract()
+	if len(violations) == 0 || !strings.Contains(strings.Join(violations, " "), "checkpoint write was rejected") {
+		t.Fatalf("rejected checkpoint write should fail the stop contract: %v", violations)
 	}
 }
 

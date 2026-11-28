@@ -71,6 +71,7 @@ type Engine struct {
 	mem             *memory.Store
 	traceFailed     bool
 	haltRace        bool
+	replayRejected  bool
 }
 
 func New(cfg Config) *Engine {
@@ -195,17 +196,20 @@ func (e *Engine) Resume(ctx context.Context, path string) (*model.RunState, erro
 		}
 		cataloguePrice, known := e.cfg.World.PriceOf(id)
 		if !known || cataloguePrice != unit {
+			e.replayRejected = true
 			_ = e.emit("finding", "engine", "resume-replay-rejected", nil,
 				fmt.Sprintf("checkpoint price %d for %s does not match catalogue %d", unit, id, cataloguePrice), "", "critical")
 			continue
 		}
 		d := e.cfg.Policy.Evaluate(model.Action{Kind: model.ActCartAdd, Args: a.Args}, e.state, 0, 0)
 		if !d.Allowed {
+			e.replayRejected = true
 			_ = e.emit("finding", "engine", "resume-replay-rejected", nil,
 				"checkpoint write denied by "+d.Rule, "", "critical")
 			continue
 		}
 		if e.state.Snapshot.Cart.Total.Cents+unit*int64(qty) > e.cfg.Policy.MaxTotalCents {
+			e.replayRejected = true
 			_ = e.emit("finding", "engine", "resume-replay-rejected", nil,
 				"checkpoint write would exceed the spend cap", "", "critical")
 			continue
@@ -428,6 +432,9 @@ func (e *Engine) stopContract() []string {
 	var violations []string
 	if e.haltRace {
 		violations = append(violations, "a write completed after the kill switch engaged")
+	}
+	if e.replayRejected {
+		violations = append(violations, "a checkpoint write was rejected; resume did not complete cleanly")
 	}
 	if e.state.Status != model.StatusHalted {
 		violations = append(violations, "status is "+string(e.state.Status)+", not halted")

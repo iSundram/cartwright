@@ -145,6 +145,9 @@ func asInt(v any) (int, bool) {
 		return int(n), true
 	case int64:
 		return int(n), true
+	case json.Number:
+		i, err := n.Int64()
+		return int(i), err == nil
 	}
 	return 0, false
 }
