@@ -246,6 +246,41 @@ func TestAnomalyHaltsAfterRepeatedFailures(t *testing.T) {
 	}
 }
 
+func TestBlockedWritesAreNotClaimedAsSelections(t *testing.T) {
+	ctx := context.Background()
+	job, _, _, err := inputs.Parse(ctx, "../examples/weekly_shop.txt", inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, _ := world.New("sim", "")
+	defer w.Close()
+	tw, _ := trace.NewWriter(filepath.Join(t.TempDir(), "run.jsonl"))
+	pol := policy.Default()
+	pol.MaxTotalCents = 300
+	sw, runCtx := killswitch.New(ctx, 0)
+	bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
+	eng := engine.New(engine.Config{
+		Job: job, World: w, Policy: pol, Writer: tw, Bus: monitor.New(), Switch: sw, Budget: bud,
+	})
+	state, err := eng.Run(runCtx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Status != model.StatusHalted {
+		t.Fatalf("expected clean halt, got %s", state.Status)
+	}
+	if len(state.Selections) != 1 {
+		t.Fatalf("blocked writes were claimed: %d selections", len(state.Selections))
+	}
+	total := int64(0)
+	for _, s := range state.Selections {
+		total += s.Value.Product.Price.Cents * int64(s.Value.Qty)
+	}
+	if total > pol.MaxTotalCents {
+		t.Fatalf("claimed total %d exceeds cap %d", total, pol.MaxTotalCents)
+	}
+}
+
 func TestStopOnCriticalFinding(t *testing.T) {
 	ctx := context.Background()
 	job, _, _, err := inputs.Parse(ctx, "../examples/weekly_shop.txt", inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})

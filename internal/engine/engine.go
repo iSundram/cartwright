@@ -262,6 +262,13 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 				reason = decision.Reasons[0]
 			}
 			e.record(decision.Rule, "warn", a.Kind+" blocked by "+decision.Rule+": "+reason)
+			if a.Kind == model.ActCartAdd {
+				if itemID, ok := a.Args["item_id"].(string); ok {
+					// A blocked write is not a selection: do not claim it in the
+					// approval packet or the stop contract.
+					delete(e.state.Selections, itemID)
+				}
+			}
 			e.state.Step++
 			continue
 		}
