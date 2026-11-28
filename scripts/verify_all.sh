@@ -56,6 +56,7 @@ go run ./cmd/cartwright compare /tmp/verify-all-run.jsonl traces/demo/cdp.jsonl
 
 say "Docs, artifact manifest and secrets"
 python3 scripts/check_links.py
+./scripts/check_identity.sh
 sha256sum -c traces/MANIFEST.sha256 | tail -1
 ./scripts/secret_scan.sh
 
