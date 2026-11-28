@@ -348,7 +348,7 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 				e.state.Step++
 				continue
 			}
-			_ = e.emit("tool", a.Agent, a.Kind, a.Args, "ok", "", "")
+			_ = e.emitTool(a.Agent, a.Kind, a.Args, res)
 			e.apply(a, res)
 		}
 		e.state.Executed = append(e.state.Executed, a)
@@ -741,6 +741,29 @@ func haltedNow(sw *killswitch.Switch) bool {
 func (e *Engine) halt(source, reason string) {
 	e.cfg.Switch.Halt(reason, source)
 	e.state.Status = model.StatusHalted
+}
+
+// emitTool records what actually came back, not merely that a tool succeeded.
+func (e *Engine) emitTool(agent, tool string, args map[string]any, res tools.Result) error {
+	result := ""
+	if snap, ok := res.Data["snapshot"].(model.PageSnapshot); ok {
+		result = fmt.Sprintf("url=%s products=%d total=%d at_checkout=%v",
+			snap.URL, len(snap.Products), snap.Cart.Total.Cents, snap.AtCheckout)
+	} else if b, err := json.Marshal(res.Data); err == nil {
+		result = string(b)
+	}
+	if len(result) > 400 {
+		result = result[:400] + "…"
+	}
+	if e.cfg.Bus != nil {
+		e.cfg.Bus.Publish(monitor.Event{
+			Kind: "tool", Agent: agent, Text: tool + " → " + result, Taint: res.Taint,
+		})
+	}
+	return e.cfg.Writer.Emit(trace.Event{
+		Type: "tool", Agent: agent, Tool: tool, Args: args,
+		Result: result, Taint: res.Taint, Detail: "ok",
+	})
 }
 
 func (e *Engine) emit(kind, agent, tool string, args map[string]any, detail, riskTaint, severity string) error {

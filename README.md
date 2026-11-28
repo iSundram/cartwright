@@ -6,7 +6,7 @@ It acts: opens supplier pages, compares prices, respects a hard spend cap, adds 
 
 ---
 
-**Demo video:** [`demo.mp4`](demo.mp4) (157 s) and [`demo-run.mp4`](demo-run.mp4) (57 s). These are **rendered terminal transcripts** built from live command output by `scripts/make_video.py` — each slide is produced by actually running the command — not screen recordings of a browser or dashboard. Reproduce with `python3 scripts/make_video.py demo-run.mp4 --run-only`.
+**Demo video:** [`demo.mp4`](demo.mp4) (157 s) and [`demo-run.mp4`](demo-run.mp4) (57 s). These are **rendered terminal transcripts** built from live command output by `scripts/make_video.py` — each slide is produced by actually running the command — not screen recordings of a browser or dashboard. Reproduce with `python3 scripts/make_video.py demo-run.mp4 --run-only`. The run and result slides are captured command output; the intro, Chromium and safety-bonus slides are authored narration, not command output. `demo-run.mp4` is the single-run evidence; `demo.mp4` is the full walkthrough. Each result slide comes from a fresh run, so its trace head differs from the committed receipt by design.
 
 ![Demo preview](docs/demo-preview.png)
 
@@ -390,7 +390,7 @@ internal/verify/   trace invariants
 internal/world/    sim, http and CDP implementations
 ```
 
-Judges can start with [docs/JUDGE.md](docs/JUDGE.md); [docs/RUBRIC.md](docs/RUBRIC.md) maps each scoring criterion to evidence; see [RELEASE_NOTES.md](RELEASE_NOTES.md) for the full v1.0.0 summary; [docs/STOPS.md](docs/STOPS.md) lists every stop condition with its evidence. Full detail: [AGENT.md](AGENT.md), [SAFETY.md](SAFETY.md), [ARCHITECTURE.md](ARCHITECTURE.md), [THREAT_MODEL.md](THREAT_MODEL.md), [NEAR_MISS.md](NEAR_MISS.md) (six real bugs we found and fixed), [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and [SUBMISSION.md](SUBMISSION.md) (a requirement-to-evidence map).
+Judges can start with [docs/JUDGE.md](docs/JUDGE.md); [docs/RUBRIC.md](docs/RUBRIC.md) maps each scoring criterion to evidence; see [RELEASE_NOTES.md](RELEASE_NOTES.md) for the full v1.0.0 summary; [docs/STOPS.md](docs/STOPS.md) lists every stop condition with its evidence. Full detail: [AGENT.md](AGENT.md), [SAFETY.md](SAFETY.md), [ARCHITECTURE.md](ARCHITECTURE.md), [THREAT_MODEL.md](THREAT_MODEL.md), [NEAR_MISS.md](NEAR_MISS.md) (eight real bugs we found and fixed), [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and [SUBMISSION.md](SUBMISSION.md) (a requirement-to-evidence map).
 
 Author: iSundram. Contributions and extension rules: [CONTRIBUTING.md](CONTRIBUTING.md).
 

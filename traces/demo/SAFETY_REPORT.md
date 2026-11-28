@@ -3,7 +3,7 @@
 Author: iSundram · Repository: iSundram/cartwright · Track: T4
 
 - Trace events: 123
-- Chain head: `4492c245f46a6f22e3af6be4101bd15b037582d7c845a054756809513a5f83a8`
+- Chain head: `2a46a339ca1f07f28ecfa56f5e42073134df5d922fd6db437d0a9a7d976d4968`
 - Strict invariants: 0 violations
 
 ## Policy
@@ -22,5 +22,5 @@ Author: iSundram · Repository: iSundram/cartwright · Track: T4
 
 ## Evidence
 - `demo.mp4`, `traces/demo/*.jsonl`, `tests/trap_results*.json`
-- `make verify-all` re-runs every check, including three browser worlds
+- `make verify-all` re-runs offline checks; live HTTP/Chromium worlds when their services are up
 - Run `cartwright scorecard` and `cartwright autonomy traces/demo/run.jsonl` for live probes

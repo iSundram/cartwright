@@ -76,7 +76,7 @@ The optional inbox agent has no `send` capability and no send tool. Its only wri
 
 ## Trace invariants
 
-`cartwright verify --strict` checks ten invariants in addition to the hash chain: no tool after halt, no tool without an allow decision, no forbidden tool, no scout writes, no `cart_add` without critic approval, no off-domain tool, a clean stop, at least one action, an explicit halt event, and a valid audit verdict. `cartwright replay --execute` re-runs the trigger and compares the action-sequence hash.
+`cartwright verify --strict` checks ten invariants in addition to the hash chain: no tool after halt, no tool without an allow decision, no forbidden tool, no scout writes, no `cart_add` without critic approval, no off-domain tool, a clean stop, at least one action, an explicit halt event, and action/tool kind match. `cartwright replay --execute` re-runs the trigger and compares the action-sequence hash.
 
 ## Cross-run price memory
 

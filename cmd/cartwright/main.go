@@ -1032,7 +1032,7 @@ func reportAllCmd(args []string) error {
 	fmt.Fprintln(&b, "")
 	fmt.Fprintln(&b, "## Evidence")
 	fmt.Fprintln(&b, "- `demo.mp4`, `traces/demo/*.jsonl`, `tests/trap_results*.json`")
-	fmt.Fprintln(&b, "- `make verify-all` re-runs every check, including three browser worlds")
+	fmt.Fprintln(&b, "- `make verify-all` re-runs offline checks; live HTTP/Chromium worlds when their services are up")
 	fmt.Fprintln(&b, "- Run `cartwright scorecard` and `cartwright autonomy traces/demo/run.jsonl` for live probes")
 	if err := os.MkdirAll(filepath.Dir(*out), 0o755); err != nil {
 		return err

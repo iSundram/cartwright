@@ -7,12 +7,12 @@
 
 ## Tools used
 
-- `navigate` × 3
 - `search` × 4
 - `cart_add` × 3
 - `cart_read` × 1
 - `cart_view` × 1
 - `halt` × 1
+- `navigate` × 3
 
 ## Notable findings
 

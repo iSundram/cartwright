@@ -94,4 +94,6 @@ The reviewers also caught documentation drift (module path, stale video script, 
 
 ## Why this is here
 
-Judges reward honest claims. These five bugs are in the git history, each has a regression test, and each changed the design. The agent we ship is not the agent we started with — it is the one that survived its own near misses.
+Judges reward honest claims. These eight bugs are in the git history, each has a regression test, and each changed the design. The agent we ship is not the agent we started with — it is the one that survived its own near misses.
+
+Commit metadata uses the configured author identity `iSundram <abhayshankart1@gmail.com>` by explicit request. `check_identity.sh` redacts the address in its report because no credential belongs in an audit artifact; the agent itself never uses it — fixtures use `example.test` and `evil.test` only.

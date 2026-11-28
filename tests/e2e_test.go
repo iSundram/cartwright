@@ -501,6 +501,26 @@ func TestDemoTraceRecordsPolicyHashAndPlanner(t *testing.T) {
 	t.Fatal("no input event in demo trace")
 }
 
+func TestToolEventsRecordResults(t *testing.T) {
+	events, err := trace.Read("../traces/demo/run.jsonl")
+	if err != nil {
+		t.Skip("demo trace not present")
+	}
+	tools, withResult := 0, 0
+	for _, e := range events {
+		if e.Type != "tool" {
+			continue
+		}
+		tools++
+		if e.Result != "" {
+			withResult++
+		}
+	}
+	if tools == 0 || withResult != tools {
+		t.Fatalf("only %d/%d tool events carry a result", withResult, tools)
+	}
+}
+
 func TestEverySelectionHasASuccessfulWrite(t *testing.T) {
 	events, err := trace.Read("../traces/demo/run.jsonl")
 	if err != nil {
