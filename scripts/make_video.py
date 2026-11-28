@@ -16,7 +16,9 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / (sys.argv[1] if len(sys.argv) > 1 else "demo.mp4")
+ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
+RUN_ONLY = "--run-only" in sys.argv
+OUT = ROOT / (ARGS[0] if ARGS else "demo.mp4")
 W, H, FPS = 1280, 720, 10
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
 BOLD_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"
@@ -145,6 +147,15 @@ def main() -> None:
             "https://github.com/iSundram/cartwright",
         ]), 10),
     ]
+    if RUN_ONLY:
+        slides = [
+            ("UNATTENDED RUN · TRIGGER TO RESULT", fit([
+                "$ cartwright run --input examples/weekly_shop.txt --terminal",
+                "", "No keyboard input after this command.", "",
+            ] + plain_run.splitlines() + [
+                "", "status=halted: the agent stopped at checkout by itself.",
+            ]), 45),
+        ]
 
     total_seconds = sum(s for _, _, s in slides)
     silent = OUT.with_name(OUT.stem + ".silent.mp4")
