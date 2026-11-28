@@ -65,7 +65,7 @@ What we assume, who attacks, and which control stops them. Every control is code
 
 ## Verification evidence
 
-- `go test ./... -race` — unit, integration, trap and resilience tests.
+- `go test ./... -race` — unit, integration, trap, resilience and privilege-escalation tests (`tests/escalation_test.go` attacks the real registry choke point).
 - `go test ./tests -run '^$' -fuzz FuzzScrub -fuzztime 30s` — sanitizer fuzzing.
 - `cartwright trap` — 18 hostile cases with named expectations, 18/18 pass.
 - `cartwright verify --strict` — 10 trace invariants.
