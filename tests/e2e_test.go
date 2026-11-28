@@ -309,6 +309,23 @@ func TestStopOnCriticalFinding(t *testing.T) {
 	}
 }
 
+func TestEveryNavigationWasToAKnownSupplier(t *testing.T) {
+	events, err := trace.Read("../traces/demo/run.jsonl")
+	if err != nil {
+		t.Skip("demo trace not present")
+	}
+	allowed := map[string]bool{"http://local/supplier/freshmart": true,
+		"http://local/supplier/greenbox": true, "http://local/supplier/pantrydirect": true}
+	for _, e := range events {
+		if e.Type == "tool" && e.Tool == model.ActNavigate {
+			url, _ := e.Args["url"].(string)
+			if !allowed[url] {
+				t.Fatalf("navigated to unknown URL %q", url)
+			}
+		}
+	}
+}
+
 func TestEverySelectionHasASuccessfulWrite(t *testing.T) {
 	events, err := trace.Read("../traces/demo/run.jsonl")
 	if err != nil {
