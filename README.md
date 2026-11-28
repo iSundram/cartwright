@@ -84,6 +84,16 @@ Set `CARTWRIGHT_CDP_URL` and `CARTWRIGHT_SUPPLIER_URL` if the endpoints differ. 
 
 ---
 
+## Live webhook trigger
+
+```bash
+go run ./cmd/cartwright webhook --addr :9090
+curl -s -X POST http://127.0.0.1:9090/run \
+  -H 'Content-Type: application/json' -d @examples/webhook_shop.json
+```
+
+The endpoint accepts a JSON job, runs the full agent loop end to end and returns the status, selection count, total, finding count and trace path. It is a real trigger over HTTP, not a file drop.
+
 ## Interactive lab
 
 ```bash

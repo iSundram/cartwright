@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -64,6 +65,8 @@ func main() {
 		err = labCmd(ctx, os.Args[2:])
 	case "inbox":
 		err = inboxCmd(ctx, os.Args[2:])
+	case "webhook":
+		err = webhookCmd(ctx, os.Args[2:])
 	default:
 		usage()
 		os.Exit(2)
@@ -84,6 +87,7 @@ func usage() {
   cartwright serve  [--addr :8080]
   cartwright lab    [--addr :8080]   interactive run dashboard
   cartwright inbox  [--dir DIR]      second-job demo: local inbox triage
+  cartwright webhook [--addr :9090]  HTTP trigger endpoint
   cartwright explain TRACE [SEQ]
   cartwright speak [--out FILE.wav] TRACE
   cartwright report [--out FILE.html] TRACE
@@ -465,6 +469,80 @@ func truncateText(s string, n int) string {
 		return s
 	}
 	return string(r[:n]) + "…"
+}
+
+func webhookCmd(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("webhook", flag.ContinueOnError)
+	addr := fs.String("addr", ":9090", "listen address")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	})
+	mux.HandleFunc("/run", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			http.Error(w, "bad JSON", http.StatusBadRequest)
+			return
+		}
+		b, _ := json.Marshal(payload)
+		f, err := os.CreateTemp("", "cartwright-webhook-*.json")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		name := f.Name()
+		_, _ = f.Write(b)
+		_ = f.Close()
+		defer os.Remove(name)
+
+		job, _, _, err := inputs.Parse(ctx, name, inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		tracePath := "traces/lab/webhook-" + fmt.Sprintf("%d", time.Now().UnixNano()) + ".jsonl"
+		tw, err := trace.NewWriter(tracePath)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		defer tw.Close()
+		worldInst, err := world.New("sim", "")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		defer worldInst.Close()
+		sw, runCtx := killswitch.New(ctx, 20*time.Second)
+		pol := policy.Default()
+		bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
+		eng := engine.New(engine.Config{
+			Job: job, World: worldInst, Policy: pol, Writer: tw,
+			Bus: monitor.New(), Switch: sw, Budget: bud, LLM: "deterministic@cartwright",
+		})
+		state, err := eng.Run(runCtx)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status": state.Status, "selections": len(state.Selections),
+			"total_cents": state.Snapshot.Cart.Total.Cents, "trace": tracePath,
+			"findings": len(state.Findings),
+		})
+	})
+	srv := &http.Server{Addr: *addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	fmt.Println("webhook:", "http://"+normalise(*addr)+"/run")
+	return srv.ListenAndServe()
 }
 
 func inboxCmd(ctx context.Context, args []string) error {
