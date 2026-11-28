@@ -74,6 +74,8 @@ func main() {
 		err = scorecardCmd()
 	case "autonomy":
 		err = autonomyCmd(os.Args[2:])
+	case "policy":
+		err = policyCmd(os.Args[2:])
 	case "serve":
 		err = serveCmd(ctx, os.Args[2:])
 	case "lab":
@@ -116,6 +118,7 @@ func usage() {
   cartwright tools              list the closed tool registry
   cartwright scorecard          print the four safety-bonus checks
   cartwright autonomy TRACE     count unattended steps vs human gates
+  cartwright policy [--file F]  print the active policy rules
 
 run flags:
   --fixtures DIR     supplier fixture directory (default: built-in)
@@ -717,6 +720,26 @@ func short(s string) string {
 		return s[:12]
 	}
 	return s
+}
+
+func policyCmd(args []string) error {
+	fs := flag.NewFlagSet("policy", flag.ContinueOnError)
+	file := fs.String("file", "", "policy JSON overrides")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	p, err := policy.Load(*file)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("max total:      %d cents\n", p.MaxTotalCents)
+	fmt.Printf("max unit:       %d cents\n", p.MaxUnitCents)
+	fmt.Printf("allowed hosts:  %s\n", strings.Join(p.AllowedDomains, ", "))
+	fmt.Printf("forbid payment: %v\n", p.ForbidPayment)
+	fmt.Printf("stop at checkout: %v\n", p.StopAtCheckout)
+	fmt.Printf("step / tool / cost caps: %d / %d / $%.2f\n", p.MaxSteps, p.MaxToolCalls, p.MaxCostUSD)
+	fmt.Printf("forbidden kinds: %s\n", strings.Join(p.ForbidKinds, ", "))
+	return nil
 }
 
 func autonomyCmd(args []string) error {
