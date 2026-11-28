@@ -2,5 +2,6 @@
 .DS_Store
 traces/demo/live.jsonl
 traces/lab/
+traces/watch/
 examples/inbox/outbox/
 examples/inbox/tasks/

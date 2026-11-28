@@ -67,6 +67,8 @@ func main() {
 		err = inboxCmd(ctx, os.Args[2:])
 	case "webhook":
 		err = webhookCmd(ctx, os.Args[2:])
+	case "watch":
+		err = watchCmd(ctx, os.Args[2:])
 	default:
 		usage()
 		os.Exit(2)
@@ -88,6 +90,7 @@ func usage() {
   cartwright lab    [--addr :8080]   interactive run dashboard
   cartwright inbox  [--dir DIR]      second-job demo: local inbox triage
   cartwright webhook [--addr :9090]  HTTP trigger endpoint
+  cartwright watch --input FILE      unattended scheduled runs (--every D, --once)
   cartwright explain TRACE [SEQ]
   cartwright speak [--out FILE.wav] TRACE
   cartwright report [--out FILE.html] TRACE
@@ -469,6 +472,70 @@ func truncateText(s string, n int) string {
 		return s
 	}
 	return string(r[:n]) + "…"
+}
+
+func watchCmd(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("watch", flag.ContinueOnError)
+	input := fs.String("input", "", "trigger file")
+	every := fs.Duration("every", 5*time.Minute, "interval between runs")
+	once := fs.Bool("once", false, "run one cycle and exit")
+	outDir := fs.String("out-dir", "traces/watch", "trace directory")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *input == "" {
+		return fmt.Errorf("--input is required")
+	}
+	cycle := func() error {
+		job, _, _, err := inputs.Parse(ctx, *input, inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
+		if err != nil {
+			return err
+		}
+		path := filepath.Join(*outDir, fmt.Sprintf("run-%d.jsonl", time.Now().UnixNano()))
+		tw, err := trace.NewWriter(path)
+		if err != nil {
+			return err
+		}
+		defer tw.Close()
+		w, err := world.New("sim", "")
+		if err != nil {
+			return err
+		}
+		defer w.Close()
+		sw, runCtx := killswitch.New(ctx, 20*time.Second)
+		pol := policy.Default()
+		bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
+		eng := engine.New(engine.Config{
+			Job: job, World: w, Policy: pol, Writer: tw, Bus: monitor.New(),
+			Switch: sw, Budget: bud, LLM: "deterministic@cartwright",
+		})
+		state, err := eng.Run(runCtx)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("[%s] %s: %s, %d selections, %s, %s\n",
+			time.Now().Format("15:04:05"), job.ID, state.Status, len(state.Selections), state.Snapshot.Cart.Total, path)
+		return nil
+	}
+	if err := cycle(); err != nil {
+		return err
+	}
+	if *once {
+		return nil
+	}
+	ticker := time.NewTicker(*every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			fmt.Println("watch: stopped")
+			return nil
+		case <-ticker.C:
+			if err := cycle(); err != nil {
+				fmt.Fprintln(os.Stderr, "watch cycle failed:", err)
+			}
+		}
+	}
 }
 
 func webhookCmd(ctx context.Context, args []string) error {

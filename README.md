@@ -94,6 +94,16 @@ curl -s -X POST http://127.0.0.1:9090/run \
 
 The endpoint accepts a JSON job, runs the full agent loop end to end and returns the status, selection count, total, finding count and trace path. It is a real trigger over HTTP, not a file drop.
 
+## Unattended scheduler
+
+```bash
+go run ./cmd/cartwright watch --input examples/weekly_shop.txt --every 1h
+# one cycle for a judge:
+go run ./cmd/cartwright watch --input examples/weekly_shop.txt --once
+```
+
+`watch` runs the same job on a schedule, with a fresh world, capability secret, kill switch and trace per cycle. It is the "walk away and let it run overnight" mode; SIGINT stops it between cycles.
+
 ## Interactive lab
 
 ```bash
