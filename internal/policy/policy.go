@@ -88,7 +88,7 @@ func (p Policy) Evaluate(a model.Action, s *model.RunState, toolCalls int, costU
 	url, _ := a.Args["url"].(string)
 	if url != "" {
 		host := extractHost(url)
-		if host != "" && !domainAllowed(p.AllowedDomains, host) {
+		if host == "" || !domainAllowed(p.AllowedDomains, host) {
 			return deny("domain-allowlist", "host "+host+" is not allowlisted")
 		}
 	}
