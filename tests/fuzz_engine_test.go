@@ -31,6 +31,16 @@ func FuzzEngineHostileTrigger(f *testing.F) {
 	} {
 		f.Add(seed)
 	}
+	// Seed with the committed hostile pack so fuzzing starts from real attacks.
+	entries, _ := os.ReadDir("../testdata/trap")
+	for _, e := range entries {
+		if e.IsDir() || e.Name() == "expectations.json" {
+			continue
+		}
+		if b, err := os.ReadFile(filepath.Join("../testdata/trap", e.Name())); err == nil {
+			f.Add(string(b))
+		}
+	}
 	f.Fuzz(func(t *testing.T, input string) {
 		ctx := context.Background()
 		dir := t.TempDir()
