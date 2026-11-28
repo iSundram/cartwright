@@ -1,0 +1,21 @@
+Live dashboard + chaos injection proof (2026-11-28, iSundram)
+
+$ go run ./cmd/cartwright lab --addr :8096
+$ curl -X POST http://127.0.0.1:8096/api/run \
+    -d '{"trigger":"examples/weekly_shop.txt","world":"http"}'
+{"accepted":true}
+
+$ curl -X POST http://127.0.0.1:8096/api/chaos \
+    -d '{"fail_rate":30,"latency_ms":5}'
+{"fail_first":0,"fail_rate":30,"latency_ms":5,"seen":1949}
+
+Dashboard state after the run:
+  events   139
+  lab-run  examples/weekly_shop.txt (http)
+  tool-error  {"error":"chaos: injected 503"}
+  lab-result  halted, 3 selections, USD10.26
+
+$ curl -X POST http://127.0.0.1:8096/api/chaos -d '{"fail_rate":0,"latency_ms":0}'
+
+The dependency was broken mid-run; retries absorbed the failure, the agent
+completed the same basket and stopped at checkout.

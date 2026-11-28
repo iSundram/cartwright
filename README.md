@@ -114,7 +114,7 @@ go run ./cmd/cartwright lab --addr :8080
 
 Starts the live dashboard with a trigger selector, a world selector and a **RUN AGENT** button. A judge can pick `examples/mail_shop.eml`, press Run, watch every step stream in real time, press STOP EVERYTHING mid-run, then read the resulting trace in `traces/lab/`.
 
-The dashboard also has **INJECT 30% 503** and **CLEAR CHAOS** buttons: they proxy to the sandbox's `POST /chaos`, so a judge can break the dependency while an agent is running and watch retries, circuit breaking and clean halting live.
+The dashboard also has **INJECT 30% 503** and **CLEAR CHAOS** buttons: they proxy to the sandbox's `POST /chaos`, so a judge can break the dependency while an agent is running and watch retries, circuit breaking and clean halting live. A recorded run is in `traces/demo/live-chaos.txt`: one injected 503, same final basket, clean stop.
 
 ![Live lab dashboard](docs/lab-dashboard.png)
 
