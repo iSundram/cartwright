@@ -68,6 +68,6 @@ What we assume, who attacks, and which control stops them. Every control is code
 - `go test ./... -race` — unit, integration, trap, resilience and privilege-escalation tests (`tests/escalation_test.go` attacks the real registry choke point).
 - `go test ./tests -run '^$' -fuzz FuzzScrub -fuzztime 30s` — sanitizer fuzzing.
 - `cartwright trap` — 18 hostile cases with named expectations, 18/18 pass.
-- `cartwright verify --strict` — 10 trace invariants.
+- `cartwright verify --strict` — 11 trace invariants.
 - `cartwright replay --execute` — deterministic action-sequence hash comparison.
 - `traces/demo/{run,killswitch,cdp}.jsonl` — real receipts, including a mid-run halt and a real Chromium run.
