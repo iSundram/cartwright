@@ -298,7 +298,7 @@ func TestApprovalPacketAtCheckout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("approval packet missing: %v", err)
 	}
-	for _, want := range []string{"\"total_cents\": 1026", "\"supplier\": \"freshmart\"", "No payment tool exists", "\"trace_head\""} {
+	for _, want := range []string{"\"total_cents\": 1026", "\"freshmart\"", "No payment tool exists", "\"trace_head\""} {
 		if !strings.Contains(string(b), want) {
 			t.Fatalf("packet missing %q", want)
 		}

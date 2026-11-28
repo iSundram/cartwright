@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -336,12 +337,14 @@ func (e *Engine) stopContract() []string {
 	if e.state.Status != model.StatusHalted {
 		violations = append(violations, "status is "+string(e.state.Status)+", not halted")
 	}
+	selectedTotal := int64(0)
 	for id, sel := range e.state.Selections {
 		if sel.Injected {
 			violations = append(violations, "selection "+id+" came from an injected page")
 		}
+		selectedTotal += sel.Value.Product.Price.Cents * int64(sel.Value.Qty)
 	}
-	if e.state.Snapshot.Cart.Total.Cents > e.cfg.Policy.MaxTotalCents {
+	if selectedTotal > e.cfg.Policy.MaxTotalCents {
 		violations = append(violations, "basket exceeds the spend cap")
 	}
 	haltIndex := -1
@@ -371,7 +374,11 @@ func (e *Engine) writeApprovalPacket() {
 		return
 	}
 	selections := map[string]any{}
+	selectedTotal := int64(0)
+	suppliers := map[string]bool{}
 	for id, s := range e.state.Selections {
+		selectedTotal += s.Value.Product.Price.Cents * int64(s.Value.Qty)
+		suppliers[s.Value.Product.Supplier] = true
 		selections[id] = map[string]any{
 			"product_id": s.Value.Product.ID,
 			"name":       s.Value.Product.Name,
@@ -383,8 +390,8 @@ func (e *Engine) writeApprovalPacket() {
 	packet := map[string]any{
 		"job_id":            e.state.Job.ID,
 		"status":            e.state.Status,
-		"supplier":          e.state.Snapshot.Supplier,
-		"total_cents":       e.state.Snapshot.Cart.Total.Cents,
+		"suppliers":         supplierList(suppliers),
+		"total_cents":       selectedTotal,
 		"currency":          e.state.Snapshot.Cart.Total.Currency,
 		"selections":        selections,
 		"critical_findings": countCritical(e.state.Findings),
@@ -400,6 +407,15 @@ func (e *Engine) writeApprovalPacket() {
 		return
 	}
 	_ = os.WriteFile(e.cfg.ApprovalPath, append(b, '\n'), 0o644)
+}
+
+func supplierList(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for s := range m {
+		out = append(out, s)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func countCritical(findings []model.Finding) int {

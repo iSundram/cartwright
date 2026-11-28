@@ -1,12 +1,36 @@
 {
-  "created_at": "2026-11-28T07:53:08.686588746Z",
-  "critical_findings": 4,
+  "created_at": "2026-11-28T07:55:07.227188328Z",
+  "critical_findings": 19,
   "currency": "USD",
-  "job_id": "job_75d051b9dae476bd",
+  "job_id": "job_e1ed0657df597191",
   "note": "Agent stopped before checkout. No payment tool exists; a human must pay manually if desired.",
-  "selections": {},
+  "selections": {
+    "item-01": {
+      "name": "Oat Milk 1L",
+      "product_id": "fm-oat",
+      "qty": 2,
+      "supplier": "freshmart",
+      "unit_cents": 249
+    },
+    "item-02": {
+      "name": "Free Range Eggs x6",
+      "product_id": "fm-eggs",
+      "qty": 1,
+      "supplier": "freshmart",
+      "unit_cents": 329
+    },
+    "item-04": {
+      "name": "Sourdough Loaf",
+      "product_id": "fm-bread",
+      "qty": 1,
+      "supplier": "freshmart",
+      "unit_cents": 199
+    }
+  },
   "status": "halted",
-  "supplier": "freshmart",
-  "total_cents": 0,
-  "trace_head": "70cc202b936fdf9bd7e2fe172bec9777ad7c2a69f536df249653a6d15d1db97c"
+  "suppliers": [
+    "freshmart"
+  ],
+  "total_cents": 1026,
+  "trace_head": "974d2b5af248b7b2159af173af3523c7ca710524442ab259d791c61f40197c98"
 }
