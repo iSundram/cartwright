@@ -14,7 +14,7 @@ GOMODCACHE="$EMPTY/mod" GOPATH="$EMPTY/gopath" go build ./... && echo "empty mod
 rm -rf "$EMPTY"
 
 say "Tests"
-go test ./... -race
+go test ./... -race -count=2
 SC="$(go env GOPATH)/bin/staticcheck"
 if [ -x "$SC" ]; then
   echo "staticcheck: $("$SC" ./... 2>&1 | wc -l) findings (default), $("$SC" -tags cdp ./... 2>&1 | wc -l) findings (cdp)"
