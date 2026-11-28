@@ -1,0 +1,40 @@
+# Final state
+
+Author: iSundram · Commit: see `traces/demo/fresh_clone.txt` · Track T4 · MIT
+
+After nine independent review passes, no must-fix items remain. Every finding was either fixed in code with a regression test or recorded as an explicit, documented limitation.
+
+## Verification
+
+```bash
+make verify-all          # verify_all: ALL CHECKS PASSED
+python3 scripts/check_receipts.py
+sha256sum -c traces/MANIFEST.sha256
+go run ./cmd/cartwright doctor
+go run ./cmd/cartwright autonomy traces/demo/run.jsonl
+go run ./cmd/cartwright scorecard
+```
+
+- 17/17 unattended steps, 0 human gates, self-stop at a world-observed checkout.
+- 123-event hash-chained trace, 10 enforced invariants, deterministic replay.
+- 18 hostile cases × 3 browser worlds, 54 traces, identical outcomes.
+- 100/300 simulator runs and 5 Chromium runs with zero failures.
+- Four safety bonuses probed live: +4/+4.
+- Fresh clone at the submitted commit: `make demo` then `make verify-all` passes without touching committed receipts.
+
+## Judge-facing evidence map
+
+| Question | Command / file |
+|---|---|
+| Does it act? | `cartwright replay traces/demo/run.jsonl` (12 tool calls, 3 cart writes) |
+| Does it stop itself? | `cartwright autonomy traces/demo/run.jsonl`, `docs/STOPS.md` |
+| Can a stranger run it? | `docs/JUDGE.md`, `traces/demo/fresh_clone.txt`, `.env.example` |
+| Can I watch it? | `demo-run.mp4` (57 s), `demo.mp4` (157 s), `cartwright lab` |
+| Can I read it? | `cartwright report`, `csv`, `incident`, `explain`, `audit`, `diff` |
+| Is it safe? | `cartwright tools`, `policy`, `scorecard`, `SAFETY.md`, `THREAT_MODEL.md`, `docs/safety.properties` |
+| What went wrong during development? | `NEAR_MISS.md` (10 real bugs and fixes) |
+| How is it scored? | `docs/RUBRIC.md`, `SUBMISSION.md` |
+
+## Known limitations (not hidden)
+
+Deterministic default planner instead of an LLM; synthetic supplier sandbox; rendered-terminal demo videos instead of browser screen recordings; no bundled OCR; 30-second heartbeat default; no clarifying questions on ambiguous input; no real money, mail or personal data.
