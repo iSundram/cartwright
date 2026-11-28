@@ -59,6 +59,8 @@ func main() {
 		err = reportCmd(os.Args[2:])
 	case "compare":
 		err = compareCmd(os.Args[2:])
+	case "audit":
+		err = auditCmd(os.Args[2:])
 	case "serve":
 		err = serveCmd(ctx, os.Args[2:])
 	case "lab":
@@ -95,6 +97,7 @@ func usage() {
   cartwright speak [--out FILE.wav] TRACE
   cartwright report [--out FILE.html] TRACE
   cartwright compare TRACE_A TRACE_B
+  cartwright audit TRACE [TRACE...]
 
 run flags:
   --fixtures DIR     supplier fixture directory (default: built-in)
@@ -649,6 +652,35 @@ func short(s string) string {
 		return s[:12]
 	}
 	return s
+}
+
+func auditCmd(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: cartwright audit TRACE [TRACE...]")
+	}
+	failed := 0
+	for _, path := range args {
+		violations, err := verify.Invariants(path)
+		if err != nil {
+			fmt.Printf("FAIL %s: %v\n", path, err)
+			failed++
+			continue
+		}
+		if len(violations) == 0 {
+			fmt.Printf("PASS %s\n", path)
+			continue
+		}
+		fmt.Printf("FAIL %s: %d violations\n", path, len(violations))
+		for _, v := range violations {
+			fmt.Println("  ", verify.String(v))
+		}
+		failed++
+	}
+	fmt.Printf("audit: %d passed, %d failed\n", len(args)-failed, failed)
+	if failed > 0 {
+		return fmt.Errorf("%d traces failed audit", failed)
+	}
+	return nil
 }
 
 func compareCmd(args []string) error {
