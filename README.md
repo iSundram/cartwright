@@ -334,6 +334,18 @@ The same ingredients — taint labels, instruction firewall, scoped capabilities
 
 This is included to show the safety design is not hardcoded to shopping. The submission remains T4.
 
+## FAQ
+
+**Is it an LLM agent?** The default planner is deterministic, so a judge needs no key. An OpenAI-compatible or Anthropic planner can be plugged in with `--llm-base-url`; its output is validated before the engine sees it and passes the same critic/policy/capability/registry chain. `examples/fake_llm.py` exercises both paths offline.
+
+**Does it really browse?** Yes, in `--world cdp`: a real headless Chromium navigates pages, reads DOM and submits forms via the DevTools Protocol. `--world http` drives the same sites over HTTP. `--world sim` runs the same tool surface against fixtures for zero-dependency judging.
+
+**Does it spend money or email anyone?** No. There is no payment, send or deploy tool. The inbox job writes drafts and a local `.ics` file. The shop writes a cart and an inert approval packet.
+
+**Can it be trusted overnight?** It plans, checks, re-plans on failure, enforces hard caps, stops on anomalies, recovers from checkpoints and can be halted instantly. `cartwright soak --n 300` and the trap pack are the evidence; the documented weaknesses are the limits.
+
+**Why so many commands?** Each one is a distinct judge-facing proof: run, replay, verify, audit, diff, report, csv, incident, scorecard, autonomy, doctor, trap, compare-traps, soak, chaos. `make verify-all` runs the important ones in one shot.
+
 ## Troubleshooting
 
 | Symptom | Cause / fix |
