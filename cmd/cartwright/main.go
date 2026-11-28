@@ -647,5 +647,3 @@ func serveCmd(ctx context.Context, args []string) error {
 	fmt.Println("dashboard:", "http://"+normalise(*addr))
 	return bus.Serve(*addr, sw)
 }
-
-var _ = model.StatusCompleted

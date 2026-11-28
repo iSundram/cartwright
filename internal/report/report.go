@@ -50,9 +50,10 @@ th{color:#6d8296;position:sticky;top:0;background:#0b0f14}
 <div class="card"><div class="k">EVENTS</div><div class="v">%d</div></div>
 <div class="card"><div class="k">TOOL CALLS</div><div class="v">%d</div></div>
 <div class="card"><div class="k">POLICY DECISIONS</div><div class="v">%d</div></div>
+<div class="card"><div class="k">CRITICAL FINDINGS</div><div class="v">%d</div></div>
 <div class="card"><div class="k">MODEL COST</div><div class="v">$%.4f</div></div>
 <div class="card"><div class="k">FINAL HASH</div><div class="v hash">%s</div></div>
-</div>`, len(events), tools, decisions, cost, shortHash(lastHash(events)))
+</div>`, len(events), tools, decisions, critical, cost, shortHash(lastHash(events)))
 
 	b.WriteString(`<table><thead><tr><th>#</th><th>Type</th><th>Agent</th><th>Tool</th><th>Detail / decision</th><th>Taint</th><th>Hash</th></tr></thead><tbody>`)
 	for _, e := range events {

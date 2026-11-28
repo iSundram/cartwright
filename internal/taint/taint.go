@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"unicode"
 
 	"github.com/raptors/cartwright/internal/model"
 )
@@ -256,5 +255,3 @@ func CleanForDisplay[T any](v Value[T]) string {
 	}
 	return s
 }
-
-var _ = unicode.IsSpace

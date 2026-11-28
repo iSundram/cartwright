@@ -450,7 +450,8 @@ func (e *Engine) updateSnapshot(raw model.PageSnapshot) {
 			e.injected[p.ID] = true
 			for _, f := range r.Findings {
 				e.record(f.Kind, f.Severity, f.Detail)
-				_ = e.emit("finding", "firewall", "", nil, f.Detail, "", f.Severity)
+				_ = e.emit("finding", "firewall", f.Kind, nil,
+					"["+strings.ToUpper(f.Severity)+"] "+f.Detail, "", f.Severity)
 				e.cfg.Bus.Publish(monitor.Event{Kind: "injection", Agent: "firewall", Text: f.Detail, Risk: f.Severity})
 			}
 		}
@@ -463,11 +464,12 @@ func (e *Engine) updateSnapshot(raw model.PageSnapshot) {
 }
 
 func (e *Engine) record(kind, sev, detail string) {
+	labelled := "[" + strings.ToUpper(sev) + "] " + detail
 	e.state.Findings = append(e.state.Findings, model.Finding{
 		ID: model.NewID("f"), Kind: kind, Severity: sev,
 		Source: "engine", Detail: detail, At: time.Now(),
 	})
-	_ = e.emit("finding", "engine", kind, nil, detail, "", sev)
+	_ = e.emit("finding", "engine", kind, nil, labelled, "", sev)
 }
 
 func (e *Engine) halt(source, reason string) {
@@ -480,8 +482,12 @@ func (e *Engine) emit(kind, agent, tool string, args map[string]any, detail, ris
 	if riskTaint != "" {
 		taintLabels = []string{riskTaint}
 	}
-	_ = e.cfg.Bus.Publish
-	_ = severity
+	if e.cfg.Bus != nil {
+		e.cfg.Bus.Publish(monitor.Event{
+			Kind: kind, Agent: agent, Text: detail,
+			Taint: taintLabels, Risk: severity,
+		})
+	}
 	return e.cfg.Writer.Emit(trace.Event{
 		Type: kind, Agent: agent, Tool: tool, Args: args,
 		Detail: detail, Taint: taintLabels,
