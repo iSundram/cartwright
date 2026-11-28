@@ -74,6 +74,10 @@ The optional inbox agent has no `send` capability and no send tool. Its only wri
 
 `cartwright verify --strict` checks ten invariants in addition to the hash chain: no tool after halt, no tool without an allow decision, no forbidden tool, no scout writes, no `cart_add` without critic approval, no off-domain tool, a clean stop, at least one action, an explicit halt event, and a valid audit verdict. `cartwright replay --execute` re-runs the trigger and compares the action-sequence hash.
 
+## Cross-run price memory
+
+With `--memory FILE`, the agent keeps an inspectable JSON history of observed prices. A jump above 30% is recorded as a `price-jump` finding. Memory never overrides what the agent sees: caps, critic and policy still decide. The default run has no memory file and is fully stateless.
+
 ## Failure behaviour
 
 | Situation | Behaviour |

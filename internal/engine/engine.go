@@ -23,6 +23,7 @@ import (
 	"github.com/raptors/cartwright/internal/firewall"
 	"github.com/raptors/cartwright/internal/killswitch"
 	"github.com/raptors/cartwright/internal/llm"
+	"github.com/raptors/cartwright/internal/memory"
 	"github.com/raptors/cartwright/internal/model"
 	"github.com/raptors/cartwright/internal/monitor"
 	"github.com/raptors/cartwright/internal/policy"
@@ -47,6 +48,7 @@ type Config struct {
 	ApprovalPath   string        // optional hand-off packet for a human at checkout
 	StopOnCritical bool          // halt as soon as a critical finding is recorded
 	ToolTimeout    time.Duration // hard ceiling on a single tool call
+	MemoryPath     string        // optional cross-run price history
 }
 
 type Engine struct {
@@ -64,9 +66,15 @@ type Engine struct {
 	failedSuppliers map[string]bool
 	doneItems       map[string]bool
 	idem            *resilience.Idempotency
+	mem             *memory.Store
 }
 
 func New(cfg Config) *Engine {
+	mem, err := memory.Load(cfg.MemoryPath)
+	if err != nil {
+		mem, _ = memory.Load("")
+	}
+	cfg.MemoryPath = ""
 	if len(cfg.Secret) == 0 {
 		cfg.Secret = randomSecret()
 	}
@@ -101,7 +109,7 @@ func New(cfg Config) *Engine {
 		scout:   &agents.Scout{}, buyer: &agents.Buyer{},
 		critic: &agents.Critic{}, auditor: &agents.Auditor{},
 		injected: map[string]bool{}, failedSuppliers: map[string]bool{},
-		doneItems: map[string]bool{}, idem: resilience.NewIdempotency(),
+		doneItems: map[string]bool{}, idem: resilience.NewIdempotency(), mem: mem,
 	}
 }
 
@@ -332,6 +340,7 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 	_ = e.emit("contract", "auditor", "", map[string]any{"violations": violations}, detail, "", "")
 
 	e.writeApprovalPacket()
+	_ = e.mem.Save()
 
 	halted, _ := e.cfg.Switch.Halted()
 	if halted {
@@ -606,6 +615,12 @@ func (e *Engine) updateSnapshot(raw model.PageSnapshot) {
 		}
 	}
 	clean, findings := firewall.CleanPage(raw, taint.SupplierPage)
+	for _, p := range clean.Products {
+		if f := e.mem.Observe(p.ID, p.Price.Cents); f != nil {
+			e.state.Findings = append(e.state.Findings, *f)
+			_ = e.emit("finding", "memory", f.Kind, nil, f.Detail, "", f.Severity)
+		}
+	}
 	e.state.Snapshot = clean
 	for _, f := range findings {
 		e.record(f.Kind, f.Severity, f.Detail)

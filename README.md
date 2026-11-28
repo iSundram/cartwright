@@ -239,6 +239,15 @@ go test ./tests -run '^$' -fuzz FuzzPolicyNeverAllowsForbidden -fuzztime 30s
 go test ./tests -run '^$' -fuzz FuzzCapabilityDomainMatching -fuzztime 30s
 ```
 
+## Cross-run price memory
+
+```bash
+go run ./cmd/cartwright run --input examples/weekly_shop.txt \
+  --memory traces/demo/prices.json --out /tmp/memory.jsonl
+```
+
+Each run persists observed prices. A jump above 30% becomes a `price-jump` finding on the next run. Memory is detection only — it never changes the caps, the critic's decision or the chosen product. The default run stays stateless.
+
 ## Optional hosted LLM planner
 
 The deterministic planner is the default. To use an OpenAI-compatible endpoint:
