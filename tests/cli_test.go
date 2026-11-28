@@ -17,6 +17,20 @@ func cli(args ...string) (string, error) {
 	return string(out), err
 }
 
+func TestCLIRunJSONSummary(t *testing.T) {
+	out, err := cli("run", "--input", "examples/weekly_shop.txt", "--json", "--out", filepath.Join(t.TempDir(), "run.jsonl"))
+	if err != nil {
+		t.Fatalf("run failed: %v\n%s", err, out)
+	}
+	var summary map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &summary); err != nil {
+		t.Fatalf("not JSON: %v\n%s", err, out)
+	}
+	if summary["status"] != "halted" || summary["total_cents"] != float64(1026) {
+		t.Fatalf("bad summary: %+v", summary)
+	}
+}
+
 func TestApprovalReceiptReferencesPacketHash(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "signed.json")
 	output, err := cli("approve", "--by", "iSundram", "--out", out, "traces/demo/approval.json")
