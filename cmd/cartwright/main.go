@@ -292,9 +292,14 @@ func run(ctx context.Context, args []string) error {
 		CheckpointPath: *checkpoint,
 	})
 
+	policyBytes, _ := json.Marshal(pol)
+	policySum := sha256.Sum256(policyBytes)
 	_ = tw.Emit(trace.Event{
 		Type: "input", Agent: "adapter",
-		Args:   map[string]any{"path": *input, "world": *worldKind, "source": string(src)},
+		Args: map[string]any{
+			"path": *input, "world": *worldKind, "source": string(src),
+			"policy_hash": hex.EncodeToString(policySum[:]), "planner": *plannerLabel,
+		},
 		Detail: fmt.Sprintf("%s from %s, %d items", *input, src, len(job.Items)),
 	})
 	for _, f := range findings {
