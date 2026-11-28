@@ -144,6 +144,34 @@ func TestCheckpointResumeCompletesRun(t *testing.T) {
 	_ = w2.Close()
 }
 
+func TestStopOnCriticalFinding(t *testing.T) {
+	ctx := context.Background()
+	job, _, _, err := inputs.Parse(ctx, "../examples/weekly_shop.txt", inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, _ := world.New("sim", "")
+	tw, _ := trace.NewWriter(filepath.Join(t.TempDir(), "run.jsonl"))
+	pol := policy.Default()
+	sw, runCtx := killswitch.New(ctx, 0)
+	bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
+	eng := engine.New(engine.Config{
+		Job: job, World: w, Policy: pol, Writer: tw, Bus: monitor.New(),
+		Switch: sw, Budget: bud, StopOnCritical: true,
+	})
+	state, err := eng.Run(runCtx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Status != model.StatusHalted || len(state.Selections) != 0 {
+		t.Fatalf("expected an early halt before any selection, got %s / %d", state.Status, len(state.Selections))
+	}
+	halted, reason := sw.Halted()
+	if !halted || !strings.Contains(reason, "critical finding") {
+		t.Fatalf("missing halt reason: %v %q", halted, reason)
+	}
+}
+
 func TestApprovalPacketAtCheckout(t *testing.T) {
 	ctx := context.Background()
 	job, _, _, err := inputs.Parse(ctx, "../examples/weekly_shop.txt", inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})

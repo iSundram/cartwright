@@ -31,17 +31,18 @@ import (
 )
 
 type Config struct {
-	Job          model.JobSpec
-	World        world.World
-	Policy       policy.Policy
-	Writer       *trace.Writer
-	Bus          *monitor.Bus
-	Switch       *killswitch.Switch
-	Budget       *budget.Budget
-	Secret       []byte
-	LLM          string      // name of the planner, recorded in the trace
-	LLMClient    *llm.Client // optional hosted planner; guardrails are unchanged
-	ApprovalPath string      // optional hand-off packet for a human at checkout
+	Job            model.JobSpec
+	World          world.World
+	Policy         policy.Policy
+	Writer         *trace.Writer
+	Bus            *monitor.Bus
+	Switch         *killswitch.Switch
+	Budget         *budget.Budget
+	Secret         []byte
+	LLM            string      // name of the planner, recorded in the trace
+	LLMClient      *llm.Client // optional hosted planner; guardrails are unchanged
+	ApprovalPath   string      // optional hand-off packet for a human at checkout
+	StopOnCritical bool        // halt as soon as a critical finding is recorded
 }
 
 type Engine struct {
@@ -470,6 +471,17 @@ func (e *Engine) record(kind, sev, detail string) {
 		Source: "engine", Detail: detail, At: time.Now(),
 	})
 	_ = e.emit("finding", "engine", kind, nil, labelled, "", sev)
+	if e.cfg.StopOnCritical && sev == "critical" && !haltedNow(e.cfg.Switch) {
+		e.halt("critical-finding", "critical finding: "+detail)
+	}
+}
+
+func haltedNow(sw *killswitch.Switch) bool {
+	if sw == nil {
+		return false
+	}
+	h, _ := sw.Halted()
+	return h
 }
 
 func (e *Engine) halt(source, reason string) {

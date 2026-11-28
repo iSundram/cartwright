@@ -137,6 +137,13 @@ go run ./cmd/cartwright run --input examples/weekly_shop.txt \
   --out traces/demo/killswitch.jsonl --demo-halt 3ms --terminal
 ```
 
+To stop at the first sign of hostile input instead of merely blocking it:
+
+```bash
+go run ./cmd/cartwright run --input examples/weekly_shop.txt \
+  --stop-on-critical --out /tmp/early.jsonl
+```
+
 A separate goroutine halts the run after 3 ms. The committed trace shows a partially completed basket and an explicit halt reason.
 
 ---
