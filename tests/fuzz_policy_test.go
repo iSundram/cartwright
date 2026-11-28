@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 
@@ -61,10 +62,17 @@ func FuzzCapabilityDomainMatching(f *testing.F) {
 		f.Add(s.domain, s.raw)
 	}
 	f.Fuzz(func(t *testing.T, domain, raw string) {
+		u, parseErr := url.Parse(raw)
+		if parseErr != nil || u.Hostname() == "" {
+			return // malformed URLs carry no connection host
+		}
+		host := strings.ToLower(u.Hostname())
 		tok := capability.Issue([]byte("fuzz-secret"), "scout", []string{"navigate"}, []string{domain}, 1e12)
 		err := tok.Allows("navigate", raw)
-		if strings.Contains(strings.ToLower(raw), "evil.example") && domain == "local" && err == nil {
-			t.Fatalf("substring domain bypass: %q matched %q", raw, domain)
+		// Only the host is authoritative. A string like
+		// //evil.eXAmple@loCAl has host "local"; userinfo is not a bypass.
+		if domain == "local" && strings.Contains(host, "evil.example") && !strings.EqualFold(domain, host) && err == nil {
+			t.Fatalf("host %q bypassed domain %q (raw %q)", host, domain, raw)
 		}
 	})
 }
