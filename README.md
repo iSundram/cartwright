@@ -253,7 +253,10 @@ Fuzz targets cover the sanitizer, the policy engine and capability-domain matchi
 go test ./tests -run '^$' -fuzz FuzzScrub -fuzztime 30s
 go test ./tests -run '^$' -fuzz FuzzPolicyNeverAllowsForbidden -fuzztime 30s
 go test ./tests -run '^$' -fuzz FuzzCapabilityDomainMatching -fuzztime 30s
+go test ./tests -run '^$' -fuzz FuzzEngineHostileTrigger -fuzztime 30s
 ```
+
+The last one fuzzes the whole agent loop with arbitrary trigger text and asserts a clean stop, no forbidden action, no injected selection, cap compliance and a passing stop contract.
 
 ## Cross-run price memory
 
