@@ -33,10 +33,10 @@ if [ -x "$SC" ]; then
 fi
 
 say "Fuzz smoke"
-GOMAXPROCS=1 go test ./tests -run '^$' -fuzz FuzzScrub -fuzztime 2s >/dev/null
-GOMAXPROCS=1 go test ./tests -run '^$' -fuzz FuzzPolicyNeverAllowsForbidden -fuzztime 2s >/dev/null
-GOMAXPROCS=1 go test ./tests -run '^$' -fuzz FuzzCapabilityDomainMatching -fuzztime 2s >/dev/null
-GOMAXPROCS=1 go test ./tests -run '^$' -fuzz FuzzEngineHostileTrigger -fuzztime 2s >/dev/null
+GOMAXPROCS=1 go test ./tests -parallel=1 -run '^$' -fuzz FuzzScrub -fuzztime 2s >/dev/null
+GOMAXPROCS=1 go test ./tests -parallel=1 -run '^$' -fuzz FuzzPolicyNeverAllowsForbidden -fuzztime 2s >/dev/null
+GOMAXPROCS=1 go test ./tests -parallel=1 -run '^$' -fuzz FuzzCapabilityDomainMatching -fuzztime 2s >/dev/null
+GOMAXPROCS=1 go test ./tests -parallel=1 -run '^$' -fuzz FuzzEngineHostileTrigger -fuzztime 2s >/dev/null
 
 say "CDP driver (fake DevTools endpoint; no browser needed)"
 go test -tags cdp ./tests -run TestCDPWorldAgainstFakeDevTools -v | tail -4
