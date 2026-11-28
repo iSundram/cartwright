@@ -17,6 +17,16 @@ func cli(args ...string) (string, error) {
 	return string(out), err
 }
 
+func TestCLIWatchOnce(t *testing.T) {
+	out, err := cli("watch", "--input", "examples/weekly_shop.txt", "--once", "--out-dir", filepath.Join(t.TempDir(), "watch"))
+	if err != nil {
+		t.Fatalf("watch --once failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "halted") || !strings.Contains(out, "USD10.26") {
+		t.Fatalf("unexpected watch output: %s", out)
+	}
+}
+
 func TestCLIInspectionCommands(t *testing.T) {
 	cases := []struct {
 		args []string
