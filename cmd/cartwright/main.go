@@ -118,6 +118,7 @@ run flags:
   --llm NAME         planner label recorded in the trace
   --llm-base-url URL optional OpenAI-compatible planner endpoint
   --llm-model NAME   model name when --llm-base-url is set
+  --llm-provider P   openai|anthropic (default openai)
   --policy FILE      JSON policy overrides`)
 }
 
@@ -140,6 +141,7 @@ func run(ctx context.Context, args []string) error {
 	plannerLabel := fs.String("llm", "deterministic@cartwright", "planner label")
 	llmBase := fs.String("llm-base-url", "", "OpenAI-compatible base URL (optional)")
 	llmModel := fs.String("llm-model", "gpt-4o-mini", "model name")
+	llmProvider := fs.String("llm-provider", "openai", "openai|anthropic")
 	llmKey := fs.String("llm-key", "", "API key (defaults to CARTWRIGHT_LLM_API_KEY)")
 	policyFile := fs.String("policy", "", "JSON policy overrides")
 	if err := fs.Parse(args); err != nil {
@@ -224,8 +226,12 @@ func run(ctx context.Context, args []string) error {
 		if key == "" {
 			key = os.Getenv("CARTWRIGHT_LLM_API_KEY")
 		}
-		llmClient = llm.New(*llmBase, *llmModel, key)
-		*plannerLabel = *llmModel
+		if strings.EqualFold(*llmProvider, "anthropic") {
+			llmClient = llm.NewAnthropic(*llmBase, *llmModel, key)
+		} else {
+			llmClient = llm.New(*llmBase, *llmModel, key)
+		}
+		*plannerLabel = *llmProvider + "/" + *llmModel
 	}
 	eng := engine.New(engine.Config{
 		Job: job, World: w, Policy: pol, Writer: tw, Bus: bus, Switch: sw,

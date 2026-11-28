@@ -251,6 +251,8 @@ go run ./cmd/cartwright run \
   --out /tmp/llm.jsonl --terminal
 ```
 
+For the Anthropic Messages API, add `--llm-provider anthropic` and use a model name such as `claude-3-5-haiku-latest`. Both providers return a JSON plan that is validated before the engine sees it.
+
 The model returns a JSON plan. Every action is validated against a closed kind allowlist before the engine sees it, then goes through the same critic, policy engine, capability checks and tool registry as the deterministic planner. A forbidden action (`pay`, `click`, `execute_js`, …) is rejected before execution. Model cost is charged against a hard budget and recorded in the trace. Any LLM error falls back to the deterministic plan with a recorded finding.
 
 ---

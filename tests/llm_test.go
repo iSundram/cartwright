@@ -99,6 +99,30 @@ func TestEngineRecordsLLMCostAndForcesHalt(t *testing.T) {
 	}
 }
 
+func TestAnthropicStylePlan(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/messages" {
+			t.Errorf("wrong path %s", r.URL.Path)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"content": []any{map[string]string{
+				"type": "text",
+				"text": `{"actions":[{"kind":"halt","args":{"reason":"done"}}]}`,
+			}},
+			"usage": map[string]int{"input_tokens": 50, "output_tokens": 10},
+		})
+	}))
+	defer srv.Close()
+	c := llm.NewAnthropic(srv.URL, "claude-test", "key")
+	actions, usage, err := c.Plan(context.Background(), "job")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) != 1 || actions[0].Kind != model.ActHalt || usage.PromptTokens != 50 {
+		t.Fatalf("bad anthropic plan: %+v %+v", actions, usage)
+	}
+}
+
 func TestLLMForbiddenActionRejected(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{

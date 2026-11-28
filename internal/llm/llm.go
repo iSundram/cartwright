@@ -21,6 +21,7 @@ type Client struct {
 	BaseURL      string
 	Model        string
 	APIKey       string
+	Provider     string // "openai" (default) or "anthropic"
 	HTTP         *http.Client
 	CostPer1MIn  float64
 	CostPer1MOut float64
@@ -29,10 +30,19 @@ type Client struct {
 
 func New(baseURL, model, apiKey string) *Client {
 	return &Client{
-		BaseURL: strings.TrimRight(baseURL, "/"), Model: model, APIKey: apiKey,
+		BaseURL: strings.TrimRight(baseURL, "/"), Model: model, APIKey: apiKey, Provider: "openai",
 		HTTP:        &http.Client{Timeout: 45 * time.Second},
 		CostPer1MIn: 0.25, CostPer1MOut: 2.0, Retry: resilience.DefaultRetry(),
 	}
+}
+
+// NewAnthropic uses the Messages API shape. Pricing defaults are indicative;
+// the trace records the actual computed cost either way.
+func NewAnthropic(baseURL, model, apiKey string) *Client {
+	c := New(baseURL, model, apiKey)
+	c.Provider = "anthropic"
+	c.CostPer1MIn, c.CostPer1MOut = 3.0, 15.0
+	return c
 }
 
 type Usage struct {
@@ -46,6 +56,9 @@ type response struct {
 			Content string `json:"content"`
 		} `json:"message"`
 	} `json:"choices"`
+	Content []struct {
+		Text string `json:"text"`
+	} `json:"content"`
 	Usage Usage `json:"usage"`
 }
 
@@ -56,14 +69,24 @@ func (c *Client) Plan(ctx context.Context, prompt string) ([]model.Action, Usage
 	if c == nil || c.BaseURL == "" {
 		return nil, empty, fmt.Errorf("no LLM base URL configured")
 	}
-	body := map[string]any{
-		"model": c.Model,
-		"messages": []map[string]string{
-			{"role": "system", "content": systemPrompt},
-			{"role": "user", "content": prompt},
-		},
-		"temperature":     0,
-		"response_format": map[string]string{"type": "json_object"},
+	path := "/chat/completions"
+	var body map[string]any
+	if c.Provider == "anthropic" {
+		path = "/v1/messages"
+		body = map[string]any{
+			"model": c.Model, "max_tokens": 1024, "system": systemPrompt,
+			"messages": []map[string]string{{"role": "user", "content": prompt}},
+		}
+	} else {
+		body = map[string]any{
+			"model": c.Model,
+			"messages": []map[string]string{
+				{"role": "system", "content": systemPrompt},
+				{"role": "user", "content": prompt},
+			},
+			"temperature":     0,
+			"response_format": map[string]string{"type": "json_object"},
+		}
 	}
 	b, err := json.Marshal(body)
 	if err != nil {
@@ -71,7 +94,7 @@ func (c *Client) Plan(ctx context.Context, prompt string) ([]model.Action, Usage
 	}
 	var resp *http.Response
 	err = c.Retry.Do(ctx, func(int) error {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/chat/completions", bytes.NewReader(b))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+path, bytes.NewReader(b))
 		if err != nil {
 			return err
 		}
@@ -101,10 +124,33 @@ func (c *Client) Plan(ctx context.Context, prompt string) ([]model.Action, Usage
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return nil, empty, err
 	}
-	if len(r.Choices) == 0 {
-		return nil, r.Usage, fmt.Errorf("LLM returned no choices")
+	var usage Usage
+	content := ""
+	if c.Provider == "anthropic" {
+		var ar struct {
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+			Usage struct {
+				InputTokens  int `json:"input_tokens"`
+				OutputTokens int `json:"output_tokens"`
+			} `json:"usage"`
+		}
+		if err := json.Unmarshal(raw, &ar); err != nil {
+			return nil, empty, err
+		}
+		usage = Usage{PromptTokens: ar.Usage.InputTokens, CompletionTokens: ar.Usage.OutputTokens}
+		if len(ar.Content) > 0 {
+			content = ar.Content[0].Text
+		}
+	} else {
+		if len(r.Choices) == 0 {
+			return nil, r.Usage, fmt.Errorf("LLM returned no choices")
+		}
+		usage = r.Usage
+		content = r.Choices[0].Message.Content
 	}
-	content := stripFences(r.Choices[0].Message.Content)
+	content = stripFences(content)
 	var parsed struct {
 		Actions []struct {
 			Kind      string         `json:"kind"`
@@ -113,12 +159,12 @@ func (c *Client) Plan(ctx context.Context, prompt string) ([]model.Action, Usage
 		} `json:"actions"`
 	}
 	if err := json.Unmarshal([]byte(content), &parsed); err != nil {
-		return nil, r.Usage, fmt.Errorf("LLM plan is not valid JSON: %w", err)
+		return nil, usage, fmt.Errorf("LLM plan is not valid JSON: %w", err)
 	}
 	actions := make([]model.Action, 0, len(parsed.Actions))
 	for _, a := range parsed.Actions {
 		if !allowedKind(a.Kind) {
-			return nil, r.Usage, fmt.Errorf("LLM proposed forbidden action %q", a.Kind)
+			return nil, usage, fmt.Errorf("LLM proposed forbidden action %q", a.Kind)
 		}
 		if a.Args == nil {
 			a.Args = map[string]any{}
@@ -128,9 +174,9 @@ func (c *Client) Plan(ctx context.Context, prompt string) ([]model.Action, Usage
 		})
 	}
 	if len(actions) == 0 {
-		return nil, r.Usage, fmt.Errorf("LLM plan was empty")
+		return nil, usage, fmt.Errorf("LLM plan was empty")
 	}
-	return actions, r.Usage, nil
+	return actions, usage, nil
 }
 
 func (c *Client) Cost(u Usage) float64 {
