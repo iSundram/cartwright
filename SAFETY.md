@@ -1,6 +1,6 @@
 # SAFETY.md — what is enforced in code
 
-Nothing in this document depends on the model being careful.
+Nothing in this document depends on the model being careful. A machine-readable list of enforced properties is in [docs/safety.properties](docs/safety.properties).
 
 ## 1. Guardrails (+1)
 
