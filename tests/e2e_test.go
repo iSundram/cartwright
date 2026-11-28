@@ -309,6 +309,25 @@ func TestStopOnCriticalFinding(t *testing.T) {
 	}
 }
 
+func TestPriceJumpReceipt(t *testing.T) {
+	events, err := trace.Read("../traces/demo/price-jump.jsonl")
+	if err != nil {
+		t.Skip("price-jump trace not present")
+	}
+	found := false
+	for _, e := range events {
+		if e.Type == "finding" && strings.Contains(e.Detail, "price-jump") == false && strings.Contains(e.Detail, "jumped from") {
+			found = true
+		}
+		if e.Type == "finding" && e.Tool == "price-jump" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("price-jump receipt does not record the detected jump")
+	}
+}
+
 func TestEveryNavigationWasToAKnownSupplier(t *testing.T) {
 	events, err := trace.Read("../traces/demo/run.jsonl")
 	if err != nil {
