@@ -305,9 +305,16 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 
 		decision := e.cfg.Policy.Evaluate(a, e.state, e.registry.Calls(), e.cfg.Budget.Snapshot().CostUSD)
 		e.state.Decisions = append(e.state.Decisions, decision)
+		detail := decision.Rule + fmt.Sprintf(" allowed=%v", decision.Allowed)
+		if e.cfg.Bus != nil {
+			e.cfg.Bus.Publish(monitor.Event{
+				Kind: "decision", Agent: "policy", Text: detail,
+				Risk: map[bool]string{true: "warn", false: ""}[!decision.Allowed],
+			})
+		}
 		_ = e.cfg.Writer.Emit(trace.Event{
 			Type: "decision", Agent: "policy", Tool: a.Kind, Decision: &decision,
-			Detail: decision.Rule + fmt.Sprintf(" allowed=%v", decision.Allowed),
+			Detail: detail,
 		})
 
 		if !decision.Allowed {
