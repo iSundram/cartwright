@@ -39,7 +39,7 @@ trace: traces/demo/run.jsonl
 
 Evidence from a **fresh clone** of the public repo (no cache warmed, no browser, no keys): [`traces/demo/fresh_clone.txt`](traces/demo/fresh_clone.txt).
 
-`status=halted` is the **success** condition: the agent finished the basket and stopped itself before checkout.
+`status=halted` is the **success** condition: the agent finished the basket and stopped itself before checkout. It also writes [`traces/demo/approval.json`](traces/demo/approval.json): supplier, selections, total, critical-finding count and the trace head. That packet grants no authority — there is no payment tool to unlock.
 
 ---
 

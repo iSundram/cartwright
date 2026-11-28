@@ -16,7 +16,7 @@ For the tools that do exist:
 - `stop-at-checkout` — once a page reports checkout, no further action is allowed.
 - `step-budget` / `tool-budget` / `cost-budget` — hard ceilings.
 
-`cart_add` is the only write action and it is reversible; it never spends money.
+`cart_add` is the only write action and it is reversible; it never spends money. At checkout the agent writes an approval packet linking the basket to the trace head. The packet is inert: no tool can consume it to pay, send or deploy.
 
 **Capability tokens** are HMAC-signed with a per-run secret. The scout cannot write. The buyer cannot navigate off-domain. The critic has no token at all. The registry re-checks authority on every call, so a policy engine bug cannot widen access.
 

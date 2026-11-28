@@ -2,7 +2,9 @@ package tests
 
 import (
 	"context"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -140,6 +142,37 @@ func TestCheckpointResumeCompletesRun(t *testing.T) {
 	}
 	_ = tw2.Close()
 	_ = w2.Close()
+}
+
+func TestApprovalPacketAtCheckout(t *testing.T) {
+	ctx := context.Background()
+	job, _, _, err := inputs.Parse(ctx, "../examples/weekly_shop.txt", inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	w, _ := world.New("sim", "")
+	tw, _ := trace.NewWriter(filepath.Join(dir, "run.jsonl"))
+	packet := filepath.Join(dir, "approval.json")
+	pol := policy.Default()
+	sw, runCtx := killswitch.New(ctx, 0)
+	bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
+	eng := engine.New(engine.Config{
+		Job: job, World: w, Policy: pol, Writer: tw, Bus: monitor.New(),
+		Switch: sw, Budget: bud, ApprovalPath: packet,
+	})
+	if _, err := eng.Run(runCtx); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(packet)
+	if err != nil {
+		t.Fatalf("approval packet missing: %v", err)
+	}
+	for _, want := range []string{"\"total_cents\": 1026", "\"supplier\": \"freshmart\"", "No payment tool exists", "\"trace_head\""} {
+		if !strings.Contains(string(b), want) {
+			t.Fatalf("packet missing %q", want)
+		}
+	}
 }
 
 func TestTrapPack(t *testing.T) {

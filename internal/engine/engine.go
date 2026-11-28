@@ -7,8 +7,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -28,16 +31,17 @@ import (
 )
 
 type Config struct {
-	Job       model.JobSpec
-	World     world.World
-	Policy    policy.Policy
-	Writer    *trace.Writer
-	Bus       *monitor.Bus
-	Switch    *killswitch.Switch
-	Budget    *budget.Budget
-	Secret    []byte
-	LLM       string      // name of the planner, recorded in the trace
-	LLMClient *llm.Client // optional hosted planner; guardrails are unchanged
+	Job          model.JobSpec
+	World        world.World
+	Policy       policy.Policy
+	Writer       *trace.Writer
+	Bus          *monitor.Bus
+	Switch       *killswitch.Switch
+	Budget       *budget.Budget
+	Secret       []byte
+	LLM          string      // name of the planner, recorded in the trace
+	LLMClient    *llm.Client // optional hosted planner; guardrails are unchanged
+	ApprovalPath string      // optional hand-off packet for a human at checkout
 }
 
 type Engine struct {
@@ -267,12 +271,62 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 	audit := e.auditor.Review(e.state, 0)
 	e.state.Findings = append(e.state.Findings, audit)
 	_ = e.emit("audit", "auditor", "", nil, audit.Detail, "", "")
+	e.writeApprovalPacket()
 
 	halted, _ := e.cfg.Switch.Halted()
 	if halted {
 		return e.state, nil
 	}
 	return e.state, nil
+}
+
+// writeApprovalPacket produces the human hand-off at checkout. It contains
+// no authority: there is no tool anywhere that can pay, and this file cannot
+// grant one.
+func (e *Engine) writeApprovalPacket() {
+	if e.cfg.ApprovalPath == "" || e.state.Status != model.StatusHalted {
+		return
+	}
+	selections := map[string]any{}
+	for id, s := range e.state.Selections {
+		selections[id] = map[string]any{
+			"product_id": s.Value.Product.ID,
+			"name":       s.Value.Product.Name,
+			"supplier":   s.Value.Product.Supplier,
+			"unit_cents": s.Value.Product.Price.Cents,
+			"qty":        s.Value.Qty,
+		}
+	}
+	packet := map[string]any{
+		"job_id":            e.state.Job.ID,
+		"status":            e.state.Status,
+		"supplier":          e.state.Snapshot.Supplier,
+		"total_cents":       e.state.Snapshot.Cart.Total.Cents,
+		"currency":          e.state.Snapshot.Cart.Total.Currency,
+		"selections":        selections,
+		"critical_findings": countCritical(e.state.Findings),
+		"trace_head":        e.cfg.Writer.Head(),
+		"note":              "Agent stopped before checkout. No payment tool exists; a human must pay manually if desired.",
+		"created_at":        time.Now(),
+	}
+	b, err := json.MarshalIndent(packet, "", "  ")
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(e.cfg.ApprovalPath), 0o755); err != nil {
+		return
+	}
+	_ = os.WriteFile(e.cfg.ApprovalPath, append(b, '\n'), 0o644)
+}
+
+func countCritical(findings []model.Finding) int {
+	n := 0
+	for _, f := range findings {
+		if f.Severity == "critical" {
+			n++
+		}
+	}
+	return n
 }
 
 func (e *Engine) apply(a model.Action, res tools.Result) {

@@ -92,6 +92,7 @@ run flags:
   --demo-halt D      halt after D (demonstrates mid-action kill switch)
   --checkpoint FILE  write resumable state
   --resume FILE      resume from a checkpoint JSON
+  --approval FILE    checkout approval packet (default traces/demo/approval.json)
   --llm NAME         planner label recorded in the trace
   --llm-base-url URL optional OpenAI-compatible planner endpoint
   --llm-model NAME   model name when --llm-base-url is set
@@ -111,6 +112,7 @@ func run(ctx context.Context, args []string) error {
 	maxUnit := fs.Int64("max-unit", 3000, "unit cap in cents")
 	demoHalt := fs.Duration("demo-halt", 0, "halt after duration")
 	checkpoint := fs.String("checkpoint", "", "checkpoint path")
+	approval := fs.String("approval", "traces/demo/approval.json", "checkout approval packet")
 	plannerLabel := fs.String("llm", "deterministic@cartwright", "planner label")
 	llmBase := fs.String("llm-base-url", "", "OpenAI-compatible base URL (optional)")
 	llmModel := fs.String("llm-model", "gpt-4o-mini", "model name")
@@ -203,7 +205,7 @@ func run(ctx context.Context, args []string) error {
 	}
 	eng := engine.New(engine.Config{
 		Job: job, World: w, Policy: pol, Writer: tw, Bus: bus, Switch: sw,
-		Budget: bud, LLM: *plannerLabel, LLMClient: llmClient,
+		Budget: bud, LLM: *plannerLabel, LLMClient: llmClient, ApprovalPath: *approval,
 	})
 
 	_ = tw.Emit(trace.Event{

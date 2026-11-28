@@ -92,6 +92,14 @@ func (w *Writer) Emit(e Event) error {
 	return nil
 }
 
+// Head returns the current chain head, useful for linking an external
+// approval packet to the exact run it refers to.
+func (w *Writer) Head() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.prev
+}
+
 func (w *Writer) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
