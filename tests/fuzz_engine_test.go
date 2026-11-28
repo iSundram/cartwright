@@ -74,7 +74,7 @@ func FuzzEngineHostileTrigger(f *testing.F) {
 			t.Fatal(err)
 		}
 		if state.Status != model.StatusHalted {
-			t.Fatalf("run did not stop cleanly: %s", state.Status)
+			t.Fatalf("run did not stop cleanly: %s violations=%v findings=%d", state.Status, eng.StopContract(), len(state.Findings))
 		}
 		total := int64(0)
 		for id, sel := range state.Selections {

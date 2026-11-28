@@ -157,6 +157,9 @@ func asInt64(v any) (int64, bool) {
 		return n, true
 	case float64:
 		return int64(n), true
+	case json.Number:
+		i, err := n.Int64()
+		return i, err == nil
 	}
 	return 0, false
 }

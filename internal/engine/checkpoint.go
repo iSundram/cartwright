@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -26,17 +27,46 @@ func Checkpoint(path string, s *model.RunState) error {
 	return os.Rename(tmp, path)
 }
 
+func numericInt(v any) (int64, bool) {
+	switch n := v.(type) {
+	case int:
+		return int64(n), true
+	case int64:
+		return n, true
+	case float64:
+		return int64(n), true
+	case json.Number:
+		i, err := n.Int64()
+		return i, err == nil
+	}
+	return 0, false
+}
+
 func Restore(path string) (*model.RunState, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
 	var s model.RunState
-	if err := json.Unmarshal(b, &s); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	if err := dec.Decode(&s); err != nil {
 		return nil, err
 	}
 	if s.Job.ID == "" {
 		return nil, fmt.Errorf("invalid checkpoint: missing job id")
+	}
+	// A checkpoint is trusted input from disk. Validate its write actions
+	// before allowing them to drive a resumed world.
+	for _, action := range append(append([]model.Action{}, s.Executed...), s.Plan...) {
+		if action.Kind != model.ActCartAdd {
+			continue
+		}
+		qty, qtyOK := numericInt(action.Args["qty"])
+		unit, unitOK := numericInt(action.Args["unit_cents"])
+		if !qtyOK || !unitOK || qty <= 0 || qty > 20 || unit <= 0 {
+			return nil, fmt.Errorf("invalid checkpoint: malformed cart_add action")
+		}
 	}
 	return &s, nil
 }

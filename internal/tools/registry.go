@@ -5,6 +5,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"sync"
@@ -17,8 +18,9 @@ import (
 )
 
 type Result struct {
-	Data  map[string]any `json:"data"`
-	Taint []string       `json:"taint"`
+	Data     map[string]any `json:"data"`
+	Taint    []string       `json:"taint"`
+	HaltRace bool           `json:"halt_race"`
 }
 
 type ToolFunc func(ctx context.Context, args map[string]any) (Result, error)
@@ -63,6 +65,23 @@ func (r *Registry) Calls() int {
 	return r.calls
 }
 
+func toInt(v any) int {
+	switch n := v.(type) {
+	case int:
+		return n
+	case int64:
+		return int(n)
+	case float64:
+		return int(n)
+	case json.Number:
+		i, err := n.Int64()
+		if err == nil {
+			return int(i)
+		}
+	}
+	return 0
+}
+
 // Execute is the single choke point. Capability checks happen here even if a
 // caller skips the policy engine, so a bug upstream cannot widen authority.
 func (r *Registry) Execute(ctx context.Context, agent, name string, args map[string]any) (Result, error) {
@@ -97,10 +116,11 @@ func (r *Registry) Execute(ctx context.Context, agent, name string, args map[str
 		// A halt during a write cannot undo a mutation that already happened.
 		// Keep the result (so the receipt does not under-report the basket) and
 		// record the race; the loop will stop on the next guard check.
-		if guardErr := r.sw.Guard(ctx); guardErr != nil {
+		if guardErr := r.sw.Guard(ctx); guardErr != nil && t.Write {
+			res.HaltRace = true
 			r.bus.Publish(monitor.Event{
 				Kind: "halt-during-write", Agent: agent,
-				Text: name + " completed while the kill switch engaged", Risk: "warn",
+				Text: name + " completed while the kill switch engaged", Risk: "critical",
 			})
 		}
 	}
@@ -178,7 +198,10 @@ func (r *Registry) RegisterBrowser(w world.World, sw *killswitch.Switch) {
 				return Result{}, err
 			}
 			id, _ := a["product_id"].(string)
-			qty, _ := a["qty"].(int)
+			qty := toInt(a["qty"])
+			if qty <= 0 {
+				return Result{}, fmt.Errorf("cart_add quantity missing or invalid")
+			}
 			snap, err := w.AddToCart(ctx, id, qty)
 			if err != nil {
 				return Result{}, err

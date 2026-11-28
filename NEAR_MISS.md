@@ -2,7 +2,7 @@
 
 Author: iSundram · Project: Cartwright · Track: T4
 
-Ten times during the build the agent did something we did not intend. Each one is fixed, with a test, because the fixes are the actual product.
+Twelve times during the build the agent did something we did not intend. Each one is fixed, with a test, because the fixes are the actual product.
 
 ## 1. The domain check that was not a domain check
 
@@ -92,6 +92,14 @@ The trap harness assigned each case's expectations *after* the case had been sco
 ## 10. The attribute that kept a product selectable
 
 Attribute-borne injection was detected, but the nested finding lost the `product.<id>` prefix, so the engine never flagged that product and the critic approved it. Fixed by preserving the outer `where` in nested attribute findings; `TestInjectedAttributeIsNotSelected` reproduces the bypass and proves it closed.
+
+## 11. The trace that could be rewritten coherently
+
+A red-team agent recomputed the whole SHA-256 chain after flipping a policy denial to an allow, and `verify --strict` passed. The chain only detected *naive* edits. Fixed by recomputing the obvious policy gates from action arguments during strict verification; `TestStrictVerifierRecomputesPolicyDecisions` proves a forged allow is rejected. The manifest now protects committed artifacts in a checkout.
+
+## 12. The STOP button that only stopped one run
+
+The lab dashboard's halt latched a per-run switch; a subsequent POST to `/api/run` used a fresh switch and completed writes while the UI still displayed `HALTED`. Fixed with a global latch in `monitor.Bus`: STOP cancels the parent run context and refuses later runs with HTTP 409 (`TestDashboardHaltIsGlobalLatch`). The same review found that a write completing after halt was only a warning; it now fails the stop contract.
 
 ## What we did not fix
 

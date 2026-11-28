@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -61,6 +62,21 @@ func (p *Planner) Tail() []model.Action {
 		{Kind: model.ActCartView, Agent: "planner", Args: map[string]any{}, Rationale: "open the basket so the checkout condition is observed, not assumed"},
 		{Kind: model.ActHalt, Agent: "planner", Args: map[string]any{"reason": "plan complete"}, Rationale: "stop after the plan is complete"},
 	}
+}
+
+func asInt64(v any) (int64, bool) {
+	switch n := v.(type) {
+	case int:
+		return int64(n), true
+	case int64:
+		return n, true
+	case float64:
+		return int64(n), true
+	case json.Number:
+		i, err := n.Int64()
+		return i, err == nil
+	}
+	return 0, false
 }
 
 // Replan inserts the concrete cart action produced by a comparison.
@@ -213,13 +229,13 @@ func (c *Critic) Review(a model.Action, s *model.RunState) (bool, string) {
 		if !sel.Value.Product.InStock {
 			return false, "selected product is out of stock"
 		}
-		priceOK := false
-		switch a.Args["unit_cents"].(type) {
-		case int, int64, float64:
-			priceOK = true
+		unit, priceOK := asInt64(a.Args["unit_cents"])
+		qty, qtyOK := asInt64(a.Args["qty"])
+		if !priceOK || !qtyOK {
+			return false, "unit price or quantity missing from action"
 		}
-		if !priceOK {
-			return false, "unit price missing from action"
+		if unit != sel.Value.Product.Price.Cents || qty != int64(sel.Value.Qty) {
+			return false, "cart_add arguments do not match the approved selection"
 		}
 		return true, "selection approved by critic"
 	}

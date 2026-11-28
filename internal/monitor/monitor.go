@@ -32,15 +32,44 @@ type Event struct {
 type Runner func(ctx context.Context, trigger, worldKind string) error
 
 type Bus struct {
-	mu     sync.Mutex
-	subs   map[int]chan Event
-	events []Event
-	next   int
-	runner Runner
-	sw     *killswitch.Switch
+	mu          sync.Mutex
+	subs        map[int]chan Event
+	events      []Event
+	next        int
+	runner      Runner
+	sw          *killswitch.Switch
+	latchMu     sync.Mutex
+	latched     bool
+	latchReason string
+	runCtx      context.Context
+	cancelRuns  context.CancelFunc
 }
 
-func New() *Bus { return &Bus{subs: map[int]chan Event{}} }
+func New() *Bus {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Bus{subs: map[int]chan Event{}, runCtx: ctx, cancelRuns: cancel}
+}
+
+// HaltAll latches the dashboard into a stopped state: the current run is
+// cancelled and subsequent runs are refused until the process restarts.
+func (b *Bus) HaltAll(reason string) {
+	b.latchMu.Lock()
+	b.latched = true
+	if b.latchReason == "" {
+		b.latchReason = reason
+	}
+	b.latchMu.Unlock()
+	b.cancelRuns()
+}
+
+func (b *Bus) HaltedAll() (bool, string) {
+	b.latchMu.Lock()
+	defer b.latchMu.Unlock()
+	return b.latched, b.latchReason
+}
+
+// RunContext is the parent for every lab run; it is cancelled by HaltAll.
+func (b *Bus) RunContext() context.Context { return b.runCtx }
 
 func (b *Bus) SetRunner(r Runner) {
 	b.mu.Lock()
@@ -184,6 +213,10 @@ func (b *Bus) ServeOn(l net.Listener, sw *killswitch.Switch) error {
 			http.Error(w, "no runner configured", http.StatusNotImplemented)
 			return
 		}
+		if latched, reason := b.HaltedAll(); latched {
+			http.Error(w, "kill switch latched: "+reason, http.StatusConflict)
+			return
+		}
 		go func() {
 			if err := runner(context.Background(), req.Trigger, req.World); err != nil {
 				b.Publish(Event{Kind: "lab-error", Agent: "lab", Text: err.Error(), Risk: "critical"})
@@ -197,6 +230,7 @@ func (b *Bus) ServeOn(l net.Listener, sw *killswitch.Switch) error {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
+		b.HaltAll("operator pressed the kill switch")
 		b.currentSwitch(sw).Halt("operator pressed the kill switch", "dashboard")
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})

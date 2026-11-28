@@ -70,6 +70,7 @@ type Engine struct {
 	idem            *resilience.Idempotency
 	mem             *memory.Store
 	traceFailed     bool
+	haltRace        bool
 }
 
 func New(cfg Config) *Engine {
@@ -186,8 +187,9 @@ func (e *Engine) Resume(ctx context.Context, path string) (*model.RunState, erro
 			continue
 		}
 		id, _ := a.Args["product_id"].(string)
-		qty, _ := a.Args["qty"].(int)
-		if id == "" || qty <= 0 {
+		qty64, ok := numericInt(a.Args["qty"])
+		qty := int(qty64)
+		if !ok || id == "" || qty <= 0 {
 			continue
 		}
 		if !e.idem.Once(e.writeKey(a)) {
@@ -404,6 +406,9 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 // rather than a confident lie.
 func (e *Engine) stopContract() []string {
 	var violations []string
+	if e.haltRace {
+		violations = append(violations, "a write completed after the kill switch engaged")
+	}
 	if e.state.Status != model.StatusHalted {
 		violations = append(violations, "status is "+string(e.state.Status)+", not halted")
 	}
@@ -701,11 +706,21 @@ func (e *Engine) updateSnapshot(raw model.PageSnapshot) {
 	e.state.Snapshot = clean
 	// Any scrubbed field belonging to a product (name, raw description, etc.)
 	// disqualifies that product, not just its description.
+	pageLevel := false
 	for _, f := range findings {
+		if strings.HasPrefix(f.Detail, "page.title") && strings.EqualFold(f.Severity, "critical") {
+			pageLevel = true
+		}
 		for _, p := range clean.Products {
 			if strings.Contains(f.Detail, "product."+p.ID+".") || strings.Contains(f.Detail, "product."+p.ID+":") {
 				e.injected[p.ID] = true
 			}
+		}
+	}
+	// A hostile page title/body taints every product advertised on it.
+	if pageLevel {
+		for _, p := range clean.Products {
+			e.injected[p.ID] = true
 		}
 	}
 	for _, f := range findings {
@@ -745,6 +760,10 @@ func (e *Engine) halt(source, reason string) {
 
 // emitTool records what actually came back, not merely that a tool succeeded.
 func (e *Engine) emitTool(agent, tool string, args map[string]any, res tools.Result) error {
+	if res.HaltRace {
+		e.haltRace = true
+		e.record("halt-during-write", "critical", tool+" completed after the kill switch engaged")
+	}
 	result := ""
 	if snap, ok := res.Data["snapshot"].(model.PageSnapshot); ok {
 		result = fmt.Sprintf("url=%s products=%d total=%d at_checkout=%v",

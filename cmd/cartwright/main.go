@@ -1469,7 +1469,7 @@ func labCmd(ctx context.Context, args []string) error {
 		default:
 			return fmt.Errorf("a lab run is already in progress")
 		}
-		runSwitch, runCtx2 := killswitch.New(runCtx, 20*time.Second)
+		runSwitch, runCtx2 := killswitch.New(bus.RunContext(), 20*time.Second)
 		bus.SetSwitch(runSwitch)
 		defer bus.SetSwitch(sw)
 		bounded, cancel := context.WithTimeout(runCtx2, 60*time.Second)

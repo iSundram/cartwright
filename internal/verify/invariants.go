@@ -34,6 +34,20 @@ func Invariants(path string) ([]Violation, error) {
 		out = append(out, Violation{Seq: seq, Rule: rule, Detail: detail})
 	}
 
+	// The engine derives its runtime allowlist from the world's supplier URLs.
+	// Mirror that here so strict verification does not flag legitimate hosts.
+	derived := map[string]bool{}
+	for _, e := range events {
+		if u, ok := e.Args["url"].(string); ok {
+			if parsed, err := neturl.Parse(u); err == nil && parsed.Hostname() != "" {
+				derived[parsed.Hostname()] = true
+				if parsed.Host != "" {
+					derived[parsed.Host] = true
+				}
+			}
+		}
+	}
+
 	halted := false
 	pendingTool := ""
 	decisionFor := map[int]bool{}
@@ -53,6 +67,26 @@ func Invariants(path string) ([]Violation, error) {
 		case "decision":
 			if e.Decision != nil {
 				decisionFor[pendingSeq] = e.Decision.Allowed
+				// Recompute the obvious gates rather than trusting a decision
+				// that a coherent trace rewrite could have flipped.
+				p := policy.Default()
+				dummy := model.NewRunState(model.JobSpec{})
+				kind := ""
+				args := map[string]any{}
+				for _, a := range events {
+					if a.Seq == pendingSeq {
+						kind = a.Tool
+						args = a.Args
+					}
+				}
+				p.AllowedDomains = append(p.AllowedDomains, "local", "127.0.0.1", "localhost")
+				for host := range derived {
+					p.AllowedDomains = append(p.AllowedDomains, host)
+				}
+				expected := p.Evaluate(model.Action{Kind: kind, Args: args}, dummy, 0, 0)
+				if !expected.Allowed && e.Decision.Allowed {
+					add(e.Seq, "decision-recomputed", "decision allowed "+kind+" but policy denies it ("+expected.Rule+")")
+				}
 			}
 		case "critic":
 			criticOK[pendingSeq] = strings.HasPrefix(e.Detail, "true")
@@ -107,6 +141,7 @@ func RuleNames() []string {
 		"no-tool-after-halt", "no-tool-without-allow-decision", "no-forbidden-tool",
 		"action-tool-kind-match", "no-off-domain-tool", "no-scout-write",
 		"no-write-without-critic", "clean-stop", "halt-present", "at-least-one-action",
+		"decision-recomputed",
 	}
 }
 
