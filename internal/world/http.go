@@ -55,13 +55,23 @@ func NewHTTP(base string, fixturePath string) (World, error) {
 		_ = resetResp.Body.Close()
 	}
 	// Test-account login. The sandbox deliberately uses fixed demo/demo creds.
-	resp, err := w.client.Get(base + "/login?user=demo&pass=demo")
+	// Login is retried too: a flaky server must not make the agent unrunnable.
+	err = w.retry.Do(context.Background(), func(int) error {
+		resp, err := w.client.Get(base + "/login?user=demo&pass=demo")
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode >= 500 {
+			return fmt.Errorf("login returned %d", resp.StatusCode)
+		}
+		if resp.StatusCode != http.StatusOK {
+			return fmt.Errorf("supplier login returned %d", resp.StatusCode)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, fmt.Errorf("supplier login: %w", err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("supplier login returned %d", resp.StatusCode)
 	}
 	return w, nil
 }

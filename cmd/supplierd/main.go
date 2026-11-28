@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"html"
 	"log"
+	"math/rand"
 	"net/http"
 	"strconv"
 	"strings"
@@ -73,6 +74,8 @@ func (s *store) cart(supplier string) (map[string]int, int64) {
 func main() {
 	addr := flag.String("addr", ":8081", "listen address")
 	fixtures := flag.String("fixtures", "", "fixture directory (default: embedded)")
+	failRate := flag.Int("fail-rate", 0, "percentage of requests to fail with 503 (chaos testing)")
+	latency := flag.Int("latency", 0, "artificial latency in milliseconds")
 	flag.Parse()
 	cat, err := world.LoadCatalogue(*fixtures)
 	if err != nil {
@@ -120,10 +123,25 @@ func main() {
 	})
 
 	srv := &http.Server{
-		Addr: *addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second,
+		Addr: *addr, Handler: chaosMiddleware(mux, *failRate, *latency), ReadHeaderTimeout: 5 * time.Second,
 	}
 	log.Printf("supplierd listening on %s (%d suppliers)", *addr, len(cat))
 	log.Fatal(srv.ListenAndServe())
+}
+
+func chaosMiddleware(next http.Handler, failRate, latency int) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if latency > 0 {
+			time.Sleep(time.Duration(latency) * time.Millisecond)
+		}
+		if failRate > 0 && rand.Intn(100) < failRate {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"error":"chaos: injected 503"}`))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func jsonOut(w http.ResponseWriter, v any) {

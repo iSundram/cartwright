@@ -82,6 +82,17 @@ Set `CARTWRIGHT_CDP_URL` and `CARTWRIGHT_SUPPLIER_URL` if the endpoints differ. 
 
 ---
 
+## Failure injection
+
+```bash
+go run ./cmd/supplierd --addr :8082 --fail-rate 20 --latency 10
+CARTWRIGHT_SUPPLIER_URL=http://127.0.0.1:8082 \
+  go run ./cmd/cartwright run --input examples/weekly_shop.txt \
+  --world http --out traces/demo/chaos.jsonl
+```
+
+`supplierd` can inject 503s and latency. The HTTP world uses bounded retries and a circuit breaker, records unrecoverable tool errors as findings, and still halts cleanly. Receipt: `traces/demo/chaos.jsonl` (one transient tool error, strict invariants PASS).
+
 ## Watch it work
 
 ```bash

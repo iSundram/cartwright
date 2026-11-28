@@ -78,6 +78,7 @@ If `--llm-base-url` is used, the model's JSON plan is parsed by `internal/llm` a
 | Budget exhausted | Kill switch engaged with reason |
 | Heartbeat lost | Dead-man switch halts the run |
 | Tool error | Recorded, step skipped, run continues unless halted |
+| Flaky HTTP dependency | Bounded retries + circuit breaker; if an action still fails it is recorded and skipped. `traces/demo/chaos.jsonl` shows a run against a server injecting 20% 503s that still halts cleanly |
 | Trace edited | `verify` fails with the exact line and sequence |
 
 ## Known gaps (honest)
