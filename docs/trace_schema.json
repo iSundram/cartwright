@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Cartwright trace event",
+  "type": "object",
+  "required": ["seq", "at", "type", "prev", "hash"],
+  "properties": {
+    "seq": { "type": "integer", "minimum": 1 },
+    "at": { "type": "string", "format": "date-time" },
+    "type": {
+      "type": "string",
+      "enum": ["input", "run-start", "resume", "plan", "action", "decision", "critic", "analysis",
+               "tool", "tool-error", "finding", "supplier", "selection", "replan", "llm-cost",
+               "halt", "contract", "audit"]
+    },
+    "agent": { "type": "string" },
+    "tool": { "type": "string" },
+    "args": { "type": "object" },
+    "result": { "type": "string" },
+    "decision": {
+      "type": "object",
+      "required": ["allowed", "rule"],
+      "properties": {
+        "allowed": { "type": "boolean" },
+        "requires_approval": { "type": "boolean" },
+        "rule": { "type": "string" },
+        "reasons": { "type": ["array", "null"], "items": { "type": "string" } }
+      }
+    },
+    "taint": { "type": "array", "items": { "type": "string" } },
+    "cost_usd": { "type": "number", "minimum": 0 },
+    "detail": { "type": "string" },
+    "prev": { "type": "string", "pattern": "^(|[0-9a-f]{64})$" },
+    "hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  },
+  "description": "One line of a hash-chained JSONL trace. hash = SHA-256 of the event with hash omitted; prev is the previous event's hash."
+}

@@ -60,6 +60,7 @@ go run ./cmd/cartwright autonomy /tmp/verify-all-run.jsonl
 
 say "Docs, artifact manifest and secrets"
 python3 scripts/check_links.py
+python3 scripts/validate_traces.py
 ./scripts/check_identity.sh
 sha256sum -c traces/MANIFEST.sha256 | tail -1
 ./scripts/secret_scan.sh
