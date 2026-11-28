@@ -81,6 +81,7 @@ func TestCLIInspectionCommands(t *testing.T) {
 		{[]string{"policy"}, "stop at checkout"},
 		{[]string{"scorecard"}, "+1 PASS"},
 		{[]string{"autonomy", "traces/demo/run.jsonl"}, "16/16"},
+		{[]string{"compare-traps"}, "identical across 3 worlds"},
 	}
 	for _, c := range cases {
 		out, err := cli(c.args...)
