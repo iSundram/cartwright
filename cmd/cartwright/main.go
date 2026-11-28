@@ -102,7 +102,7 @@ func usage() {
   cartwright run    --input FILE --out TRACE [flags]
   cartwright trap   [--trap-dir DIR] [--out FILE] [--world sim|http|cdp]
   cartwright replay [--execute] TRACE
-  cartwright verify [--strict] TRACE
+  cartwright verify [--strict] [--json] TRACE
   cartwright serve  [--addr :8080] [--replay TRACE]
   cartwright lab    [--addr :8080]   interactive run dashboard
   cartwright inbox  [--dir DIR]      second-job demo: local inbox triage
@@ -471,33 +471,58 @@ func actionDigest(events []trace.Event) string {
 
 func verifyCmd(args []string) error {
 	strict := false
-	if len(args) > 0 && args[0] == "--strict" {
-		strict = true
+	asJSON := false
+	for len(args) > 0 && strings.HasPrefix(args[0], "--") {
+		switch args[0] {
+		case "--strict":
+			strict = true
+		case "--json":
+			asJSON = true
+		default:
+			return fmt.Errorf("unknown flag %s", args[0])
+		}
 		args = args[1:]
 	}
 	if len(args) != 1 {
-		return fmt.Errorf("usage: cartwright verify [--strict] TRACE")
+		return fmt.Errorf("usage: cartwright verify [--strict] [--json] TRACE")
 	}
 	events, err := trace.Read(args[0])
 	if err != nil {
 		return err
 	}
-	fmt.Printf("verified %d events, head %s\n", len(events), events[len(events)-1].Hash)
+	result := map[string]any{"events": len(events), "head": events[len(events)-1].Hash, "chain_valid": true}
 	if !strict {
+		if asJSON {
+			b, _ := json.Marshal(result)
+			fmt.Println(string(b))
+			return nil
+		}
+		fmt.Printf("verified %d events, head %s\n", len(events), events[len(events)-1].Hash)
 		return nil
 	}
 	violations, err := verify.Invariants(args[0])
 	if err != nil {
 		return err
 	}
-	if len(violations) == 0 {
-		fmt.Println("invariants: PASS")
-		return nil
+	result["invariants_pass"] = len(violations) == 0
+	result["violations"] = violations
+	if asJSON {
+		b, _ := json.Marshal(result)
+		fmt.Println(string(b))
+	} else {
+		fmt.Printf("verified %d events, head %s\n", len(events), events[len(events)-1].Hash)
+		if len(violations) == 0 {
+			fmt.Println("invariants: PASS")
+		} else {
+			for _, v := range violations {
+				fmt.Println("invariant violation:", verify.String(v))
+			}
+		}
 	}
-	for _, v := range violations {
-		fmt.Println("invariant violation:", verify.String(v))
+	if len(violations) > 0 {
+		return fmt.Errorf("%d invariant violations", len(violations))
 	}
-	return fmt.Errorf("%d invariant violations", len(violations))
+	return nil
 }
 
 func explainCmd(args []string) error {
