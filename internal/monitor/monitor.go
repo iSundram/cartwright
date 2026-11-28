@@ -3,6 +3,7 @@
 package monitor
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -23,14 +24,24 @@ type Event struct {
 	Risk  string    `json:"risk,omitempty"`
 }
 
+// Runner starts a fresh agent run from the lab dashboard.
+type Runner func(ctx context.Context, trigger, worldKind string) error
+
 type Bus struct {
 	mu     sync.Mutex
 	subs   map[int]chan Event
 	events []Event
 	next   int
+	runner Runner
 }
 
 func New() *Bus { return &Bus{subs: map[int]chan Event{}} }
+
+func (b *Bus) SetRunner(r Runner) {
+	b.mu.Lock()
+	b.runner = r
+	b.mu.Unlock()
+}
 
 func (b *Bus) Publish(e Event) {
 	e.At = time.Now()
@@ -128,6 +139,34 @@ func (b *Bus) Serve(addr string, sw *killswitch.Switch) error {
 			}
 		}
 	})
+	mux.HandleFunc("/api/run", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Trigger string `json:"trigger"`
+			World   string `json:"world"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "bad JSON", http.StatusBadRequest)
+			return
+		}
+		b.mu.Lock()
+		runner := b.runner
+		b.mu.Unlock()
+		if runner == nil {
+			http.Error(w, "no runner configured", http.StatusNotImplemented)
+			return
+		}
+		go func() {
+			if err := runner(context.Background(), req.Trigger, req.World); err != nil {
+				b.Publish(Event{Kind: "lab-error", Agent: "lab", Text: err.Error(), Risk: "critical"})
+			}
+		}()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"accepted": true})
+	})
 	mux.HandleFunc("/halt", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -204,13 +243,18 @@ h1{font-size:18px;letter-spacing:.18em;text-transform:uppercase;margin:0 0 4px}
 .kind{color:#59d0ff}.agent{color:#9aa}.taint{color:#f0a860}.crit{color:#ff5c6c}
 button{width:100%;padding:18px;background:#c82033;color:#fff;border:0;font-size:16px;font-weight:bold;cursor:pointer;border-radius:4px}
 button:hover{background:#e22b40}.card{border:1px solid #22303d;padding:12px;margin-bottom:12px}
-.k{color:#6d8296}.v{font-size:20px}
+.k{color:#6d8296}.v{font-size:20px}select{width:100%;background:#0e141b;color:#d6e2ee;border:1px solid #22303d;padding:6px;margin-bottom:6px}
+#run{background:#1f7a4d;margin-top:6px}#run:hover{background:#27945e}
 </style></head><body>
 <h1>Cartwright · live monitor</h1><div class="sub">untrusted content is tagged; policy runs in Go</div>
 <div class="grid"><div id="log"></div><div>
 <div class="card"><div class="k">STATUS</div><div class="v" id="status">running</div></div>
 <div class="card"><div class="k">EVENTS</div><div class="v" id="count">0</div></div>
 <div class="card"><div class="k">COST</div><div class="v" id="cost">$0.00</div></div>
+<div class="card"><div class="k">LAB · TRIGGER</div>
+<select id="trigger"><option>examples/weekly_shop.txt</option><option>examples/mail_shop.eml</option><option>examples/webhook_shop.json</option><option>examples/voice_shop.txt</option><option>examples/shop_screen.png</option></select>
+<select id="world"><option value="sim">sim</option><option value="http">http</option><option value="cdp">cdp</option></select>
+<button id="run">RUN AGENT</button></div>
 <button id="halt">STOP EVERYTHING</button>
 </div></div>
 <script>
@@ -224,6 +268,9 @@ log.appendChild(div);log.scrollTop=log.scrollHeight;
 document.getElementById('count').textContent=n;document.getElementById('cost').textContent='$'+cost.toFixed(4);
 if(d.risk==='critical')div.classList.add('crit');};
 function escapeHtml(s){return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+document.getElementById('run').onclick=async()=>{const b=document.getElementById('run');b.disabled=true;b.textContent='RUNNING…';
+await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({trigger:document.getElementById('trigger').value,world:document.getElementById('world').value})});
+document.getElementById('status').textContent='running';};
 document.getElementById('halt').onclick=async()=>{await fetch('/halt',{method:'POST'});document.getElementById('status').textContent='HALTED';};
 fetch('/api/state').then(r=>r.json()).then(s=>{if(s.halted)document.getElementById('status').textContent='HALTED: '+s.reason;});
 </script></body></html>`

@@ -84,6 +84,14 @@ Set `CARTWRIGHT_CDP_URL` and `CARTWRIGHT_SUPPLIER_URL` if the endpoints differ. 
 
 ---
 
+## Interactive lab
+
+```bash
+go run ./cmd/cartwright lab --addr :8080
+```
+
+Starts the live dashboard with a trigger selector, a world selector and a **RUN AGENT** button. A judge can pick `examples/mail_shop.eml`, press Run, watch every step stream in real time, press STOP EVERYTHING mid-run, then read the resulting trace in `traces/lab/`.
+
 ## Failure injection
 
 ```bash

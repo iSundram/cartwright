@@ -1,3 +1,4 @@
 *.tmp
 .DS_Store
 traces/demo/live.jsonl
+traces/lab/

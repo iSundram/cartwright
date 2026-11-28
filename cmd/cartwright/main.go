@@ -57,6 +57,8 @@ func main() {
 		err = reportCmd(os.Args[2:])
 	case "serve":
 		err = serveCmd(ctx, os.Args[2:])
+	case "lab":
+		err = labCmd(ctx, os.Args[2:])
 	default:
 		usage()
 		os.Exit(2)
@@ -75,6 +77,7 @@ func usage() {
   cartwright replay [--execute] TRACE
   cartwright verify [--strict] TRACE
   cartwright serve  [--addr :8080]
+  cartwright lab    [--addr :8080]   interactive run dashboard
   cartwright explain TRACE [SEQ]
   cartwright speak [--out FILE.wav] TRACE
   cartwright report [--out FILE.html] TRACE
@@ -531,6 +534,59 @@ func speakCmd(args []string) error {
 		return nil
 	}
 	fmt.Println("audio:", *out)
+	return nil
+}
+
+func labCmd(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("lab", flag.ContinueOnError)
+	addr := fs.String("addr", ":8080", "dashboard address")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	sw, _ := killswitch.New(ctx, 0)
+	bus := monitor.New()
+	bus.SetRunner(func(runCtx context.Context, trigger, worldKind string) error {
+		return labRun(runCtx, bus, sw, trigger, worldKind)
+	})
+	bus.Publish(monitor.Event{Kind: "info", Agent: "lab", Text: "lab ready — choose a trigger and press RUN AGENT"})
+	fmt.Println("lab:", "http://"+normalise(*addr))
+	return bus.Serve(*addr, sw)
+}
+
+func labRun(ctx context.Context, bus *monitor.Bus, sw *killswitch.Switch, trigger, worldKind string) error {
+	bus.Publish(monitor.Event{Kind: "lab-run", Agent: "lab", Text: trigger + " (" + worldKind + ")"})
+	job, src, findings, err := inputs.Parse(ctx, trigger, inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
+	if err != nil {
+		return err
+	}
+	w, err := world.New(worldKind, "")
+	if err != nil {
+		return err
+	}
+	defer w.Close()
+	name := "traces/lab/" + fmt.Sprintf("run-%d.jsonl", time.Now().UnixNano())
+	tw, err := trace.NewWriter(name)
+	if err != nil {
+		return err
+	}
+	defer tw.Close()
+	pol := policy.Default()
+	bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
+	eng := engine.New(engine.Config{
+		Job: job, World: w, Policy: pol, Writer: tw, Bus: bus, Switch: sw,
+		Budget: bud, LLM: "deterministic@cartwright",
+	})
+	for _, f := range findings {
+		bus.Publish(monitor.Event{Kind: "finding", Agent: "firewall", Text: f.String(), Risk: f.Severity})
+	}
+	state, err := eng.Run(ctx)
+	if err != nil {
+		return err
+	}
+	bus.Publish(monitor.Event{
+		Kind: "lab-result", Agent: "lab",
+		Text: fmt.Sprintf("%s: %s, %d selections, %s, %s", string(src), state.Status, len(state.Selections), state.Snapshot.Cart.Total, name),
+	})
 	return nil
 }
 
