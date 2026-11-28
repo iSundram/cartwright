@@ -71,6 +71,7 @@ say "Docs, scripts, artifact manifest and secrets"
 python3 -m py_compile examples/fake_llm.py scripts/*.py
 bash -n scripts/*.sh
 python3 scripts/check_links.py
+python3 scripts/validate_json.py
 python3 scripts/validate_traces.py
 ./scripts/check_identity.sh
 sha256sum -c traces/MANIFEST.sha256 | tail -1
