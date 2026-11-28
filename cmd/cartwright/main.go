@@ -64,6 +64,8 @@ func main() {
 		err = auditCmd(os.Args[2:])
 	case "approve":
 		err = approveCmd(os.Args[2:])
+	case "incident":
+		err = incidentCmd(os.Args[2:])
 	case "serve":
 		err = serveCmd(ctx, os.Args[2:])
 	case "lab":
@@ -102,6 +104,7 @@ func usage() {
   cartwright compare TRACE_A TRACE_B
   cartwright audit TRACE [TRACE...]
   cartwright approve [--by NAME] [--out FILE] PACKET
+  cartwright incident [--out FILE.md] TRACE
 
 run flags:
   --fixtures DIR     supplier fixture directory (default: built-in)
@@ -703,6 +706,22 @@ func short(s string) string {
 		return s[:12]
 	}
 	return s
+}
+
+func incidentCmd(args []string) error {
+	fs := flag.NewFlagSet("incident", flag.ContinueOnError)
+	out := fs.String("out", "traces/demo/incident.md", "briefing output")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("usage: cartwright incident [--out FILE.md] TRACE")
+	}
+	if err := report.Incident(fs.Arg(0), *out); err != nil {
+		return err
+	}
+	fmt.Println("incident briefing:", *out)
+	return nil
 }
 
 func approveCmd(args []string) error {

@@ -17,6 +17,21 @@ func cli(args ...string) (string, error) {
 	return string(out), err
 }
 
+func TestCLIIncidentBriefing(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "incident.md")
+	_, err := cli("incident", "--out", out, "traces/demo/run.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "Stop contract: PASS") || !strings.Contains(string(b), "cart_add") {
+		t.Fatalf("bad briefing:\n%s", b)
+	}
+}
+
 func TestCLIRunJSONSummary(t *testing.T) {
 	out, err := cli("run", "--input", "examples/weekly_shop.txt", "--json", "--out", filepath.Join(t.TempDir(), "run.jsonl"))
 	if err != nil {
