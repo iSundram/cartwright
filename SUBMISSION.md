@@ -1,5 +1,7 @@
 # Submission checklist — evidence map
 
+Author: iSundram · Repository: iSundram/cartwright · License: MIT (copyright iSundram)
+
 Every claim below points to something a judge can run or open. No claim rests on the README alone.
 
 ## Track and identity
