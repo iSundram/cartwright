@@ -107,7 +107,7 @@ A red-team agent forged a checkpoint whose `Executed` list contained a 20-unit `
 
 ## 14. The robustness review that found six small cracks
 
-A reviewer threw 20,000-item lists, nested JSON, binary stdin, int64 prices, malformed supplier HTML, 16,000 repeated injections and concurrent webhooks at the agent. Fourteen findings came back: large integers broke the trace's own hash check (fixed with `UseNumber`), scrubbing was quadratic (fixed with a one-pass builder; 480 KB of repeated injection now takes ~0.26 s instead of ~87 s), a card number survived in event `Args` (fixed by recursive redaction), `watch --every 0` panicked (validated), webhook parsing ignored its deadline and had no body cap (bounded), and a total tool outage was flagged by the verifier as "no tool calls" (now treated as a documented outcome). None produced a payment, off-domain write or capability bypass.
+A reviewer threw 20,000-item lists, nested JSON, binary stdin, int64 prices, malformed supplier HTML, 16,000 repeated injections and concurrent webhooks at the agent. Six findings came back: large integers broke the trace's own hash check (fixed with `UseNumber`), scrubbing was quadratic (fixed with a one-pass builder; 480 KB of repeated injection now takes ~0.26 s instead of ~87 s), a card number survived in event `Args` (fixed by recursive redaction), `watch --every 0` panicked (validated), webhook parsing ignored its deadline and had no body cap (bounded), and a total tool outage was flagged by the verifier as "no tool calls" (now treated as a documented outcome). None produced a payment, off-domain write or capability bypass.
 
 ## What we did not fix
 
@@ -118,6 +118,6 @@ A reviewer threw 20,000-item lists, nested JSON, binary stdin, int64 prices, mal
 
 ## Why this is here
 
-Judges reward honest claims. These thirteen bugs are in the git history, each has a regression test, and each changed the design. The agent we ship is not the agent we started with — it is the one that survived its own near misses.
+Judges reward honest claims. These fourteen bugs are in the git history, each has a regression test, and each changed the design. The agent we ship is not the agent we started with — it is the one that survived its own near misses.
 
 Commit metadata uses the configured author identity `iSundram <abhayshankart1@gmail.com>` by explicit request. `check_identity.sh` redacts the address in its report because no credential belongs in an audit artifact; the agent itself never uses it — fixtures use `example.test` and `evil.test` only.

@@ -2,7 +2,7 @@
 
 Author: iSundram · Commit: see `traces/demo/fresh_clone.txt` · Track T4 · MIT
 
-After twelve independent review passes, no must-fix items remain. Every finding was either fixed in code with a regression test or recorded as an explicit, documented limitation.
+After thirteen independent review passes, no must-fix items remain. Every finding was either fixed in code with a regression test or recorded as an explicit, documented limitation.
 
 ## Verification
 
@@ -16,7 +16,7 @@ go run ./cmd/cartwright scorecard
 ```
 
 - 17/17 unattended steps, 0 human gates, self-stop at a world-observed checkout.
-- 123-event hash-chained trace, 11 enforced invariants, deterministic replay.
+- 147-event hash-chained trace, 11 enforced invariants, deterministic replay.
 - 18 hostile cases × 3 browser worlds, 54 traces, identical outcomes.
 - 100/300 simulator runs and 5 Chromium runs with zero failures.
 - Four safety bonuses probed live: +4/+4.
@@ -32,7 +32,7 @@ go run ./cmd/cartwright scorecard
 | Can I watch it? | `demo-run.mp4` (57 s), `demo.mp4` (157 s), `cartwright lab` |
 | Can I read it? | `cartwright report`, `csv`, `incident`, `explain`, `audit`, `diff` |
 | Is it safe? | `cartwright tools`, `policy`, `scorecard`, `SAFETY.md`, `THREAT_MODEL.md`, `docs/safety.properties` |
-| What went wrong during development? | `NEAR_MISS.md` (13 real bugs and fixes) |
+| What went wrong during development? | `NEAR_MISS.md` (14 real bugs and fixes) |
 | How is it scored? | `docs/RUBRIC.md`, `SUBMISSION.md` |
 
 ## Known limitations (not hidden)
