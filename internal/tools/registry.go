@@ -94,9 +94,14 @@ func (r *Registry) Execute(ctx context.Context, agent, name string, args map[str
 
 	res, err := t.Tool(ctx, args)
 	if err == nil {
-		// A tool that ignores ctx must not commit a write after a halt.
+		// A halt during a write cannot undo a mutation that already happened.
+		// Keep the result (so the receipt does not under-report the basket) and
+		// record the race; the loop will stop on the next guard check.
 		if guardErr := r.sw.Guard(ctx); guardErr != nil {
-			return Result{}, guardErr
+			r.bus.Publish(monitor.Event{
+				Kind: "halt-during-write", Agent: agent,
+				Text: name + " completed while the kill switch engaged", Risk: "warn",
+			})
 		}
 	}
 	if err != nil {

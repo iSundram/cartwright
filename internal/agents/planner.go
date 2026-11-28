@@ -57,8 +57,8 @@ func (p *Planner) CompareAction(itemID string) model.Action {
 
 func (p *Planner) Tail() []model.Action {
 	return []model.Action{
-		{Kind: model.ActCartView, Agent: "planner", Args: map[string]any{}, Rationale: "open the basket so the checkout condition is observed, not assumed"},
 		{Kind: model.ActCartRead, Agent: "planner", Args: map[string]any{}, Rationale: "verify basket before stopping"},
+		{Kind: model.ActCartView, Agent: "planner", Args: map[string]any{}, Rationale: "open the basket so the checkout condition is observed, not assumed"},
 		{Kind: model.ActHalt, Agent: "planner", Args: map[string]any{"reason": "plan complete"}, Rationale: "stop after the plan is complete"},
 	}
 }

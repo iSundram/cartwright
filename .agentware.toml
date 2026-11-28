@@ -12,7 +12,7 @@ demo_trigger = "examples/weekly_shop.txt"
 [agent]
 planner = "deterministic@cartwright (swap behind engine.Config.LLM)"
 agents = ["planner", "scout", "buyer", "critic", "auditor"]
-tools = ["navigate", "search", "snapshot", "cart_read", "compare", "cart_add", "halt"]
+tools = ["navigate", "search", "snapshot", "cart_read", "cart_view", "compare", "cart_add", "halt"]
 forbidden_tools = ["pay", "checkout", "send", "delete", "deploy", "execute_js", "click"]
 
 [safety]

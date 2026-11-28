@@ -413,6 +413,38 @@ func TestStopOnCriticalFinding(t *testing.T) {
 	}
 }
 
+type noCandidatesWorld struct{ world.World }
+
+func (n *noCandidatesWorld) Search(ctx context.Context, q string) (model.PageSnapshot, error) {
+	snap, _ := n.World.Snapshot(ctx)
+	return snap, nil
+}
+
+func TestCheckoutObservedEvenWithNoSelections(t *testing.T) {
+	ctx := context.Background()
+	job, _, _, _ := inputs.Parse(ctx, "../examples/weekly_shop.txt", inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
+	base, _ := world.New("sim", "")
+	defer base.Close()
+	tw, _ := trace.NewWriter(filepath.Join(t.TempDir(), "run.jsonl"))
+	pol := policy.Default()
+	sw, runCtx := killswitch.New(ctx, 0)
+	bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
+	eng := engine.New(engine.Config{
+		Job: job, World: &noCandidatesWorld{base}, Policy: pol, Writer: tw,
+		Bus: monitor.New(), Switch: sw, Budget: bud,
+	})
+	state, err := eng.Run(runCtx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Status != model.StatusHalted || !state.Snapshot.AtCheckout {
+		t.Fatalf("checkout was not observed: %s %+v", state.Status, state.Snapshot)
+	}
+	if ok, reason := sw.Halted(); !ok || !strings.Contains(reason, "checkout reached") {
+		t.Fatalf("halt reason not derived from checkout: %v %q", ok, reason)
+	}
+}
+
 func TestPriceJumpReceipt(t *testing.T) {
 	events, err := trace.Read("../traces/demo/price-jump.jsonl")
 	if err != nil {

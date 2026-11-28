@@ -481,16 +481,28 @@ func (e *Engine) writeApprovalPacket() {
 }
 
 func (e *Engine) cartViewURL() string {
-	supplier := e.state.Snapshot.Supplier
-	for _, s := range e.cfg.World.Suppliers() {
-		if s.ID == supplier {
+	// Never derive this URL from page data: a poisoned supplier/URL field must
+	// not steer the checkout observation off-domain.
+	suppliers := e.cfg.World.Suppliers()
+	candidates := []string{e.state.Snapshot.Supplier, e.preferred}
+	if len(suppliers) > 0 {
+		candidates = append(candidates, suppliers[0].ID)
+	}
+	for _, id := range candidates {
+		if id == "" {
+			continue
+		}
+		for _, s := range suppliers {
+			if s.ID != id {
+				continue
+			}
 			if i := strings.Index(s.URL, "/supplier/"); i >= 0 {
 				return s.URL[:i] + "/cart/" + s.ID
 			}
 			return strings.TrimRight(s.URL, "/") + "/cart/" + s.ID
 		}
 	}
-	return strings.TrimRight(e.state.Snapshot.URL, "/") + "/cart/" + supplier
+	return ""
 }
 
 func supplierList(m map[string]bool) []string {
