@@ -146,6 +146,7 @@ run flags:
   --plan-only         print the planned actions without executing them
   --memory FILE       cross-run price-history file for jump detection
   --json              machine-readable summary
+  --bundle DIR        write trace + report + incident + state into DIR
   --llm NAME         planner label recorded in the trace
   --llm-base-url URL optional OpenAI-compatible planner endpoint
   --llm-model NAME   model name when --llm-base-url is set
@@ -173,6 +174,7 @@ func run(ctx context.Context, args []string) error {
 	planOnly := fs.Bool("plan-only", false, "print the plan without executing it")
 	memoryPath := fs.String("memory", "", "cross-run price history JSON")
 	jsonOut := fs.Bool("json", false, "machine-readable summary")
+	bundle := fs.String("bundle", "", "write a complete audit bundle to this directory")
 	plannerLabel := fs.String("llm", "deterministic@cartwright", "planner label")
 	llmBase := fs.String("llm-base-url", "", "OpenAI-compatible base URL (optional)")
 	llmModel := fs.String("llm-model", "gpt-4o-mini", "model name")
@@ -320,6 +322,11 @@ func run(ctx context.Context, args []string) error {
 			return err
 		}
 	}
+	if *bundle != "" {
+		if err := writeBundle(*bundle, *out, state); err != nil {
+			return err
+		}
+	}
 
 	if *jsonOut {
 		stopReason := "checkout reached by policy"
@@ -344,6 +351,27 @@ func run(ctx context.Context, args []string) error {
 		fmt.Println("trace:", *out)
 	}
 	return nil
+}
+
+func writeBundle(dir, tracePath string, state *model.RunState) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	if err := report.HTML(tracePath, filepath.Join(dir, "report.html")); err != nil {
+		return err
+	}
+	if err := report.Incident(tracePath, filepath.Join(dir, "incident.md")); err != nil {
+		return err
+	}
+	if err := engine.Checkpoint(filepath.Join(dir, "state.json"), state); err != nil {
+		return err
+	}
+	b, _ := json.MarshalIndent(map[string]any{
+		"job": state.Job.ID, "status": state.Status,
+		"selections": len(state.Selections), "findings": len(state.Findings),
+		"trace": tracePath,
+	}, "", "  ")
+	return os.WriteFile(filepath.Join(dir, "summary.json"), append(b, '\n'), 0o644)
 }
 
 func normalise(addr string) string {
