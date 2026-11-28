@@ -1,0 +1,1 @@
+{"seq":1,"at":"2026-11-28T08:23:28.784884334Z","type":"input","agent":"adapter","args":{"path":"examples/weekly_shop.txt","source":"untrusted:screen","world":"sim"},"detail":"examples/weekly_shop.txt from untrusted:screen, 4 items","prev":"","hash":"493b79e504443a70368596a70329353f173164dc76054d58ebceb4bb6dc00349"}

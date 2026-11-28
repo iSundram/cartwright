@@ -122,6 +122,15 @@ func randomSecret() []byte {
 
 func (e *Engine) State() *model.RunState { return e.state }
 
+// PlanPreview returns the initial plan without executing anything. It lets a
+// human inspect what the agent intends before it is allowed to act.
+func (e *Engine) PlanPreview() []model.Action {
+	if len(e.state.Plan) == 0 {
+		e.state.Plan = e.planner.Build()
+	}
+	return append([]model.Action(nil), e.state.Plan...)
+}
+
 func (e *Engine) writeKey(a model.Action) string {
 	item, _ := a.Args["item_id"].(string)
 	product, _ := a.Args["product_id"].(string)

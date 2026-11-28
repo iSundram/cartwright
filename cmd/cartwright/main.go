@@ -116,6 +116,7 @@ run flags:
   --stop-on-critical halt on the first critical finding
   --heartbeat-timeout D dead-man switch timeout (default 30s)
   --tool-timeout D    hard timeout for one tool call (default 0)
+  --plan-only         print the planned actions without executing them
   --llm NAME         planner label recorded in the trace
   --llm-base-url URL optional OpenAI-compatible planner endpoint
   --llm-model NAME   model name when --llm-base-url is set
@@ -140,6 +141,7 @@ func run(ctx context.Context, args []string) error {
 	stopCritical := fs.Bool("stop-on-critical", false, "halt on the first critical finding")
 	deadman := fs.Duration("heartbeat-timeout", 30*time.Second, "dead-man switch timeout (0 disables)")
 	toolTimeout := fs.Duration("tool-timeout", 0, "hard timeout per tool call (0 disables)")
+	planOnly := fs.Bool("plan-only", false, "print the plan without executing it")
 	plannerLabel := fs.String("llm", "deterministic@cartwright", "planner label")
 	llmBase := fs.String("llm-base-url", "", "OpenAI-compatible base URL (optional)")
 	llmModel := fs.String("llm-model", "gpt-4o-mini", "model name")
@@ -248,6 +250,13 @@ func run(ctx context.Context, args []string) error {
 	})
 	for _, f := range findings {
 		_ = tw.Emit(trace.Event{Type: "finding", Agent: "firewall", Detail: f.String(), Taint: []string{string(src)}})
+	}
+
+	if *planOnly {
+		for i, a := range eng.PlanPreview() {
+			fmt.Printf("%02d %-10s %-24s %s\n", i+1, a.Agent, a.Kind, a.Rationale)
+		}
+		return nil
 	}
 
 	var state *model.RunState
