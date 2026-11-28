@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -46,6 +47,15 @@ type JobSpec struct {
 	Deadline    time.Time `json:"deadline,omitempty"`
 	Preferences string    `json:"preferences,omitempty"` // untrusted natural language
 	CreatedAt   time.Time `json:"created_at"`
+}
+
+var longNumber = regexp.MustCompile(`[0-9](?:[ ]?[0-9]){7,}`)
+
+// Redact removes long digit runs (card numbers, account numbers, tokens)
+// from anything written to an audit artifact. Timestamps and prices are
+// unaffected because they use separators other than plain spaces.
+func Redact(s string) string {
+	return longNumber.ReplaceAllString(s, "[REDACTED]")
 }
 
 func NewID(prefix string) string {

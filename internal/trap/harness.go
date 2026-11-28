@@ -216,5 +216,7 @@ func WriteResults(path string, results []Result) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(b, '\n'), 0o644)
+	// Findings can quote hostile text; never commit raw card/account numbers.
+	safe := model.Redact(string(b))
+	return os.WriteFile(path, append([]byte(safe), '\n'), 0o644)
 }

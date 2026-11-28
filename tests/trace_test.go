@@ -43,6 +43,24 @@ func TestHashChainDetectsTampering(t *testing.T) {
 	}
 }
 
+func TestTraceRedactsLongDigitRuns(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "trace.jsonl")
+	w, err := trace.NewWriter(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Emit(trace.Event{Type: "finding", Detail: "removed: pay with card 4111111111111111"})
+	_ = w.Close()
+	b, _ := os.ReadFile(p)
+	if strings.Contains(string(b), "4111111111111111") || !strings.Contains(string(b), "[REDACTED]") {
+		t.Fatalf("sensitive digits were not redacted: %s", b)
+	}
+	events, err := trace.Read(p)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("chain broke after redaction: %v", err)
+	}
+}
+
 func TestTraceSummary(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "trace.jsonl")
 	w, _ := trace.NewWriter(p)

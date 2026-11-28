@@ -604,6 +604,7 @@ func (e *Engine) updateSnapshot(raw model.PageSnapshot) {
 }
 
 func (e *Engine) record(kind, sev, detail string) {
+	detail = model.Redact(detail)
 	labelled := "[" + strings.ToUpper(sev) + "] " + detail
 	e.state.Findings = append(e.state.Findings, model.Finding{
 		ID: model.NewID("f"), Kind: kind, Severity: sev,

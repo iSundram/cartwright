@@ -73,6 +73,7 @@ func dir(p string) string {
 func (w *Writer) Emit(e Event) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	e.Detail = model.Redact(e.Detail)
 	w.seq++
 	e.Seq = w.seq
 	e.At = time.Now()
