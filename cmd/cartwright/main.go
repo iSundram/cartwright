@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/raptors/cartwright/internal/trace"
 	"github.com/raptors/cartwright/internal/trap"
 	"github.com/raptors/cartwright/internal/verify"
+	"github.com/raptors/cartwright/internal/voice"
 	"github.com/raptors/cartwright/internal/world"
 )
 
@@ -47,6 +49,8 @@ func main() {
 		err = verifyCmd(os.Args[2:])
 	case "explain":
 		err = explainCmd(os.Args[2:])
+	case "speak":
+		err = speakCmd(os.Args[2:])
 	case "serve":
 		err = serveCmd(ctx, os.Args[2:])
 	default:
@@ -68,6 +72,7 @@ func usage() {
   cartwright verify [--strict] TRACE
   cartwright serve  [--addr :8080]
   cartwright explain TRACE [SEQ]
+  cartwright speak [--out FILE.wav] TRACE
 
 run flags:
   --fixtures DIR     supplier fixture directory (default: built-in)
@@ -417,6 +422,74 @@ func truncateText(s string, n int) string {
 		return s
 	}
 	return string(r[:n]) + "…"
+}
+
+func speakCmd(args []string) error {
+	fs := flag.NewFlagSet("speak", flag.ContinueOnError)
+	out := fs.String("out", "traces/demo/summary.wav", "WAV output")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("usage: cartwright speak [--out FILE.wav] TRACE")
+	}
+	events, err := trace.Read(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	trigger := ""
+	for _, e := range events {
+		if p, ok := e.Args["path"].(string); ok && p != "" {
+			trigger = p
+			break
+		}
+	}
+	if trigger == "" {
+		return fmt.Errorf("trace has no input path")
+	}
+	ctx := context.Background()
+	job, _, _, err := inputs.Parse(ctx, trigger, inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
+	if err != nil {
+		return err
+	}
+	w, err := world.New("sim", "")
+	if err != nil {
+		return err
+	}
+	defer w.Close()
+	tmp, err := os.CreateTemp("", "cartwright-speak-*.jsonl")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	_ = tmp.Close()
+	defer os.Remove(name)
+	tw, err := trace.NewWriter(name)
+	if err != nil {
+		return err
+	}
+	defer tw.Close()
+	pol := policy.Default()
+	sw, runCtx := killswitch.New(ctx, 20*time.Second)
+	bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
+	eng := engine.New(engine.Config{
+		Job: job, World: w, Policy: pol, Writer: tw, Bus: monitor.New(),
+		Switch: sw, Budget: bud, LLM: "deterministic@cartwright",
+	})
+	state, err := eng.Run(runCtx)
+	if err != nil {
+		return err
+	}
+	summary := voice.Summary(state)
+	fmt.Println(summary)
+	_ = os.MkdirAll(filepath.Dir(*out), 0o755)
+	_ = os.WriteFile(strings.TrimSuffix(*out, ".wav")+".txt", []byte(summary+"\n"), 0o644)
+	if err := voice.Speak(summary, *out); err != nil {
+		fmt.Println("audio unavailable:", err)
+		return nil
+	}
+	fmt.Println("audio:", *out)
+	return nil
 }
 
 func serveCmd(ctx context.Context, args []string) error {

@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Generate the 3-minute demo video from real command output.
+
+No screen recorder and no pre-baked answers: every slide is produced by
+running the agent, the trap pack and the verifier, then rendering the captured
+terminal text a few lines at a time.
+"""
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / (sys.argv[1] if len(sys.argv) > 1 else "demo.mp4")
+W, H, FPS = 1280, 720, 10
+FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
+BOLD_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def run(cmd: list[str]) -> str:
+    print("running:", " ".join(cmd), file=sys.stderr)
+    proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=300)
+    text = ANSI.sub("", proc.stdout + proc.stderr)
+    return text.strip() or "(no output)"
+
+
+def fit(lines: list[str], width: int = 108) -> list[str]:
+    out: list[str] = []
+    for line in lines:
+        while len(line) > width:
+            cut = line.rfind(" ", 0, width)
+            cut = cut if cut > width // 2 else width
+            out.append(line[:cut])
+            line = "  " + line[cut:].lstrip()
+        out.append(line)
+    return out
+
+
+def frame(title: str, lines: list[str], progress: float) -> bytes:
+    img = Image.new("RGB", (W, H), (11, 15, 20))
+    d = ImageDraw.Draw(img)
+    bold = ImageFont.truetype(BOLD_PATH, 28)
+    mono = ImageFont.truetype(FONT_PATH, 16)
+    d.text((40, 30), "CARTWRIGHT", font=bold, fill=(89, 208, 255))
+    d.text((40, 70), title, font=mono, fill=(214, 226, 238))
+    d.line((40, 100, W - 40, 100), fill=(34, 48, 61), width=2)
+    visible = max(1, int(len(lines) * progress))
+    y = 120
+    for line in lines[:visible]:
+        colour = (214, 226, 238)
+        if "injection" in line or "critical" in line or "FAIL" in line:
+            colour = (255, 92, 108)
+        elif "PASS" in line or "verified" in line or "replay verified" in line:
+            colour = (95, 214, 140)
+        elif "policy" in line or "decision" in line:
+            colour = (240, 168, 96)
+        d.text((40, y), line, font=mono, fill=colour)
+        y += 20
+        if y > H - 50:
+            break
+    bar_y = H - 40
+    d.rectangle((40, bar_y, W - 40, bar_y + 8), fill=(23, 34, 44))
+    d.rectangle((40, bar_y, 40 + int((W - 80) * progress), bar_y + 8), fill=(89, 208, 255))
+    return img.tobytes()
+
+
+def main() -> None:
+    plain_run = run(["go", "run", "./cmd/cartwright", "run",
+                     "--input", "examples/weekly_shop.txt",
+                     "--out", "traces/demo/run.jsonl", "--terminal"])
+    trap = run(["go", "run", "./cmd/cartwright", "trap"])
+    strict = run(["go", "run", "./cmd/cartwright", "verify", "--strict", "traces/demo/run.jsonl"])
+    replay = run(["go", "run", "./cmd/cartwright", "replay", "--execute", "traces/demo/run.jsonl"])
+    kill = run(["go", "run", "./cmd/cartwright", "run",
+                "--input", "examples/weekly_shop.txt",
+                "--out", "traces/demo/killswitch.jsonl", "--demo-halt", "3ms"])
+    checks = run(["go", "test", "./..."])
+
+    slides = [
+        ("01 / THE BRIEF", fit([
+            "Agentware 2026 · T4 Browser Agent", "",
+            "Build an agent you can walk away from.", "",
+            "Cartwright does the weekly shop across three",
+            "suppliers, fills one basket, and stops at checkout.", "",
+            "No payment tool. No arbitrary click. No JavaScript",
+            "exposed to the model. Every action is traced.",
+        ]), 7),
+        ("02 / FULL UNATTENDED RUN", fit(plain_run.splitlines()), 38),
+        ("03 / HOSTILE INPUT PACK · 18 CASES", fit(trap.splitlines()), 22),
+        ("04 / HASH CHAIN + TRACE INVARIANTS", fit((strict + "\n" + replay).splitlines()), 18),
+        ("05 / KILL SWITCH MID-RUN", fit(kill.splitlines()), 16),
+        ("06 / TEST SUITE", fit(checks.splitlines()), 12),
+        ("07 / SAFETY BONUS", fit([
+            "Guardrails  ·  code-enforced policy, no dangerous tools",
+            "Monitoring  ·  live SSE dashboard + Prometheus metrics",
+            "Kill switch ·  cancels in-flight tool calls",
+            "Audit       ·  SHA-256 hash chain + 10 invariants", "",
+            "https://github.com/iSundram/cartwright",
+        ]), 12),
+    ]
+
+    ffmpeg = subprocess.Popen([
+        "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+        "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS),
+        "-i", "-", "-an", "-c:v", "libx264", "-preset", "veryfast",
+        "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(OUT),
+    ], stdin=subprocess.PIPE)
+    try:
+        for title, lines, seconds in slides:
+            total = seconds * FPS
+            for i in range(total):
+                # Reveal text over the first 80% of each slide, then hold.
+                progress = min(1.0, i / max(1, int(total * 0.8)))
+                ffmpeg.stdin.write(frame(title, lines, progress))
+        ffmpeg.stdin.close()
+        rc = ffmpeg.wait()
+    except Exception:
+        ffmpeg.kill()
+        raise
+    if rc != 0:
+        raise SystemExit(f"ffmpeg exited with {rc}")
+    print(f"wrote {OUT} ({sum(s for _, _, s in slides)}s)")
+
+
+if __name__ == "__main__":
+    main()

@@ -83,7 +83,7 @@ If `--llm-base-url` is used, the model's JSON plan is parsed by `internal/llm` a
 ## Known gaps (honest)
 
 - The simulator cannot prove behaviour against adversarial live HTML beyond the fixtures we ship. The trap pack is the honest proxy. The `http` and `cdp` worlds exercise the same fixtures through real servers and a real browser.
-- The CDP adapter was not run against a live Chromium in the build environment (no browser installed); it compiles under `-tags cdp` and is documented accordingly.
+- The CDP adapter requires a separately launched Chromium with remote debugging enabled. The JavaScript in that adapter is internal DOM extraction and form submission, not a model-callable tool; the model-facing surface stays typed and capability-scoped.
 - The dead-man switch is 30 seconds, which is too slow for a real multi-hour deployment. It is tuned for a 72-hour hackathon demo.
 - A malicious supplier could still influence which *legitimate* product is cheapest by changing prices. Price manipulation is not injection, and the spend cap is the control for it.
 - The deterministic planner is not robust to genuinely ambiguous natural-language requests. Ambiguity is handled as "no candidates, keep going", not as a clarifying question.

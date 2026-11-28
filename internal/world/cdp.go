@@ -262,6 +262,10 @@ func (c *CDPWorld) AddToCart(ctx context.Context, productID string, qty int) (mo
 	if !p.InStock {
 		return model.PageSnapshot{}, fmt.Errorf("product %q is out of stock", productID)
 	}
+	// The last search page may not contain this product, so open its own page.
+	if _, err := c.Navigate(ctx, c.base+"/p/"+productID); err != nil {
+		return model.PageSnapshot{}, err
+	}
 	expr := fmt.Sprintf(`(() => {
     const b = document.querySelector('[data-add=%s]');
     if (!b) return 'missing';

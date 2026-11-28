@@ -6,6 +6,10 @@ It acts: opens supplier pages, compares prices, respects a hard spend cap, adds 
 
 ---
 
+**Demo video:** [`demo.mp4`](demo.mp4) (125 s). It is generated from live command output by `scripts/make_video.py`, not from a prerecorded script: run `python3 scripts/make_video.py` to reproduce it.
+
+![Demo preview](docs/demo-preview.png)
+
 ## Quick start (under 5 minutes, no API keys, no network)
 
 Requirements: Go 1.25+ only. The default build is standard library.
@@ -60,12 +64,21 @@ Or `docker compose up demo-live`. The supplier server exposes three sites with s
 ### Real Chromium
 
 ```bash
+python3 -m playwright install chromium   # one-time, if no browser is installed
+./scripts/cdp.sh                          # starts supplierd + Chromium, runs, verifies
+```
+
+Manual equivalent:
+
+```bash
 chromium --headless=new --remote-debugging-port=9222 --no-sandbox about:blank
 go run -tags cdp ./cmd/cartwright run --world cdp \
-  --input examples/weekly_shop.txt --out /tmp/cdp.jsonl --terminal
+  --input examples/weekly_shop.txt --out traces/demo/cdp.jsonl --terminal
 ```
 
 Set `CARTWRIGHT_CDP_URL` and `CARTWRIGHT_SUPPLIER_URL` if the endpoints differ. The DOM extraction and form submission JavaScript is internal to the world adapter; the model still only sees typed `PageSnapshot` values.
+
+**Verified end to end** against `HeadlessChrome/153.0.8010.12`: the CDP run produced the same basket total (`USD10.26`), the same three selections and the same strict-invariant PASS as the simulator and HTTP worlds. Receipt: `traces/demo/cdp.jsonl`.
 
 ---
 
@@ -116,6 +129,14 @@ go run ./cmd/cartwright replay --execute traces/demo/run.jsonl  # re-run and com
 
 ---
 
+## Spoken hand-off
+
+```bash
+go run ./cmd/cartwright speak --out traces/demo/summary.wav traces/demo/run.jsonl
+```
+
+`internal/voice` builds a short report from the run ("3 products, basket USD10.26, 19 hostile instructions blocked, stopped at checkout, no payment made") and synthesises a WAV with ffmpeg's `flite` filter. If ffmpeg is absent, the written transcript is still saved. Committed result: `traces/demo/summary.wav` + `.txt`.
+
 ## Policy overrides and inspection
 
 ```bash
@@ -148,7 +169,7 @@ The model returns a JSON plan. Every action is validated against a closed kind a
 
 ## Honest limits
 
-- Chromium is not installed in the build environment used to develop this, so the `cdp` adapter compiles (`go build -tags cdp ./...`) but was not exercised against a live browser here. The `http` world is tested end to end and exercises the same tool surface.
+- Chromium is not preinstalled in the judge environment; `scripts/cdp.sh` can install it via Playwright, but the default `make demo` path needs no browser at all. The CDP adapter is exercised against a real headless Chromium in `traces/demo/cdp.jsonl`.
 - No OCR engine is bundled. An image trigger requires a `.ocr.txt` sidecar.
 - The deadline to stop on a lost heartbeat is 30 seconds — appropriate for a 72-hour demo, too slow for a real multi-hour deployment.
 - The deterministic planner is not a language model. It is a real planner (builds a plan, re-plans after each comparison, reacts to vetoes), but it does not resolve genuinely ambiguous natural language.
@@ -178,7 +199,7 @@ internal/verify/   trace invariants
 internal/world/    sim, http and CDP implementations
 ```
 
-See [AGENT.md](AGENT.md), [SAFETY.md](SAFETY.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
+See [AGENT.md](AGENT.md), [SAFETY.md](SAFETY.md), [ARCHITECTURE.md](ARCHITECTURE.md) and [THREAT_MODEL.md](THREAT_MODEL.md).
 
 ## License
 
