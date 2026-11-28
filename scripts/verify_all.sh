@@ -54,8 +54,9 @@ say "Report + trace comparison"
 go run ./cmd/cartwright report --out /tmp/verify-all-report.html /tmp/verify-all-run.jsonl
 go run ./cmd/cartwright compare /tmp/verify-all-run.jsonl traces/demo/cdp.jsonl
 
-say "Safety bonus scorecard"
+say "Safety bonus scorecard + autonomy accounting"
 go run ./cmd/cartwright scorecard
+go run ./cmd/cartwright autonomy /tmp/verify-all-run.jsonl
 
 say "Docs, artifact manifest and secrets"
 python3 scripts/check_links.py
