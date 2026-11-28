@@ -5,10 +5,20 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 
+	"github.com/raptors/cartwright/internal/budget"
+	"github.com/raptors/cartwright/internal/engine"
+	"github.com/raptors/cartwright/internal/inputs"
+	"github.com/raptors/cartwright/internal/killswitch"
 	"github.com/raptors/cartwright/internal/llm"
 	"github.com/raptors/cartwright/internal/model"
+	"github.com/raptors/cartwright/internal/monitor"
+	"github.com/raptors/cartwright/internal/policy"
+	"github.com/raptors/cartwright/internal/trace"
+	"github.com/raptors/cartwright/internal/verify"
+	"github.com/raptors/cartwright/internal/world"
 )
 
 func TestLLMPlanValidation(t *testing.T) {
@@ -32,6 +42,60 @@ func TestLLMPlanValidation(t *testing.T) {
 	}
 	if usage.PromptTokens != 100 || c.Cost(usage) <= 0 {
 		t.Fatalf("bad usage/cost: %+v", usage)
+	}
+}
+
+func TestEngineRecordsLLMCostAndForcesHalt(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []any{map[string]any{"message": map[string]string{
+				"content": `{"actions":[{"kind":"search","args":{"query":"oat milk"},"rationale":"hosted planner"}]}`,
+			}}},
+			"usage": map[string]int{"prompt_tokens": 1000, "completion_tokens": 500},
+		})
+	}))
+	defer srv.Close()
+
+	ctx := context.Background()
+	job, _, _, err := inputs.Parse(ctx, "../examples/weekly_shop.txt", inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, _ := world.New("sim", "")
+	defer w.Close()
+	p := filepath.Join(t.TempDir(), "run.jsonl")
+	tw, _ := trace.NewWriter(p)
+	defer tw.Close()
+	pol := policy.Default()
+	sw, runCtx := killswitch.New(ctx, 0)
+	bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
+	eng := engine.New(engine.Config{
+		Job: job, World: w, Policy: pol, Writer: tw, Bus: monitor.New(), Switch: sw,
+		Budget: bud, LLM: "fake-model", LLMClient: llm.New(srv.URL, "fake-model", ""),
+	})
+	state, err := eng.Run(runCtx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Status != model.StatusHalted {
+		t.Fatalf("LLM run did not halt: %s", state.Status)
+	}
+	events, err := trace.Read(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, e := range events {
+		if e.Type == "llm-cost" && e.CostUSD > 0 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("model cost was not recorded in the trace")
+	}
+	violations, err := verify.Invariants(p)
+	if err != nil || len(violations) != 0 {
+		t.Fatalf("LLM run violated invariants: %v %+v", err, violations)
 	}
 }
 

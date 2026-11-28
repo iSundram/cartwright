@@ -77,7 +77,9 @@ func New(cfg Config) *Engine {
 	}
 	cfg.Policy = pol
 	caps := capability.NewSet(cfg.Secret)
-	caps.Issue("planner", []string{"navigate", "search", "snapshot", "compare", "cart_read", "halt"}, domains, time.Hour)
+	plannerTools := []string{"navigate", "search", "snapshot", "compare", "cart_read", "halt"}
+	caps.Issue("planner", plannerTools, domains, time.Hour)
+	caps.Issue("llm-planner", plannerTools, domains, time.Hour)
 	caps.Issue("scout", []string{"navigate", "search", "snapshot"}, domains, time.Hour)
 	caps.Issue("buyer", []string{"compare", "cart_add", "cart_read"}, domains, time.Hour)
 
@@ -171,7 +173,15 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 				e.halt("budget", costErr.Error())
 				return e.state, nil
 			}
-			_ = e.emit("llm-cost", e.cfg.LLM, "", map[string]any{"cost_usd": cost}, fmt.Sprintf("%d in / %d out tokens", usage.PromptTokens, usage.CompletionTokens), "", "")
+			_ = e.cfg.Writer.Emit(trace.Event{
+				Type: "llm-cost", Agent: e.cfg.LLM, CostUSD: cost,
+				Args:   map[string]any{"prompt_tokens": usage.PromptTokens, "completion_tokens": usage.CompletionTokens},
+				Detail: fmt.Sprintf("$%.6f for %d in / %d out tokens", cost, usage.PromptTokens, usage.CompletionTokens),
+			})
+			e.cfg.Bus.Publish(monitor.Event{
+				Kind: "llm-cost", Agent: e.cfg.LLM, Cost: cost,
+				Text: fmt.Sprintf("$%.6f", cost),
+			})
 			if err != nil {
 				e.record("llm-fallback", "warn", "LLM planner failed ("+err.Error()+"); using deterministic plan")
 			} else {
