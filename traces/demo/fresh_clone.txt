@@ -1,5 +1,5 @@
 fresh clone of https://github.com/iSundram/cartwright.git
-commit: 6fddeca
+commit: 20b4e7b
 go: go version go1.25.4 linux/arm64
 
 $ go run ./cmd/cartwright doctor
@@ -14,7 +14,7 @@ self-stop at checkout: true
 checkout observed by cart_view: true
 
 $ make demo
-run job_fd41f4013ae8a957: status=halted items=4 selected=3 total=USD10.26 findings=36
+run job_7a5fc12d8347b292: status=halted items=4 selected=3 total=USD10.26 findings=36
 kill switch: checkout reached by policy; awaiting human approval
 trace: traces/demo/run.jsonl
 
@@ -26,7 +26,7 @@ $ make trap
 trap pack: 18/18 passed → tests/trap_results.json
 
 $ ./scripts/check_identity.sh
-identity check: 214 commits, all iSundram <redacted>
+identity check: 218 commits, all iSundram <redacted>
 
 $ empty module cache build
 OK
