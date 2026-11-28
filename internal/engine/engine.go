@@ -150,7 +150,7 @@ func (e *Engine) PlanPreview() []model.Action {
 func (e *Engine) writeKey(a model.Action) string {
 	item, _ := a.Args["item_id"].(string)
 	product, _ := a.Args["product_id"].(string)
-	qty, _ := a.Args["qty"].(int)
+	qty, _ := numericInt(a.Args["qty"])
 	return fmt.Sprintf("%s:%s:%s:%d", e.state.Job.ID, item, product, qty)
 }
 
@@ -418,10 +418,6 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 	e.writeApprovalPacket()
 	_ = e.mem.Save()
 
-	halted, _ := e.cfg.Switch.Halted()
-	if halted {
-		return e.state, nil
-	}
 	return e.state, nil
 }
 

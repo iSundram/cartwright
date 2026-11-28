@@ -29,6 +29,22 @@ func TestCapabilityCannotBeForged(t *testing.T) {
 	}
 }
 
+func TestConcurrentHaltAndGuard(t *testing.T) {
+	sw, ctx := killswitch.New(context.Background(), 0)
+	done := make(chan struct{})
+	go func() {
+		for i := 0; i < 1000; i++ {
+			_ = sw.Guard(ctx)
+		}
+		close(done)
+	}()
+	sw.Halt("operator", "test")
+	<-done
+	if h, reason := sw.Halted(); !h || reason != "operator" {
+		t.Fatalf("halt reason lost under concurrency: %v %q", h, reason)
+	}
+}
+
 func TestKillSwitchCancelsInFlightContext(t *testing.T) {
 	sw, ctx := killswitch.New(context.Background(), 0)
 	sw.Halt("operator stopped the run", "test")

@@ -76,11 +76,12 @@ func (s *Switch) HeartbeatAge() time.Duration {
 
 // Halt is idempotent and safe to call from any goroutine.
 func (s *Switch) Halt(reason, source string) {
+	s.mu.Lock()
 	if !s.halted.CompareAndSwap(false, true) {
+		s.mu.Unlock()
 		return
 	}
 	ev := HaltEvent{At: time.Now(), Reason: reason, Source: source}
-	s.mu.Lock()
 	s.reason = reason
 	s.events = append(s.events, ev)
 	listeners := make([]chan HaltEvent, 0, len(s.listeners))
@@ -129,7 +130,8 @@ func (s *Switch) Events() []HaltEvent {
 // Context returns an error-carrying context for tools to check.
 func (s *Switch) Guard(ctx context.Context) error {
 	if s.halted.Load() {
-		return fmt.Errorf("kill switch engaged: %s", s.reason)
+		_, reason := s.Halted() // locked read; Halt may be writing concurrently
+		return fmt.Errorf("kill switch engaged: %s", reason)
 	}
 	return ctx.Err()
 }

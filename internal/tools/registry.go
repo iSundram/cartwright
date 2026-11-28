@@ -46,7 +46,11 @@ func NewRegistry(caps *capability.Set, bus *monitor.Bus, sw *killswitch.Switch) 
 	return &Registry{tools: map[string]Tool{}, caps: caps, bus: bus, sw: sw}
 }
 
-func (r *Registry) Register(t Tool) { r.tools[t.Name] = t }
+func (r *Registry) Register(t Tool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.tools[t.Name] = t
+}
 
 func (r *Registry) Names() []string {
 	r.mu.Lock()
