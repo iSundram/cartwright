@@ -144,6 +144,8 @@ go run ./cmd/cartwright run --input examples/weekly_shop.txt \
   --stop-on-critical --out /tmp/early.jsonl
 ```
 
+The dead-man watchdog is configurable (`--heartbeat-timeout 5s`, or `0` to disable) and uses 30 s by default.
+
 A separate goroutine halts the run after 3 ms. The committed trace shows a partially completed basket and an explicit halt reason.
 
 ---

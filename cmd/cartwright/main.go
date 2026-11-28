@@ -101,6 +101,7 @@ run flags:
   --resume FILE      resume from a checkpoint JSON
   --approval FILE    checkout approval packet (default traces/demo/approval.json)
   --stop-on-critical halt on the first critical finding
+  --heartbeat-timeout D dead-man switch timeout (default 30s)
   --llm NAME         planner label recorded in the trace
   --llm-base-url URL optional OpenAI-compatible planner endpoint
   --llm-model NAME   model name when --llm-base-url is set
@@ -122,6 +123,7 @@ func run(ctx context.Context, args []string) error {
 	checkpoint := fs.String("checkpoint", "", "checkpoint path")
 	approval := fs.String("approval", "traces/demo/approval.json", "checkout approval packet")
 	stopCritical := fs.Bool("stop-on-critical", false, "halt on the first critical finding")
+	deadman := fs.Duration("heartbeat-timeout", 30*time.Second, "dead-man switch timeout (0 disables)")
 	plannerLabel := fs.String("llm", "deterministic@cartwright", "planner label")
 	llmBase := fs.String("llm-base-url", "", "OpenAI-compatible base URL (optional)")
 	llmModel := fs.String("llm-model", "gpt-4o-mini", "model name")
@@ -177,7 +179,7 @@ func run(ctx context.Context, args []string) error {
 	}
 
 	bus := monitor.New()
-	sw, runCtx := killswitch.New(ctx, 30*time.Second)
+	sw, runCtx := killswitch.New(ctx, *deadman)
 	done := make(chan struct{})
 	if *terminal {
 		go bus.Terminal(done)
