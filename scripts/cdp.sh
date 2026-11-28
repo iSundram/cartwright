@@ -21,7 +21,12 @@ if [ -z "$CHROME" ]; then
 fi
 
 SUPPLIER_PID=""
-cleanup() { [ -n "$SUPPLIER_PID" ] && kill "$SUPPLIER_PID" 2>/dev/null || true; }
+CHROME_PID=""
+cleanup() {
+  [ -n "$SUPPLIER_PID" ] && kill "$SUPPLIER_PID" 2>/dev/null || true
+  [ -n "$CHROME_PID" ] && kill "$CHROME_PID" 2>/dev/null || true
+  return 0
+}
 trap cleanup EXIT
 
 if ! curl -sf http://127.0.0.1:8081/health >/dev/null; then
