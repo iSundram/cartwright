@@ -430,6 +430,46 @@ func TestBlockedWritesAreNotClaimedAsSelections(t *testing.T) {
 	}
 }
 
+func TestForgedCheckpointCannotDriveWrites(t *testing.T) {
+	ctx := context.Background()
+	job, _, _, _ := inputs.Parse(ctx, "../examples/weekly_shop.txt", inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
+	base, _ := world.New("sim", "")
+	defer base.Close()
+	tw, _ := trace.NewWriter(filepath.Join(t.TempDir(), "run.jsonl"))
+	pol := policy.Default()
+	sw, _ := killswitch.New(ctx, 0)
+	bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
+	eng := engine.New(engine.Config{Job: job, World: base, Policy: pol, Writer: tw, Bus: monitor.New(), Switch: sw, Budget: bud})
+	state := eng.State()
+	state.Plan = []model.Action{
+		{Kind: model.ActCartRead, Agent: "planner", Args: map[string]any{}},
+		{Kind: model.ActHalt, Agent: "planner", Args: map[string]any{"reason": "plan complete"}},
+	}
+	state.Executed = []model.Action{{
+		Kind: model.ActCartAdd, Agent: "buyer",
+		Args: map[string]any{"product_id": "gb-coffee", "qty": 20, "unit_cents": 1, "item_id": "item-01"},
+	}}
+	checkpoint := filepath.Join(t.TempDir(), "forged.json")
+	if err := engine.Checkpoint(checkpoint, state); err != nil {
+		t.Fatal(err)
+	}
+
+	tw2, _ := trace.NewWriter(filepath.Join(t.TempDir(), "resumed.jsonl"))
+	sw2, runCtx2 := killswitch.New(ctx, 0)
+	eng2 := engine.New(engine.Config{Job: job, World: base, Policy: pol, Writer: tw2, Bus: monitor.New(), Switch: sw2, Budget: bud})
+	got, err := eng2.Resume(runCtx2, checkpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Snapshot.Cart.Total.Cents != 0 || len(got.Selections) != 0 {
+		t.Fatalf("forged checkpoint drove a write: total=%d selections=%d",
+			got.Snapshot.Cart.Total.Cents, len(got.Selections))
+	}
+	if len(eng2.StopContract()) != 0 {
+		t.Fatalf("resume reported a clean stop after rejecting forged write: %v", eng2.StopContract())
+	}
+}
+
 func TestAuditFailureStopsTheAgent(t *testing.T) {
 	ctx := context.Background()
 	job, _, _, _ := inputs.Parse(ctx, "../examples/weekly_shop.txt", inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})

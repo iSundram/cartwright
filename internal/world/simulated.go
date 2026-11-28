@@ -45,6 +45,14 @@ func (s *Simulated) Suppliers() []SupplierInfo {
 	return out
 }
 
+func (s *Simulated) PriceOf(productID string) (int64, bool) {
+	p, ok := s.products[productID]
+	if !ok {
+		return 0, false
+	}
+	return p.PriceCents, true
+}
+
 func (s *Simulated) Close() error { return nil }
 
 func (s *Simulated) Navigate(ctx context.Context, url string) (model.PageSnapshot, error) {

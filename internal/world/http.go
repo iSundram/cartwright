@@ -97,6 +97,14 @@ func (w *HTTPWorld) Suppliers() []SupplierInfo {
 	return out
 }
 
+func (w *HTTPWorld) PriceOf(productID string) (int64, bool) {
+	p, ok := w.byID[productID]
+	if !ok {
+		return 0, false
+	}
+	return p.PriceCents, true
+}
+
 func (w *HTTPWorld) Close() error { return nil }
 
 func (w *HTTPWorld) get(ctx context.Context, path string) ([]byte, http.Header, error) {

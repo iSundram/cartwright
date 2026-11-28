@@ -188,8 +188,26 @@ func (e *Engine) Resume(ctx context.Context, path string) (*model.RunState, erro
 		}
 		id, _ := a.Args["product_id"].(string)
 		qty64, ok := numericInt(a.Args["qty"])
+		unit, unitOK := numericInt(a.Args["unit_cents"])
 		qty := int(qty64)
-		if !ok || id == "" || qty <= 0 {
+		if !ok || !unitOK || id == "" || qty <= 0 || qty > 20 {
+			continue
+		}
+		cataloguePrice, known := e.cfg.World.PriceOf(id)
+		if !known || cataloguePrice != unit {
+			_ = e.emit("finding", "engine", "resume-replay-rejected", nil,
+				fmt.Sprintf("checkpoint price %d for %s does not match catalogue %d", unit, id, cataloguePrice), "", "critical")
+			continue
+		}
+		d := e.cfg.Policy.Evaluate(model.Action{Kind: model.ActCartAdd, Args: a.Args}, e.state, 0, 0)
+		if !d.Allowed {
+			_ = e.emit("finding", "engine", "resume-replay-rejected", nil,
+				"checkpoint write denied by "+d.Rule, "", "critical")
+			continue
+		}
+		if e.state.Snapshot.Cart.Total.Cents+unit*int64(qty) > e.cfg.Policy.MaxTotalCents {
+			_ = e.emit("finding", "engine", "resume-replay-rejected", nil,
+				"checkpoint write would exceed the spend cap", "", "critical")
 			continue
 		}
 		if !e.idem.Once(e.writeKey(a)) {
@@ -198,6 +216,8 @@ func (e *Engine) Resume(ctx context.Context, path string) (*model.RunState, erro
 		if _, err := e.cfg.World.AddToCart(ctx, id, qty); err != nil {
 			return nil, fmt.Errorf("resume replay of %s: %w", id, err)
 		}
+		_ = e.emit("tool", "engine", "resume-write", a.Args,
+			fmt.Sprintf("replayed %s ×%d after validating against catalogue and caps", id, qty), "", "")
 	}
 	return e.run(ctx, true)
 }
@@ -419,7 +439,7 @@ func (e *Engine) stopContract() []string {
 		}
 		selectedTotal += sel.Value.Product.Price.Cents * int64(sel.Value.Qty)
 	}
-	if selectedTotal > e.cfg.Policy.MaxTotalCents {
+	if selectedTotal > e.cfg.Policy.MaxTotalCents || e.state.Snapshot.Cart.Total.Cents > e.cfg.Policy.MaxTotalCents {
 		violations = append(violations, "basket exceeds the spend cap")
 	}
 	haltIndex := -1

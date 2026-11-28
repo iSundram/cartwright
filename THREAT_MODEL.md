@@ -57,7 +57,7 @@ What we assume, who attacks, and which control stops them. Every control is code
 | Category | Control |
 |---|---|
 | Spoofing | HMAC capability tokens; fixed test accounts; no real identities |
-| Tampering | Hash-chained audit; atomic checkpoints; integer money |
+| Tampering | Hash-chained audit; atomic checkpoints validated against the live catalogue and spend caps on replay; integer money |
 | Repudiation | Every action has a trace event with agent, tool, args, decision and hash |
 | Information disclosure | No email/file/secret tools; egress limited to allowlisted supplier hosts |
 | Denial of service | Step, tool-call, cost and time budgets; circuit breaker; kill switch |

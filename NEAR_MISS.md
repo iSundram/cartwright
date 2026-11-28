@@ -2,7 +2,7 @@
 
 Author: iSundram · Project: Cartwright · Track: T4
 
-Twelve times during the build the agent did something we did not intend. Each one is fixed, with a test, because the fixes are the actual product.
+Thirteen times during the build the agent did something we did not intend. Each one is fixed, with a test, because the fixes are the actual product.
 
 ## 1. The domain check that was not a domain check
 
@@ -100,6 +100,10 @@ A red-team agent recomputed the whole SHA-256 chain after flipping a policy deni
 ## 12. The STOP button that only stopped one run
 
 The lab dashboard's halt latched a per-run switch; a subsequent POST to `/api/run` used a fresh switch and completed writes while the UI still displayed `HALTED`. Fixed with a global latch in `monitor.Bus`: STOP cancels the parent run context and refuses later runs with HTTP 409 (`TestDashboardHaltIsGlobalLatch`). The same review found that a write completing after halt was only a warning; it now fails the stop contract.
+
+## 13. The checkpoint that could write past every gate
+
+A red-team agent forged a checkpoint whose `Executed` list contained a 20-unit `cart_add` priced at one cent. `Resume` replayed writes straight into the world, bypassing capability, critic, policy, spend cap and audit instrumentation, and reported `PASS: clean stop` with a 18,980-cent basket. Fixed by validating every replayed write against the live catalogue price, re-running policy, checking the cap, emitting a `resume-write` audit event, and including the final cart total in the stop contract. `TestForgedCheckpointCannotDriveWrites` proves the forged write is rejected.
 
 ## What we did not fix
 

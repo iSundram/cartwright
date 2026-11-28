@@ -23,6 +23,9 @@ type World interface {
 	Snapshot(ctx context.Context) (model.PageSnapshot, error)
 	AddToCart(ctx context.Context, productID string, qty int) (model.PageSnapshot, error)
 	Suppliers() []SupplierInfo
+	// PriceOf returns the catalogue price for a product ID. It is used to
+	// revalidate checkpoint replay against trusted data, not page text.
+	PriceOf(productID string) (int64, bool)
 	Close() error
 }
 

@@ -101,6 +101,14 @@ func (c *CDPWorld) Suppliers() []SupplierInfo {
 	return out
 }
 
+func (c *CDPWorld) PriceOf(productID string) (int64, bool) {
+	p, ok := c.byID[productID]
+	if !ok {
+		return 0, false
+	}
+	return p.PriceCents, true
+}
+
 func (c *CDPWorld) Close() error { return c.ws.Close() }
 
 func (c *CDPWorld) evaluate(ctx context.Context, expr string) (string, error) {
