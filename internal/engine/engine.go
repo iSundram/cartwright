@@ -29,6 +29,7 @@ import (
 	"github.com/raptors/cartwright/internal/policy"
 	"github.com/raptors/cartwright/internal/resilience"
 	"github.com/raptors/cartwright/internal/taint"
+	"github.com/raptors/cartwright/internal/textutil"
 	"github.com/raptors/cartwright/internal/tools"
 	"github.com/raptors/cartwright/internal/trace"
 	"github.com/raptors/cartwright/internal/world"
@@ -203,7 +204,7 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 	if resumed {
 		_ = e.emit("resume", "engine", "", map[string]any{
 			"step": e.state.Step, "trace_head": e.state.TraceHead,
-		}, "checkpoint restored at step "+fmt.Sprint(e.state.Step)+" (head "+shortHead(e.state.TraceHead)+")", "", "")
+		}, "checkpoint restored at step "+fmt.Sprint(e.state.Step)+" (head "+textutil.Short(e.state.TraceHead, 12)+")", "", "")
 	} else {
 		_ = e.emit("run-start", "engine", "", nil, "planner="+e.cfg.LLM, "", "")
 		e.state.Plan = e.planner.Build()
@@ -459,13 +460,6 @@ func (e *Engine) writeApprovalPacket() {
 		return
 	}
 	_ = os.WriteFile(e.cfg.ApprovalPath, append(b, '\n'), 0o644)
-}
-
-func shortHead(s string) string {
-	if len(s) > 12 {
-		return s[:12]
-	}
-	return s
 }
 
 func supplierList(m map[string]bool) []string {

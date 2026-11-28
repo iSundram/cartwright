@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/raptors/cartwright/internal/killswitch"
+	"github.com/raptors/cartwright/internal/textutil"
 )
 
 type Event struct {
@@ -115,19 +116,11 @@ func (b *Bus) Terminal(done <-chan struct{}) {
 				colour = "\033[33m"
 			}
 			fmt.Printf("%s[%s] %-9s %-10s %s\033[0m\n",
-				colour, e.At.Format("15:04:05.000"), e.Kind, e.Agent, truncate(e.Text, 110))
+				colour, e.At.Format("15:04:05.000"), e.Kind, e.Agent, textutil.Truncate(e.Text, 110))
 		case <-done:
 			return
 		}
 	}
-}
-
-func truncate(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n]) + "…"
 }
 
 // Serve starts the web dashboard with live SSE and a one-action kill button.

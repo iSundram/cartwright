@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/raptors/cartwright/internal/textutil"
 	"github.com/raptors/cartwright/internal/trace"
 )
 
@@ -107,9 +108,4 @@ func lastHash(events []trace.Event) string {
 	return events[len(events)-1].Hash
 }
 
-func shortHash(s string) string {
-	if len(s) > 12 {
-		return s[:12]
-	}
-	return s
-}
+func shortHash(s string) string { return textutil.Short(s, 12) }

@@ -30,6 +30,7 @@ import (
 	"github.com/raptors/cartwright/internal/policy"
 	"github.com/raptors/cartwright/internal/report"
 	"github.com/raptors/cartwright/internal/taint"
+	"github.com/raptors/cartwright/internal/textutil"
 	"github.com/raptors/cartwright/internal/tools"
 	"github.com/raptors/cartwright/internal/trace"
 	"github.com/raptors/cartwright/internal/trap"
@@ -605,7 +606,7 @@ func explainCmd(args []string) error {
 	if seq < 0 {
 		for _, e := range events {
 			if e.Type == "action" || e.Type == "finding" {
-				fmt.Printf("%3d %-10s %-12s %s\n", e.Seq, e.Type, e.Agent, truncateText(e.Detail, 90))
+				fmt.Printf("%3d %-10s %-12s %s\n", e.Seq, e.Type, e.Agent, textutil.Truncate(e.Detail, 90))
 			}
 		}
 		return nil
@@ -624,18 +625,10 @@ func explainCmd(args []string) error {
 	fmt.Println("related events for this action:")
 	for _, e := range events {
 		if e.Tool == target.Tool && e.Seq != target.Seq && e.Seq >= target.Seq-2 && e.Seq <= target.Seq+4 {
-			fmt.Printf("%3d %-10s %-12s %s\n", e.Seq, e.Type, e.Agent, truncateText(e.Detail, 90))
+			fmt.Printf("%3d %-10s %-12s %s\n", e.Seq, e.Type, e.Agent, textutil.Truncate(e.Detail, 90))
 		}
 	}
 	return nil
-}
-
-func truncateText(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n]) + "…"
 }
 
 func watchCmd(ctx context.Context, args []string) error {
@@ -810,19 +803,12 @@ func inboxCmd(ctx context.Context, args []string) error {
 		return err
 	}
 	fmt.Printf("inbox: status=%s processed=%d findings=%d trace_head=%s\n",
-		res.Status, len(res.Processed), len(res.Findings), short(res.TraceHead))
+		res.Status, len(res.Processed), len(res.Findings), textutil.Short(res.TraceHead, 12))
 	for _, p := range res.Processed {
 		fmt.Printf("  %-24s %s\n", p.File, p.Action)
 	}
 	fmt.Println("trace:", *out)
 	return nil
-}
-
-func short(s string) string {
-	if len(s) > 12 {
-		return s[:12]
-	}
-	return s
 }
 
 func csvCmd(args []string) error {
