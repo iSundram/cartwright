@@ -18,6 +18,9 @@ go test ./tests -run '^$' -fuzz FuzzScrub -fuzztime 2s >/dev/null
 go test ./tests -run '^$' -fuzz FuzzPolicyNeverAllowsForbidden -fuzztime 2s >/dev/null
 go test ./tests -run '^$' -fuzz FuzzCapabilityDomainMatching -fuzztime 2s >/dev/null
 
+say "Cross-world agreement (needs supplierd + Chromium)"
+go test -tags cdp ./tests -run TestAllWorldsAgree -v | tail -6
+
 say "Benchmarks"
 go test ./tests -run '^$' -bench . -benchtime 100ms
 
