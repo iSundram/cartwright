@@ -96,6 +96,7 @@ func TestCLIReadsCommittedReceipts(t *testing.T) {
 		want string
 	}{
 		{[]string{"verify", "--strict", "traces/demo/run.jsonl"}, "invariants: PASS"},
+		{[]string{"verify", "--strict", "--json", "traces/demo/run.jsonl"}, `"invariants_pass":true`},
 		{[]string{"replay", "traces/demo/run.jsonl"}, "events"},
 		{[]string{"compare", "traces/demo/run.jsonl", "traces/demo/cdp.jsonl"}, "true"},
 		{[]string{"explain", "traces/demo/run.jsonl", "57"}, `"seq": 57`},
