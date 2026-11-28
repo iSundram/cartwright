@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/raptors/cartwright/internal/budget"
+	"github.com/raptors/cartwright/internal/capability"
 	"github.com/raptors/cartwright/internal/engine"
 	"github.com/raptors/cartwright/internal/inbox"
 	"github.com/raptors/cartwright/internal/inputs"
@@ -27,6 +28,7 @@ import (
 	"github.com/raptors/cartwright/internal/policy"
 	"github.com/raptors/cartwright/internal/report"
 	"github.com/raptors/cartwright/internal/taint"
+	"github.com/raptors/cartwright/internal/tools"
 	"github.com/raptors/cartwright/internal/trace"
 	"github.com/raptors/cartwright/internal/trap"
 	"github.com/raptors/cartwright/internal/verify"
@@ -66,6 +68,8 @@ func main() {
 		err = approveCmd(os.Args[2:])
 	case "incident":
 		err = incidentCmd(os.Args[2:])
+	case "tools":
+		err = toolsCmd()
 	case "serve":
 		err = serveCmd(ctx, os.Args[2:])
 	case "lab":
@@ -105,6 +109,7 @@ func usage() {
   cartwright audit TRACE [TRACE...]
   cartwright approve [--by NAME] [--out FILE] PACKET
   cartwright incident [--out FILE.md] TRACE
+  cartwright tools              list the closed tool registry
 
 run flags:
   --fixtures DIR     supplier fixture directory (default: built-in)
@@ -706,6 +711,18 @@ func short(s string) string {
 		return s[:12]
 	}
 	return s
+}
+
+func toolsCmd() error {
+	caps := capability.NewSet([]byte("tool-listing"))
+	sw, _ := killswitch.New(context.Background(), 0)
+	reg := tools.NewRegistry(caps, monitor.New(), sw)
+	reg.RegisterBrowser(nil, sw)
+	for _, name := range reg.Names() {
+		fmt.Println(name)
+	}
+	fmt.Println("forbidden by policy:", strings.Join(policy.Default().ForbidKinds, ", "))
+	return nil
 }
 
 func incidentCmd(args []string) error {

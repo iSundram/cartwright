@@ -228,11 +228,12 @@ go run ./cmd/cartwright audit traces/demo/*.jsonl
 go run ./cmd/cartwright approve --by iSundram traces/demo/approval.json
 go run ./cmd/cartwright run --input examples/weekly_shop.txt --plan-only
 go run ./cmd/cartwright incident --out traces/demo/incident.md traces/demo/run.jsonl
+go run ./cmd/cartwright tools
 ./scripts/doctor.sh
 ./scripts/verify_all.sh   # re-runs every claim in SUBMISSION.md across all three worlds
 ```
 
-`--policy` layers JSON over the defaults so a judge can tighten caps without editing Go. `explain` prints one event with its hash chain neighbours and the related decision/critic events. `report` renders a self-contained HTML audit table at `traces/demo/report.html`. `compare` checks that two traces took the same action path — the sim and real-Chromium receipts hash to the same `e43fb247…` digest. `audit` applies the strict invariants to a whole directory of traces. `approve` records a human decision against a SHA-256 hash of the packet — deliberately without paying, since the agent owns no payment capability. `--plan-only` prints the agent's initial plan without executing a single tool call. `incident` writes a short post-run briefing generated only from the hash-chained trace, so it cannot disagree with the record. `doctor.sh` runs builds, vet, tests, a fuzz smoke test, a full run, strict verification, replay and the trap pack. `secret_scan.sh` checks the tree for credential-shaped strings before submission.
+`--policy` layers JSON over the defaults so a judge can tighten caps without editing Go. `explain` prints one event with its hash chain neighbours and the related decision/critic events. `report` renders a self-contained HTML audit table at `traces/demo/report.html`. `compare` checks that two traces took the same action path — the sim and real-Chromium receipts hash to the same `e43fb247…` digest. `audit` applies the strict invariants to a whole directory of traces. `approve` records a human decision against a SHA-256 hash of the packet — deliberately without paying, since the agent owns no payment capability. `--plan-only` prints the agent's initial plan without executing a single tool call. `incident` writes a short post-run briefing generated only from the hash-chained trace, so it cannot disagree with the record. `tools` prints the entire closed registry and the forbidden-kind list, so the safety boundary is inspectable without reading source. `doctor.sh` runs builds, vet, tests, a fuzz smoke test, a full run, strict verification, replay and the trap pack. `secret_scan.sh` checks the tree for credential-shaped strings before submission.
 
 Fuzz targets cover the sanitizer, the policy engine and capability-domain matching:
 
