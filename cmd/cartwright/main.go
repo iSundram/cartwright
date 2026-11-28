@@ -78,6 +78,8 @@ func main() {
 		err = policyCmd(os.Args[2:])
 	case "report-all":
 		err = reportAllCmd(os.Args[2:])
+	case "soak":
+		err = soakCmd(ctx, os.Args[2:])
 	case "serve":
 		err = serveCmd(ctx, os.Args[2:])
 	case "lab":
@@ -122,6 +124,7 @@ func usage() {
   cartwright autonomy TRACE     count unattended steps vs human gates
   cartwright policy [--file F]  print the active policy rules
   cartwright report-all         write a combined safety evidence report
+  cartwright soak --n N         run N independent jobs and report consistency
 
 run flags:
   --fixtures DIR     supplier fixture directory (default: built-in)
@@ -763,6 +766,59 @@ func short(s string) string {
 		return s[:12]
 	}
 	return s
+}
+
+func soakCmd(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("soak", flag.ContinueOnError)
+	n := fs.Int("n", 20, "number of independent runs")
+	input := fs.String("input", "examples/weekly_shop.txt", "trigger file")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *n < 1 || *n > 1000 {
+		return fmt.Errorf("--n must be between 1 and 1000")
+	}
+	digests := map[string]int{}
+	failures := 0
+	for i := 0; i < *n; i++ {
+		job, _, _, err := inputs.Parse(ctx, *input, inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
+		if err != nil {
+			return err
+		}
+		w, err := world.New("sim", "")
+		if err != nil {
+			return err
+		}
+		tw, err := trace.NewWriter(filepath.Join(os.TempDir(), fmt.Sprintf("cartwright-soak-%d.jsonl", os.Getpid())))
+		if err != nil {
+			_ = w.Close()
+			return err
+		}
+		pol := policy.Default()
+		sw, runCtx := killswitch.New(ctx, 20*time.Second)
+		bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
+		eng := engine.New(engine.Config{
+			Job: job, World: w, Policy: pol, Writer: tw, Bus: monitor.New(),
+			Switch: sw, Budget: bud, ApprovalPath: filepath.Join(os.TempDir(), "cartwright-soak-approval.json"),
+		})
+		state, err := eng.Run(runCtx)
+		_ = tw.Close()
+		_ = w.Close()
+		if err != nil || state.Status != model.StatusHalted {
+			failures++
+			continue
+		}
+		key := fmt.Sprintf("%s/%d/%d", state.Status, len(state.Selections), state.Snapshot.Cart.Total.Cents)
+		digests[key]++
+	}
+	fmt.Printf("soak: %d runs, %d failures\n", *n, failures)
+	for key, count := range digests {
+		fmt.Printf("  %3d × %s\n", count, key)
+	}
+	if failures > 0 || len(digests) != 1 {
+		return fmt.Errorf("soak found inconsistent or failed runs")
+	}
+	return nil
 }
 
 func reportAllCmd(args []string) error {

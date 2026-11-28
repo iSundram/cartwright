@@ -41,6 +41,13 @@ go run ./cmd/cartwright scorecard
 
 `autonomy` reports `16/16` unattended steps, zero human gates, self-stop at checkout. `scorecard` prints `+1 PASS` for all four safety bonuses.
 
+For the "hundred times in a row" claim:
+
+```bash
+go run ./cmd/cartwright soak --n 100
+# 100 runs, 0 failures — every run halted/3 selections/1026 cents
+```
+
 ## 5. Try the hostile inputs
 
 ```bash

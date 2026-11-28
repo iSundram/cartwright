@@ -61,6 +61,10 @@ Every claim below points to something a judge can run or open. No claim rests on
 | +1 Kill switch | Web button, `--demo-halt`, signals, dead-man switch, and anomaly rules (off-domain attempt, repeated tool failures/vetoes/churn/cap denials). `traces/demo/killswitch.jsonl` shows a mid-run halt; `traces/demo/resume.jsonl` shows recovery. |
 | +1 Audit trail | SHA-256 hash chain, 10 strict invariants, an engine self-check `contract` event, deterministic replay hash, HTML report, approval packet linked to trace head, incident briefing, `traces/MANIFEST.sha256`. `cartwright scorecard` probes all four bonuses live. |
 
+## Repeatability
+
+`traces/demo/soak-100.txt`: 100 independent runs, zero failures, every run `halted / 3 selections / 1026 cents`. Reproduce with `cartwright soak --n 100`.
+
 ## Reliability evidence
 
 | Scenario | Evidence |
