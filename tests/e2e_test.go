@@ -209,6 +209,11 @@ func TestSelfHealingReplanAfterFailedWrite(t *testing.T) {
 	if !replanned {
 		t.Fatal("no replan event after failed write")
 	}
+	for id, sel := range state.Selections {
+		if sel.Value.Product.Supplier == "freshmart" {
+			t.Fatalf("failed supplier was used again for %s", id)
+		}
+	}
 }
 
 type alwaysFailWorld struct{ world.World }
