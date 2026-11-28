@@ -16,3 +16,6 @@ Kill switch    +1 PASS  context cancellation, web button, dead-man watchdog
 Audit trail    +1 PASS  115 events, hash chain + invariants
 $ ./scripts/check_identity.sh
 identity check: 73 commits, all iSundram <abhayshankart1@gmail.com>
+
+$ GOMODCACHE=/tmp/emptygomod GOPATH=/tmp/emptygopath go build ./...
+empty module cache build: OK (no third-party dependencies)

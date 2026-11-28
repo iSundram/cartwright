@@ -21,7 +21,7 @@ Every claim below points to something a judge can run or open. No claim rests on
 | Clone → README → working in <15 min | `README.md` quick start; `traces/demo/fresh_clone.txt` from a fresh clone with no warmed cache |
 | No API keys needed | Default build is stdlib-only; `.env.example` states that all keys are optional |
 | Sandbox / test-account path | `cmd/supplierd` (3 HTTP sites, `demo`/`demo` login, `/reset`), plus `examples/` triggers |
-| Dependencies | Go 1.25 only. Chromium is optional (`scripts/cdp.sh`); ffmpeg is optional (`scripts/doctor.sh` notes the fallback) |
+| Dependencies | Go 1.25 only. Build and tests pass with an **empty module cache** (`traces/demo/fresh_clone.txt`). Chromium is optional (`scripts/cdp.sh`); ffmpeg is optional (`scripts/doctor.sh` notes the fallback) |
 | Docker path | `docker-compose.yml` (supplierd, cartwright, demo-live, trap) |
 
 ## Judge can watch it
