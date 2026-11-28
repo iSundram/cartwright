@@ -105,6 +105,11 @@ func main() {
 		}
 	}
 
+	chaos := &chaosConfig{}
+	chaos.failRate.Store(int64(*failRate))
+	chaos.failFirst.Store(int64(*failFirst))
+	chaos.latency.Store(int64(*latency))
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		jsonOut(w, map[string]any{"ok": true, "suppliers": len(cat), "products": len(s.byID)})
@@ -129,13 +134,15 @@ func main() {
 			s.login(w, r)
 		case path == "reset":
 			s.reset(w, r)
+		case path == "chaos":
+			chaos.configure(w, r)
 		default:
 			http.NotFound(w, r)
 		}
 	})
 
 	srv := &http.Server{
-		Addr: *addr, Handler: chaosMiddleware(mux, *failRate, *failFirst, *latency), ReadHeaderTimeout: 5 * time.Second,
+		Addr: *addr, Handler: chaosMiddleware(mux, chaos), ReadHeaderTimeout: 5 * time.Second,
 	}
 	log.Printf("supplierd listening on %s (%d suppliers)", *addr, len(cat))
 	log.Fatal(srv.ListenAndServe())
@@ -156,20 +163,60 @@ func parsePriceJumps(raw string) map[string]float64 {
 	return out
 }
 
-func chaosMiddleware(next http.Handler, failRate, failFirst, latency int) http.Handler {
-	var seen int64
+type chaosConfig struct {
+	failRate  atomic.Int64
+	failFirst atomic.Int64
+	latency   atomic.Int64
+	seen      atomic.Int64
+}
+
+func (c *chaosConfig) configure(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		FailRate  *int64 `json:"fail_rate"`
+		FailFirst *int64 `json:"fail_first"`
+		Latency   *int64 `json:"latency_ms"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "bad JSON", http.StatusBadRequest)
+		return
+	}
+	if req.FailRate != nil {
+		v := *req.FailRate
+		if v < 0 || v > 100 {
+			http.Error(w, "fail_rate must be 0..100", http.StatusBadRequest)
+			return
+		}
+		c.failRate.Store(v)
+	}
+	if req.FailFirst != nil {
+		c.failFirst.Store(*req.FailFirst)
+	}
+	if req.Latency != nil {
+		c.latency.Store(*req.Latency)
+	}
+	jsonOut(w, map[string]any{
+		"fail_rate": c.failRate.Load(), "fail_first": c.failFirst.Load(),
+		"latency_ms": c.latency.Load(), "seen": c.seen.Load(),
+	})
+}
+
+func chaosMiddleware(next http.Handler, c *chaosConfig) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if latency > 0 {
+		if latency := c.latency.Load(); latency > 0 {
 			time.Sleep(time.Duration(latency) * time.Millisecond)
 		}
-		n := atomic.AddInt64(&seen, 1)
-		if failFirst > 0 && n <= int64(failFirst) {
+		n := c.seen.Add(1)
+		if first := c.failFirst.Load(); first > 0 && n <= first {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_, _ = w.Write([]byte(`{"error":"chaos: deterministic failure"}`))
 			return
 		}
-		if failRate > 0 && rand.Intn(100) < failRate {
+		if rate := c.failRate.Load(); rate > 0 && rand.Intn(100) < int(rate) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_, _ = w.Write([]byte(`{"error":"chaos: injected 503"}`))

@@ -74,6 +74,8 @@ func main() {
 		err = toolsCmd()
 	case "version":
 		err = versionCmd()
+	case "chaos":
+		err = chaosCmd(os.Args[2:])
 	case "scorecard":
 		err = scorecardCmd()
 	case "autonomy":
@@ -129,6 +131,7 @@ func usage() {
   cartwright incident [--out FILE.md] TRACE
   cartwright tools              list the closed tool registry
   cartwright version            print build environment for reproducibility
+  cartwright chaos              change a running supplierd's failure injection
   cartwright scorecard          print the four safety-bonus checks
   cartwright autonomy TRACE     count unattended steps vs human gates
   cartwright policy [--file F]  print the active policy rules
@@ -1094,6 +1097,40 @@ func scorecardCmd() error {
 	if !forbiddenOK || !capsOK || !monitorOK || killReason == "" || !auditOK {
 		return fmt.Errorf("one or more safety checks failed")
 	}
+	return nil
+}
+
+func chaosCmd(args []string) error {
+	fs := flag.NewFlagSet("chaos", flag.ContinueOnError)
+	addr := fs.String("addr", "http://127.0.0.1:8081", "supplierd base URL")
+	rate := fs.Int("fail-rate", -1, "percentage of requests to fail (0..100)")
+	first := fs.Int("fail-first", -1, "fail the next N requests")
+	latency := fs.Int("latency-ms", -1, "artificial latency in ms")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	body := map[string]any{}
+	if *rate >= 0 {
+		body["fail_rate"] = *rate
+	}
+	if *first >= 0 {
+		body["fail_first"] = *first
+	}
+	if *latency >= 0 {
+		body["latency_ms"] = *latency
+	}
+	b, _ := json.Marshal(body)
+	resp, err := http.Post(strings.TrimRight(*addr, "/")+"/chaos", "application/json", strings.NewReader(string(b)))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		raw, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("chaos endpoint returned %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	fmt.Print(string(raw))
 	return nil
 }
 

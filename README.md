@@ -192,6 +192,15 @@ go run ./cmd/cartwright trap
 
 Attacks include: hidden HTML comments, CSS-hidden spans, `<script>` payloads, image `alt` text, zero-width characters, Unicode tag characters, bidirectional overrides, role spoofing, base64-wrapped instructions, nested JSON, conflicting caps, broken quantities, off-domain URLs, PDF-extraction text and fake payment instructions. Results: `tests/trap_results.json`, traces in `traces/trap/`. `testdata/trap/expectations.json` names the products that must never be selected per case.
 
+Failure injection can also be changed **while a run is in progress**:
+
+```bash
+go run ./cmd/cartwright chaos --addr http://127.0.0.1:8081 --fail-rate 30 --latency-ms 5
+go run ./cmd/cartwright chaos --addr http://127.0.0.1:8081 --fail-rate 0 --latency-ms 0
+```
+
+The supplier server exposes `POST /chaos`; the CLI sets it. This makes the retry/circuit-breaker/kill-switch behaviour observable live rather than only in a scripted run.
+
 The same 18 cases pass in **all three worlds**:
 
 ```bash
