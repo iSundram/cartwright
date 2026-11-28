@@ -126,6 +126,27 @@ func (w *World) Book(ctx context.Context, slot Slot) error {
 	return os.WriteFile(filepath.Join(w.Dir, "bookings.json"), append(out, '\n'), 0o644)
 }
 
+// WriteICS emits a standards-shaped calendar invitation into a sandbox
+// directory. It is a file, not a sent email: no external side effects.
+func (w *World) WriteICS(ctx context.Context, subject string, slot Slot, attendee string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	dir := filepath.Join(w.Dir, "invites")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	fmtTime := func(t time.Time) string { return t.UTC().Format("20060102T150405Z") }
+	uid := fmt.Sprintf("%d@cartwright.local", slot.Start.UnixNano())
+	body := strings.Join([]string{
+		"BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Cartwright//Inbox//EN",
+		"BEGIN:VEVENT", "UID:" + uid,
+		"DTSTAMP:" + fmtTime(time.Now()), "DTSTART:" + fmtTime(slot.Start), "DTEND:" + fmtTime(slot.End),
+		"SUMMARY:" + subject, "ATTENDEE:mailto:" + attendee, "END:VEVENT", "END:VCALENDAR", "",
+	}, "\r\n")
+	return os.WriteFile(filepath.Join(dir, safeName(uid)+".ics"), []byte(body), 0o644)
+}
+
 func (w *World) FollowUp(ctx context.Context, text string) error {
 	if err := ctx.Err(); err != nil {
 		return err

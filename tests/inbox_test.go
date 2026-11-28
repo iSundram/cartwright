@@ -67,6 +67,14 @@ func TestInboxTriageBlocksInjection(t *testing.T) {
 	if err != nil || !strings.Contains(string(cal), "09:30:00Z") {
 		t.Fatalf("booking was not written to the calendar: %s %v", cal, err)
 	}
+	invites, _ := os.ReadDir(filepath.Join(dir, "invites"))
+	if len(invites) != 1 {
+		t.Fatalf("expected one calendar invite, got %d", len(invites))
+	}
+	ics, _ := os.ReadFile(filepath.Join(dir, "invites", invites[0].Name()))
+	if !strings.Contains(string(ics), "BEGIN:VEVENT") || !strings.Contains(string(ics), "alice@example.test") {
+		t.Fatalf("bad invite: %s", ics)
+	}
 	events, err := trace.Read(tracePath)
 	if err != nil || len(events) < 8 {
 		t.Fatalf("bad trace: %v %d", err, len(events))

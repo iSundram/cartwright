@@ -110,7 +110,7 @@ All three produce the same `PageSnapshot` shape, so every safety check applies i
 
 ## Second job: local inbox triage
 
-`internal/inbox` and `cartwright inbox` reuse taint labels, the instruction firewall, scoped capabilities, the kill switch and the hash-chained trace for a different job. It reads `.eml` files and a local calendar, books the chosen slot into a separate `bookings.json`, drafts replies into an outbox directory and writes follow-up tasks. The capability set contains only `read_inbox`, `read_calendar`, `book_slot`, `draft_reply` and `follow_up` — **no send tool exists**. A hostile email is scrubbed, recorded and excluded from drafting. This is an architecture proof, not a second submission track.
+`internal/inbox` and `cartwright inbox` reuse taint labels, the instruction firewall, scoped capabilities, the kill switch and the hash-chained trace for a different job. It reads `.eml` files and a local calendar, books the chosen slot into a separate `bookings.json`, writes an `.ics` invitation, drafts replies into an outbox directory and writes follow-up tasks. The capability set contains only `read_inbox`, `read_calendar`, `book_slot`, `write_invite`, `draft_reply` and `follow_up` — **no send tool exists**. A hostile email is scrubbed, recorded and excluded from drafting. This is an architecture proof, not a second submission track.
 
 ## Deliberately out of scope
 

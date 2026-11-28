@@ -58,7 +58,7 @@ func New(cfg Config) (*Engine, error) {
 	}
 	caps := capability.NewSet(cfg.Secret)
 	caps.Issue("reader", []string{"read_inbox", "read_calendar"}, []string{"local"}, time.Hour)
-	caps.Issue("drafter", []string{"draft_reply", "follow_up", "book_slot"}, []string{"local"}, time.Hour)
+	caps.Issue("drafter", []string{"draft_reply", "follow_up", "book_slot", "write_invite"}, []string{"local"}, time.Hour)
 	return &Engine{cfg: cfg, world: w, caps: caps}, nil
 }
 
@@ -145,6 +145,11 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 						return res, err
 					}
 					emit("tool", "drafter", fmt.Sprintf("book_slot %s → %s", slot.Start.Format(time.RFC3339), slot.End.Format(time.RFC3339)))
+					decide("write_invite")
+					if err := e.world.WriteICS(ctx, m.Subject, slot, to); err != nil {
+						return res, err
+					}
+					emit("tool", "drafter", "write_invite for "+to)
 					decide("draft_reply")
 					body := fmt.Sprintf("Hello,\n\nI have booked %s for our meeting.\n\nSent as a draft only; no message was sent by the agent.\n", slot.Start.Format(time.RFC3339))
 					if err := e.world.Draft(ctx, to, "Re: "+m.Subject, body); err != nil {
