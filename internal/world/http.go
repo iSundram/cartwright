@@ -50,10 +50,22 @@ func NewHTTP(base string, fixturePath string) (World, error) {
 		}
 	}
 	// Each run starts from an empty set of baskets so traces are reproducible.
-	resetReq, _ := http.NewRequest(http.MethodPost, base+"/reset", nil)
-	if resetResp, err := w.client.Do(resetReq); err == nil {
-		_ = resetResp.Body.Close()
-	}
+	resetRetry := resilience.Retry{Attempts: 3, Base: 50 * time.Millisecond, Max: time.Second, Jitter: true}
+	_ = resetRetry.Do(context.Background(), func(int) error {
+		req, err := http.NewRequest(http.MethodPost, base+"/reset", nil)
+		if err != nil {
+			return err
+		}
+		resp, err := w.client.Do(req)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode >= 500 {
+			return fmt.Errorf("reset returned %d", resp.StatusCode)
+		}
+		return nil
+	})
 	// Test-account login. The sandbox deliberately uses fixed demo/demo creds.
 	// Login is retried too: a flaky server must not make the agent unrunnable.
 	loginRetry := resilience.Retry{Attempts: 5, Base: 50 * time.Millisecond, Max: 2 * time.Second, Jitter: true}
