@@ -7,6 +7,7 @@ Everything below is runnable from a fresh clone. No API keys, no browser, no net
 ```bash
 git clone https://github.com/iSundram/cartwright.git
 cd cartwright
+go run ./cmd/cartwright version
 make demo
 ```
 
