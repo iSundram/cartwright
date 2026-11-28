@@ -294,6 +294,9 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 		if a.Kind == model.ActCartAdd {
 			if !e.idem.Once(e.writeKey(a)) {
 				e.record("duplicate-write", "warn", "idempotency key already used; write skipped")
+				if itemID, ok := a.Args["item_id"].(string); ok {
+					delete(e.state.Selections, itemID)
+				}
 				e.state.Step++
 				continue
 			}
