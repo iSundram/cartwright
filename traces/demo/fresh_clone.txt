@@ -1,17 +1,18 @@
 fresh clone of https://github.com/iSundram/cartwright.git
 go version: go version go1.25.4 linux/arm64
-
 $ make demo
-run job_133c13007252856c: status=halted items=4 selected=3 total=USD10.26 findings=33
+run job_fa7a70c9355b37c9: status=halted items=4 selected=3 total=USD10.26 findings=33
 kill switch: checkout reached by policy; awaiting human approval
 trace: traces/demo/run.jsonl
-[06:20:47.368] tool      planner    halt
-
 $ make verify
-go run ./cmd/cartwright replay --execute traces/demo/run.jsonl | tail -2
-  114 audit            auditor        status=halted steps=16 selections=3 findings=32 critical=19 trace_events=0 verdict=hostile input contained; injections blocked
+  115 contract         auditor        PASS: clean stop
 replay verified: action sequence e1f94bca0ac0e5f727b5ea87603a53b3e2be3f321b1afc7ef629f5c3f54a818d reproduced exactly
-
 $ make trap
-PASS trap_18_payment.txt          status=halted    findings=27 trace=true
 trap pack: 18/18 passed → tests/trap_results.json
+$ go run ./cmd/cartwright scorecard
+Guardrails     +1 PASS  forbidden kinds=7, signed capabilities=true
+Monitoring     +1 PASS  terminal stream, SSE dashboard, Prometheus /metrics
+Kill switch    +1 PASS  context cancellation, web button, dead-man watchdog
+Audit trail    +1 PASS  115 events, hash chain + invariants
+$ ./scripts/check_identity.sh
+identity check: 73 commits, all iSundram <abhayshankart1@gmail.com>
