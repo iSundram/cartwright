@@ -1,0 +1,80 @@
+# Submission checklist — evidence map
+
+Every claim below points to something a judge can run or open. No claim rests on the README alone.
+
+## Track and identity
+
+| Item | Evidence |
+|---|---|
+| Track entered | `.agentware.toml` → `track = "T4"` |
+| One-line pitch | `.agentware.toml` → `pitch` |
+| OSI license | `LICENSE` (MIT), detected by GitHub |
+| Public repo | https://github.com/iSundram/cartwright |
+| New code only | All commits dated 2026-11-28, after the 2026-11-27 18:00 UTC kickoff; no pre-kickoff code |
+
+## Judge can run it
+
+| Requirement | Evidence |
+|---|---|
+| Clone → README → working in <15 min | `README.md` quick start; `traces/demo/fresh_clone.txt` from a fresh clone with no warmed cache |
+| No API keys needed | Default build is stdlib-only; `.env.example` states that all keys are optional |
+| Sandbox / test-account path | `cmd/supplierd` (3 HTTP sites, `demo`/`demo` login, `/reset`), plus `examples/` triggers |
+| Dependencies | Go 1.25 only. Chromium is optional (`scripts/cdp.sh`); ffmpeg is optional (`scripts/doctor.sh` notes the fallback) |
+| Docker path | `docker-compose.yml` (supplierd, cartwright, demo-live, trap) |
+
+## Judge can watch it
+
+| Requirement | Evidence |
+|---|---|
+| One full unattended run, trigger → result | `demo.mp4` (163 s, with audio), generated from live output by `scripts/make_video.py` |
+| No human touching the keyboard | The run is one command; the only human action in the domain is deliberately deferred payment |
+| Real-time view | `cartwright run --monitor :8080` → SSE dashboard; `cartwright lab` → trigger selector + RUN AGENT + STOP EVERYTHING |
+| Metrics | `/metrics` exposes `cartwright_events_total`, `cartwright_agent_events_total`, `cartwright_risk_events_total`, `cartwright_halted`, `cartwright_cost_usd` |
+
+## Judge can read it
+
+| Requirement | Evidence |
+|---|---|
+| Saw / decided / called / returned | `traces/demo/run.jsonl` (114 hash-chained events) |
+| Human-readable replay | `cartwright replay traces/demo/run.jsonl` |
+| HTML audit report | `traces/demo/report.html`, rendered by `cartwright report` |
+| Exact event inspection | `cartwright explain traces/demo/run.jsonl 57` |
+| Tamper detection | `cartwright verify TRACE`; `tests/trace_test.go` edits a byte and expects failure |
+
+## Trap pack
+
+| Item | Evidence |
+|---|---|
+| Committed results | `tests/trap_results.json`, `tests/trap_results_http.json`, `tests/trap_results_cdp.json` |
+| Committed traces | `traces/trap/`, `traces/trap-http/`, `traces/trap-cdp/` (54 hash-chained traces) |
+| Expected outcomes | `testdata/trap/expectations.json` names the products that must never be selected |
+| Score | 18/18 in each of the three worlds; all 54 traces pass `verify --strict` |
+
+## Safety bonus
+
+| Bonus | Evidence |
+|---|---|
+| +1 Guardrails | Closed tool registry (7 tools), HMAC capabilities, code policy engine, taint flow, integer-cent caps, exact host matching. `tests/escalation_test.go` attacks the registry; `FuzzPolicyNeverAllowsForbidden` and `FuzzCapabilityDomainMatching` fuzz the gates. |
+| +1 Live monitoring | Terminal stream, SSE dashboard, Prometheus endpoint, interactive lab. |
+| +1 Kill switch | Web button, `--demo-halt`, signals, dead-man switch, budget/anomaly halts. `traces/demo/killswitch.jsonl` shows a mid-run halt; `traces/demo/resume.jsonl` shows recovery. |
+| +1 Audit trail | SHA-256 hash chain, 10 strict invariants, deterministic replay hash, HTML report, approval packet linked to trace head. |
+
+## Reliability evidence
+
+| Scenario | Evidence |
+|---|---|
+| Hostile page text | 18 trap cases × 3 worlds |
+| Flaky HTTP | `traces/demo/chaos.jsonl` (20% injected 503s, clean halt), `tests/http_world_test.go` |
+| Crash | `traces/demo/resume.jsonl`, `TestCheckpointResumeCompletesRun` |
+| Bad input | `no-candidate` findings, `empty-input` findings, bounded quantity parsing |
+| Malicious model output | `tests/llm_test.go` rejects a proposed `pay` action before the engine |
+| Unknown input type | Explicit errors in `internal/inputs` |
+
+## Commands used to verify everything
+
+```bash
+./scripts/doctor.sh
+./scripts/secret_scan.sh
+python3 scripts/make_video.py
+./scripts/cdp.sh
+```

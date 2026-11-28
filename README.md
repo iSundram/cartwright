@@ -246,7 +246,7 @@ internal/verify/   trace invariants
 internal/world/    sim, http and CDP implementations
 ```
 
-See [AGENT.md](AGENT.md), [SAFETY.md](SAFETY.md), [ARCHITECTURE.md](ARCHITECTURE.md) and [THREAT_MODEL.md](THREAT_MODEL.md).
+See [AGENT.md](AGENT.md), [SAFETY.md](SAFETY.md), [ARCHITECTURE.md](ARCHITECTURE.md), [THREAT_MODEL.md](THREAT_MODEL.md) and [SUBMISSION.md](SUBMISSION.md) (a requirement-to-evidence map).
 
 ## License
 
