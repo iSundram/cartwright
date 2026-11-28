@@ -17,6 +17,20 @@ func cli(args ...string) (string, error) {
 	return string(out), err
 }
 
+func TestCLIAuditBundle(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "bundle")
+	out, err := cli("run", "--input", "examples/weekly_shop.txt",
+		"--out", filepath.Join(dir, "run.jsonl"), "--bundle", dir)
+	if err != nil {
+		t.Fatalf("bundle run failed: %v\n%s", err, out)
+	}
+	for _, name := range []string{"run.jsonl", "report.html", "incident.md", "state.json", "summary.json"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Fatalf("bundle missing %s: %v", name, err)
+		}
+	}
+}
+
 func TestCLIWatchOnce(t *testing.T) {
 	out, err := cli("watch", "--input", "examples/weekly_shop.txt", "--once", "--out-dir", filepath.Join(t.TempDir(), "watch"))
 	if err != nil {
