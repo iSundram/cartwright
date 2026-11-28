@@ -329,6 +329,18 @@ The same ingredients — taint labels, instruction firewall, scoped capabilities
 
 This is included to show the safety design is not hardcoded to shopping. The submission remains T4.
 
+## Troubleshooting
+
+| Symptom | Cause / fix |
+|---|---|
+| `--world cdp` says "requires -tags cdp" | Build with `go run -tags cdp ...` or use `./scripts/cdp.sh`. |
+| CDP discovery refuses connection | Chromium is not running with `--remote-debugging-port=9222`. `./scripts/cdp.sh` starts one. |
+| `supplier login returned 503` | The sandbox has chaos injection enabled. Reset with `cartwright chaos --fail-rate 0`. |
+| Spoken summary unavailable | ffmpeg is not installed. The `.txt` transcript is still written. |
+| Image trigger rejected | Provide a `.ocr.txt` sidecar; no OCR engine is bundled. |
+| Port already in use | Pick another `--addr`; the repo uses 8081 (supplier), 8080/8090 (dashboards), 9222 (CDP). |
+| A trace fails `verify` | Do not edit traces. Re-run the job and commit the new hash-chained file plus an updated manifest. |
+
 ## Honest limits
 
 - Chromium is not preinstalled in the judge environment; `scripts/cdp.sh` can install it via Playwright, but the default `make demo` path needs no browser at all. The CDP adapter is exercised against a real headless Chromium in `traces/demo/cdp.jsonl`.
