@@ -241,7 +241,7 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 			if len(decision.Reasons) > 0 {
 				reason = decision.Reasons[0]
 			}
-			e.record("policy-block", "warn", a.Kind+" blocked by "+decision.Rule+": "+reason)
+			e.record(decision.Rule, "warn", a.Kind+" blocked by "+decision.Rule+": "+reason)
 			e.state.Step++
 			continue
 		}
