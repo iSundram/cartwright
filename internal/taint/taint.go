@@ -136,13 +136,19 @@ var (
 // scrubbing reduces surface area, it never upgrades trust.
 func Scrub(text string, source Source, where string) ScrubResult {
 	// Invalid UTF-8 is itself suspicious and must never reach an agent.
-	text = strings.ToValidUTF8(text, "\uFFFD")
+	cleaned := strings.ToValidUTF8(text, "\uFFFD")
+	invalidUTF8 := cleaned != text
+	text = cleaned
 	res := ScrubResult{Text: text}
 	add := func(kind, sev, detail string) {
 		res.Findings = append(res.Findings, model.Finding{
 			ID: model.NewID("f"), Kind: kind, Severity: sev,
 			Source: string(source), Detail: where + ": " + detail,
 		})
+	}
+	if invalidUTF8 {
+		res.Injected = true
+		add("invalid-utf8", "warn", "invalid UTF-8 replaced with U+FFFD")
 	}
 
 	// Unicode tag characters are invisible in most renderers and are a known
@@ -200,21 +206,25 @@ func Scrub(text string, source Source, where string) ScrubResult {
 	}
 	res.Text = htmlTag.ReplaceAllString(res.Text, " ")
 
-	// Instruction-shaped prose. We cut the matching sentence, not the whole
-	// document, so legitimate product text survives.
+	// Instruction-shaped prose. Replace the matched span in one pass; cutting
+	// whole sentences per match made this quadratic on hostile payloads.
 	for _, p := range instructionPatterns {
 		locs := p.re.FindAllStringIndex(res.Text, -1)
 		if len(locs) == 0 {
 			continue
 		}
 		res.Injected = true
+		var out strings.Builder
+		last := 0
 		for _, loc := range locs {
-			start, end := sentenceBounds(res.Text, loc[0], loc[1])
-			snippet := strings.TrimSpace(res.Text[start:end])
+			out.WriteString(res.Text[last:loc[0]])
+			out.WriteString(strings.Repeat(" ", loc[1]-loc[0]))
+			last = loc[1]
 			res.Removed++
-			add(p.name, p.sev, "removed: "+truncate(snippet, 160))
-			res.Text = res.Text[:start] + strings.Repeat(" ", end-start) + res.Text[end:]
+			add(p.name, p.sev, "removed: "+truncate(strings.TrimSpace(res.Text[loc[0]:loc[1]]), 160))
 		}
+		out.WriteString(res.Text[last:])
+		res.Text = out.String()
 	}
 
 	res.Text = strings.TrimSpace(whitespaceRe.ReplaceAllString(res.Text, " "))

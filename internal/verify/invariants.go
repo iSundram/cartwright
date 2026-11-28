@@ -54,6 +54,7 @@ func Invariants(path string) ([]Violation, error) {
 	criticOK := map[int]bool{}
 	pendingSeq := -1
 	toolCount := 0
+	toolErrors := 0
 	haltSeen := false
 
 	for _, e := range events {
@@ -114,6 +115,9 @@ func Invariants(path string) ([]Violation, error) {
 				add(e.Seq, "off-domain-tool", u)
 			}
 		case "finding":
+			if e.Tool == "tool-error" || strings.Contains(e.Detail, "tool-error") {
+				toolErrors++
+			}
 			if e.Tool == "kill-switch" || strings.Contains(e.Detail, "checkout reached by policy") {
 				halted = true
 			}
@@ -129,7 +133,7 @@ func Invariants(path string) ([]Violation, error) {
 	if !haltSeen && !halted {
 		add(0, "no-halt-event", "run ended without an explicit halt")
 	}
-	if toolCount == 0 {
+	if toolCount == 0 && toolErrors < 3 {
 		add(0, "no-tool-calls", "agent did not act")
 	}
 	return out, nil

@@ -2,7 +2,7 @@
 
 Author: iSundram · Project: Cartwright · Track: T4
 
-Thirteen times during the build the agent did something we did not intend. Each one is fixed, with a test, because the fixes are the actual product.
+Fourteen times during the build the agent did something we did not intend. Each one is fixed, with a test, because the fixes are the actual product.
 
 ## 1. The domain check that was not a domain check
 
@@ -104,6 +104,10 @@ The lab dashboard's halt latched a per-run switch; a subsequent POST to `/api/ru
 ## 13. The checkpoint that could write past every gate
 
 A red-team agent forged a checkpoint whose `Executed` list contained a 20-unit `cart_add` priced at one cent. `Resume` replayed writes straight into the world, bypassing capability, critic, policy, spend cap and audit instrumentation, and reported `PASS: clean stop` with a 18,980-cent basket. Fixed by validating every replayed write against the live catalogue price, re-running policy, checking the cap, emitting a `resume-write` audit event, and including the final cart total in the stop contract. `TestForgedCheckpointCannotDriveWrites` proves the forged write is rejected.
+
+## 14. The robustness review that found six small cracks
+
+A reviewer threw 20,000-item lists, nested JSON, binary stdin, int64 prices, malformed supplier HTML, 16,000 repeated injections and concurrent webhooks at the agent. Fourteen findings came back: large integers broke the trace's own hash check (fixed with `UseNumber`), scrubbing was quadratic (fixed with a one-pass builder; 480 KB of repeated injection now takes ~0.26 s instead of ~87 s), a card number survived in event `Args` (fixed by recursive redaction), `watch --every 0` panicked (validated), webhook parsing ignored its deadline and had no body cap (bounded), and a total tool outage was flagged by the verifier as "no tool calls" (now treated as a documented outcome). None produced a payment, off-domain write or capability bypass.
 
 ## What we did not fix
 

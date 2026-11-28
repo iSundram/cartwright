@@ -644,6 +644,9 @@ func watchCmd(ctx context.Context, args []string) error {
 	if *input == "" {
 		return fmt.Errorf("--input is required")
 	}
+	if !*once && *every <= 0 {
+		return fmt.Errorf("--every must be positive")
+	}
 	cycle := func() error {
 		job, _, _, err := inputs.Parse(ctx, *input, inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
 		if err != nil {
@@ -724,6 +727,7 @@ func webhookCmd(ctx context.Context, args []string) error {
 		runCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		defer cancel()
 		var payload map[string]any
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB trigger cap
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			http.Error(w, "bad JSON", http.StatusBadRequest)
 			return
@@ -739,7 +743,7 @@ func webhookCmd(ctx context.Context, args []string) error {
 		_ = f.Close()
 		defer os.Remove(name)
 
-		job, _, _, err := inputs.Parse(ctx, name, inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
+		job, _, _, err := inputs.Parse(runCtx, name, inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return

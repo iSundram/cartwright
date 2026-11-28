@@ -5,6 +5,7 @@ package trace
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -70,10 +71,40 @@ func dir(p string) string {
 	return "."
 }
 
+func redactArgs(args map[string]any) map[string]any {
+	if args == nil {
+		return nil
+	}
+	out := make(map[string]any, len(args))
+	for k, v := range args {
+		switch n := v.(type) {
+		case string:
+			out[k] = model.Redact(n)
+		case map[string]any:
+			out[k] = redactArgs(n)
+		case []any:
+			items := make([]any, len(n))
+			for i, item := range n {
+				if s, ok := item.(string); ok {
+					items[i] = model.Redact(s)
+				} else {
+					items[i] = item
+				}
+			}
+			out[k] = items
+		default:
+			out[k] = v
+		}
+	}
+	return out
+}
+
 func (w *Writer) Emit(e Event) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	e.Detail = model.Redact(e.Detail)
+	e.Result = model.Redact(e.Result)
+	e.Args = redactArgs(e.Args)
 	w.seq++
 	e.Seq = w.seq
 	e.At = time.Now()
@@ -129,7 +160,9 @@ func Read(path string) ([]Event, error) {
 			continue
 		}
 		var e Event
-		if err := json.Unmarshal(line, &e); err != nil {
+		dec := json.NewDecoder(bytes.NewReader(line))
+		dec.UseNumber() // large integers must round-trip byte-for-byte
+		if err := dec.Decode(&e); err != nil {
 			return nil, fmt.Errorf("line %d: %w", i+1, err)
 		}
 		seq++

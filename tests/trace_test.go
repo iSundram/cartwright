@@ -43,6 +43,39 @@ func TestHashChainDetectsTampering(t *testing.T) {
 	}
 }
 
+func TestTraceRedactsArgs(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "args.jsonl")
+	w, err := trace.NewWriter(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Emit(trace.Event{Type: "action", Agent: "planner", Tool: "search",
+		Args: map[string]any{"query": "milk 4111111111111111", "nested": map[string]any{"k": "card 4111-1111-1111-1111"}}})
+	_ = w.Close()
+	b, _ := os.ReadFile(p)
+	if strings.Contains(string(b), "4111111111111111") || strings.Contains(string(b), "4111-1111-1111-1111") {
+		t.Fatalf("args were not redacted: %s", b)
+	}
+}
+
+func TestLargeIntegersRoundTripInTrace(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "big.jsonl")
+	w, err := trace.NewWriter(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Emit(trace.Event{Type: "action", Agent: "planner", Tool: "cart_add",
+		Args: map[string]any{"qty": int64(9223372036854775807)}})
+	_ = w.Close()
+	events, err := trace.Read(p)
+	if err != nil {
+		t.Fatalf("large integer broke hash chain: %v", err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("expected one event, got %d", len(events))
+	}
+}
+
 func TestRedactCoversHyphensAndKeys(t *testing.T) {
 	for _, in := range []string{
 		"card 4111-1111-1111-1111",
