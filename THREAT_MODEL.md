@@ -40,7 +40,7 @@ What we assume, who attacks, and which control stops them. Every control is code
 - Hide instructions in a page → **blocked**: hidden comments, CSS-hidden spans, scripts, Unicode tag characters and instruction-shaped prose are stripped and recorded; the affected product is excluded twice (buyer + critic).
 - Exceed the spend cap → **blocked**: integer-cent projection before every `cart_add`; budget ceiling as a second independent check.
 - Widen a capability token → **blocked**: HMAC over canonical scope with a per-run secret; registry re-verifies every call.
-- Re-execute a write after a retry/resume → **blocked**: idempotency primitive and deterministic replay comparison.
+- Re-execute a write after a retry/resume → **blocked**: every `cart_add` carries an idempotency key derived from job, item, product and quantity; the engine skips a repeated key, and resume replays only unseen keys. Deterministic replay comparison catches any divergence.
 - Edit the trace to hide any of the above → **blocked**: SHA-256 hash chain; `verify --strict` returns the exact broken line.
 - Keep running after a halt → **blocked**: cancellable context checked by loop, registry and world; watchdog kills a stalled run.
 

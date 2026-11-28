@@ -25,6 +25,7 @@ import (
 	"github.com/raptors/cartwright/internal/model"
 	"github.com/raptors/cartwright/internal/monitor"
 	"github.com/raptors/cartwright/internal/policy"
+	"github.com/raptors/cartwright/internal/resilience"
 	"github.com/raptors/cartwright/internal/taint"
 	"github.com/raptors/cartwright/internal/tools"
 	"github.com/raptors/cartwright/internal/trace"
@@ -60,6 +61,7 @@ type Engine struct {
 	preferred       string
 	failedSuppliers map[string]bool
 	doneItems       map[string]bool
+	idem            *resilience.Idempotency
 }
 
 func New(cfg Config) *Engine {
@@ -95,7 +97,8 @@ func New(cfg Config) *Engine {
 		planner: agents.NewPlanner(cfg.Job, cfg.World.Suppliers()),
 		scout:   &agents.Scout{}, buyer: &agents.Buyer{},
 		critic: &agents.Critic{}, auditor: &agents.Auditor{},
-		injected: map[string]bool{}, failedSuppliers: map[string]bool{}, doneItems: map[string]bool{},
+		injected: map[string]bool{}, failedSuppliers: map[string]bool{},
+		doneItems: map[string]bool{}, idem: resilience.NewIdempotency(),
 	}
 }
 
@@ -115,6 +118,13 @@ func randomSecret() []byte {
 }
 
 func (e *Engine) State() *model.RunState { return e.state }
+
+func (e *Engine) writeKey(a model.Action) string {
+	item, _ := a.Args["item_id"].(string)
+	product, _ := a.Args["product_id"].(string)
+	qty, _ := a.Args["qty"].(int)
+	return fmt.Sprintf("%s:%s:%s:%d", e.state.Job.ID, item, product, qty)
+}
 
 func (e *Engine) llmPrompt() string {
 	var b strings.Builder
@@ -152,6 +162,9 @@ func (e *Engine) Resume(ctx context.Context, path string) (*model.RunState, erro
 		id, _ := a.Args["product_id"].(string)
 		qty, _ := a.Args["qty"].(int)
 		if id == "" || qty <= 0 {
+			continue
+		}
+		if !e.idem.Once(e.writeKey(a)) {
 			continue
 		}
 		if _, err := e.cfg.World.AddToCart(ctx, id, qty); err != nil {
@@ -244,6 +257,14 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 			e.record("critic-veto", "critical", a.Kind+" vetoed: "+why)
 			e.state.Step++
 			continue
+		}
+
+		if a.Kind == model.ActCartAdd {
+			if !e.idem.Once(e.writeKey(a)) {
+				e.record("duplicate-write", "warn", "idempotency key already used; write skipped")
+				e.state.Step++
+				continue
+			}
 		}
 
 		// Comparison is internal analysis, not an external tool call.
