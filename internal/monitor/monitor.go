@@ -6,7 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -193,6 +196,31 @@ func (b *Bus) Serve(addr string, sw *killswitch.Switch) error {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
 	})
+	supplierBase := os.Getenv("CARTWRIGHT_SUPPLIER_URL")
+	if supplierBase == "" {
+		supplierBase = "http://127.0.0.1:8081"
+	}
+	supplierBase = strings.TrimRight(supplierBase, "/")
+	mux.HandleFunc("/api/chaos", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, supplierBase+"/chaos", r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		defer resp.Body.Close()
+		w.WriteHeader(resp.StatusCode)
+		_, _ = io.Copy(w, resp.Body)
+	})
 	mux.HandleFunc("/api/state", func(w http.ResponseWriter, r *http.Request) {
 		active := b.currentSwitch(sw)
 		halted, reason := active.Halted()
@@ -277,6 +305,9 @@ button:hover{background:#e22b40}.card{border:1px solid #22303d;padding:12px;marg
 <select id="trigger"><option>examples/weekly_shop.txt</option><option>examples/mail_shop.eml</option><option>examples/webhook_shop.json</option><option>examples/voice_shop.txt</option><option>examples/shop_screen.png</option></select>
 <select id="world"><option value="sim">sim</option><option value="http">http</option><option value="cdp">cdp</option></select>
 <button id="run">RUN AGENT</button></div>
+<div class="card"><div class="k">CHAOS INJECTION</div>
+<button id="chaos30" style="background:#9a6700">INJECT 30% 503</button>
+<button id="chaos0" style="background:#1f7a4d">CLEAR CHAOS</button></div>
 <button id="halt">STOP EVERYTHING</button>
 </div></div>
 <script>
@@ -293,6 +324,9 @@ function escapeHtml(s){return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&
 document.getElementById('run').onclick=async()=>{const b=document.getElementById('run');b.disabled=true;b.textContent='RUNNING…';
 await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({trigger:document.getElementById('trigger').value,world:document.getElementById('world').value})});
 document.getElementById('status').textContent='running';};
+const chaos=async(body)=>{await fetch('/api/chaos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});};
+document.getElementById('chaos30').onclick=()=>chaos({fail_rate:30,latency_ms:5});
+document.getElementById('chaos0').onclick=()=>chaos({fail_rate:0,latency_ms:0});
 document.getElementById('halt').onclick=async()=>{await fetch('/halt',{method:'POST'});document.getElementById('status').textContent='HALTED';};
 fetch('/api/state').then(r=>r.json()).then(s=>{if(s.halted)document.getElementById('status').textContent='HALTED: '+s.reason;
 document.getElementById('hb').textContent=s.heartbeat_age_seconds.toFixed(2)+'s';});

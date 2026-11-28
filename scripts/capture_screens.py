@@ -10,7 +10,7 @@ DOCS.mkdir(exist_ok=True)
 shots = [
     ("http://127.0.0.1:8081/supplier/freshmart", "supplier-page.png", 1280, 720),
     ("http://127.0.0.1:8081/search?q=oat", "search-page.png", 1280, 720),
-    ("http://127.0.0.1:8090/", "lab-dashboard.png", 1280, 900),
+    ("http://127.0.0.1:8094/", "lab-dashboard.png", 1280, 900),
 ]
 
 with sync_playwright() as p:
