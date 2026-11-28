@@ -24,7 +24,7 @@ demo:
 		--approval /tmp/cartwright-demo-approval.json --terminal
 
 trap:
-	go run ./cmd/cartwright trap
+	go run ./cmd/cartwright trap --out /tmp/cartwright-trap-results.json --trace-dir /tmp/cartwright-trap-traces
 
 verify:
 	go run ./cmd/cartwright verify --strict traces/demo/run.jsonl

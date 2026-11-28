@@ -1,6 +1,7 @@
 *.tmp
 .DS_Store
 traces/demo/live.jsonl
+traces/demo/live-cli.jsonl
 traces/lab/
 traces/watch/
 traces/video-tmp/

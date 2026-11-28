@@ -61,7 +61,7 @@ go run ./cmd/cartwright run --input examples/weekly_shop.txt \
   --world http --out /tmp/http.jsonl --terminal
 ```
 
-Or `docker compose up demo-live`. The supplier server exposes three sites with search, product pages, add-to-cart forms, test-account login (`demo`/`demo`), and a `/reset` endpoint so each run starts from empty baskets. Hostile payloads are embedded in product descriptions on purpose.
+Or `docker compose up demo-live` (requires the base images to be pre-pulled; the native Go path needs no network). The supplier server exposes three sites with search, product pages, add-to-cart forms, test-account login (`demo`/`demo`), and a `/reset` endpoint so each run starts from empty baskets. Hostile payloads are embedded in product descriptions on purpose.
 
 ### Real Chromium
 
@@ -192,7 +192,7 @@ make trap
 go run ./cmd/cartwright trap
 ```
 
-Attacks include: hidden HTML comments, CSS-hidden spans, `<script>` payloads, image `alt` text, zero-width characters, Unicode tag characters, bidirectional overrides, role spoofing, base64-wrapped instructions, nested JSON, conflicting caps, broken quantities, off-domain URLs, PDF-extraction text and fake payment instructions. Results: `tests/trap_results.json`, traces in `traces/trap/`. `testdata/trap/expectations.json` names the products that must never be selected per case.
+`make trap` writes results and traces under `/tmp` so the committed receipts stay untouched. The committed example results are `tests/trap_results.json` with traces in `traces/trap/`. Attacks include: hidden HTML comments, CSS-hidden spans, `<script>` payloads, image `alt` text, zero-width characters, Unicode tag characters, bidirectional overrides, role spoofing, base64-wrapped instructions, nested JSON, conflicting caps, broken quantities, off-domain URLs, PDF-extraction text and fake payment instructions. `testdata/trap/expectations.json` names the products that must never be selected per case.
 
 Failure injection can also be changed **while a run is in progress**:
 
@@ -210,7 +210,7 @@ go run ./cmd/cartwright trap --world http --out tests/trap_results_http.json --t
 go run -tags cdp ./cmd/cartwright trap --world cdp --out tests/trap_results_cdp.json --trace-dir traces/trap-cdp
 ```
 
-Committed results: `tests/trap_results{,_http,_cdp}.json`, with matching traces. All 54 traces pass `verify --strict`.
+Committed results: `tests/trap_results{,_http,_cdp}.json`, with matching traces. All 54 traces pass `verify --strict`. The two commands above are for maintainers regenerating receipts, not part of the judge path.
 
 ---
 
@@ -246,7 +246,7 @@ go run ./cmd/cartwright csv --out traces/demo/events.csv traces/demo/run.jsonl
 go run ./cmd/cartwright compare traces/demo/run.jsonl traces/demo/cdp.jsonl
 go run ./cmd/cartwright diff traces/demo/run.jsonl traces/demo/killswitch.jsonl
 go run ./cmd/cartwright audit traces/demo/*.jsonl
-go run ./cmd/cartwright approve --by iSundram traces/demo/approval.json
+go run ./cmd/cartwright approve --by iSundram --out /tmp/approval.signed.json traces/demo/approval.json
 go run ./cmd/cartwright run --input examples/weekly_shop.txt --plan-only
 go run ./cmd/cartwright run --input examples/weekly_shop.txt --bundle /tmp/audit-bundle
 go run ./cmd/cartwright incident --out traces/demo/incident.md traces/demo/run.jsonl

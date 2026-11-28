@@ -7,7 +7,7 @@ services:
 
   cartwright:
     build: .
-    command: ["run", "--input", "examples/weekly_shop.txt", "--out", "traces/demo/live.jsonl", "--terminal"]
+    command: ["run", "--input", "examples/weekly_shop.txt", "--out", "traces/demo/live-cli.jsonl", "--terminal"]
     depends_on:
       - supplierd
     environment:
@@ -23,13 +23,10 @@ services:
     environment:
       CARTWRIGHT_SUPPLIER_URL: http://supplierd:8081
     ports:
-      - "8081:8080"
+      - "8080:8080"
     volumes:
       - ./traces:/app/traces
 
   trap:
     build: .
-    command: ["trap", "--out", "tests/trap_results.json"]
-    volumes:
-      - ./tests:/app/tests
-      - ./traces:/app/traces
+    command: ["trap", "--out", "/tmp/trap_results.json", "--trace-dir", "/tmp/trap-traces"]

@@ -1,0 +1,9 @@
+.git
+traces/
+demo.mp4
+demo-run.mp4
+docs/
+tests/trap_results*.json
+__pycache__/
+*.pyc
+coverage.out
