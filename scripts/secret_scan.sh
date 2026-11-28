@@ -16,7 +16,7 @@ patterns=(
 
 found=0
 for p in "${patterns[@]}"; do
-  hits=$(grep -REn "$p" --include='*.go' --include='*.md' --include='*.json' --include='*.toml' --include='*.yml' --include='*.yaml' --include='*.txt' --include='*.sh' --include='*.py' . 2>/dev/null | grep -v '^./scripts/secret_scan.sh' || true)
+  hits=$(grep -REn "$p" --include='*.go' --include='*.md' --include='*.json' --include='*.jsonl' --include='*.csv' --include='*.toml' --include='*.yml' --include='*.yaml' --include='*.txt' --include='*.sh' --include='*.py' . 2>/dev/null | grep -v '^./scripts/secret_scan.sh' || true)
   if [ -n "$hits" ]; then
     echo "POSSIBLE SECRET matching $p"
     echo "$hits"
