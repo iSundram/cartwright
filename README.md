@@ -92,6 +92,12 @@ go run ./cmd/cartwright lab --addr :8080
 
 Starts the live dashboard with a trigger selector, a world selector and a **RUN AGENT** button. A judge can pick `examples/mail_shop.eml`, press Run, watch every step stream in real time, press STOP EVERYTHING mid-run, then read the resulting trace in `traces/lab/`.
 
+![Live lab dashboard](docs/lab-dashboard.png)
+
+The supplier sandbox pages the real Chromium driver browses:
+
+![Supplier page](docs/supplier-page.png) ![Search results](docs/search-page.png)
+
 ## Failure injection
 
 ```bash
