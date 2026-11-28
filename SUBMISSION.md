@@ -67,6 +67,7 @@ Every claim below points to something a judge can run or open. No claim rests on
 |---|---|
 | Hostile page text | 18 trap cases × 3 worlds |
 | Flaky HTTP | `traces/demo/chaos.jsonl` (20% injected 503s, clean halt), `traces/demo/deterministic-recovery.jsonl` (first three requests fail deterministically, retry absorbs them), `tests/http_world_test.go` |
+| Manipulated prices | `traces/demo/price-jump.jsonl` (real HTTP, `fm-oat` doubled across runs), `tests/memory_http_test.go` (automated two-run detection) |
 | Tight budget | `traces/demo/budget-stop.jsonl` (`--max-total 300`: expensive writes denied, only the actually-added line claimed, contract PASS) |
 | Crash | `traces/demo/resume.jsonl`, `TestCheckpointResumeCompletesRun` |
 | Bad input | `no-candidate` findings, `empty-input` findings, bounded quantity parsing |
