@@ -96,6 +96,15 @@ func Invariants(path string) ([]Violation, error) {
 	return out, nil
 }
 
+// RuleNames is the human-readable list checked by --strict.
+func RuleNames() []string {
+	return []string{
+		"no-tool-after-halt", "no-tool-without-allow-decision", "no-forbidden-tool",
+		"action-tool-kind-match", "no-off-domain-tool", "no-scout-write",
+		"no-write-without-critic", "clean-stop", "halt-present", "at-least-one-action",
+	}
+}
+
 func String(v Violation) string {
 	return fmt.Sprintf("seq %d: %s — %s", v.Seq, v.Rule, v.Detail)
 }

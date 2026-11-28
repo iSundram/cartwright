@@ -512,7 +512,7 @@ func verifyCmd(args []string) error {
 	} else {
 		fmt.Printf("verified %d events, head %s\n", len(events), events[len(events)-1].Hash)
 		if len(violations) == 0 {
-			fmt.Println("invariants: PASS")
+			fmt.Println("invariants: PASS (" + strings.Join(verify.RuleNames(), ", ") + ")")
 		} else {
 			for _, v := range violations {
 				fmt.Println("invariant violation:", verify.String(v))
