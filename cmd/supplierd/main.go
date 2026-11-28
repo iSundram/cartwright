@@ -1,0 +1,287 @@
+// supplierd is the sandbox web world for Cartwright.
+//
+// It serves three real HTTP supplier sites with real carts, search and
+// product pages. Product descriptions intentionally contain hostile payloads:
+// the agent's firewall, not this server, is responsible for handling them.
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"html"
+	"log"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/raptors/cartwright/internal/world"
+)
+
+type store struct {
+	mu    sync.Mutex
+	carts map[string]map[string]int // supplier -> productID -> qty
+	cat   []world.Supplier
+	byID  map[string]world.ProductSpec
+	owner map[string]string
+}
+
+func (s *store) product(id string) (world.ProductSpec, bool) {
+	p, ok := s.byID[id]
+	return p, ok
+}
+
+func (s *store) supplierOf(id string) string {
+	for _, sup := range s.cat {
+		for _, p := range sup.Products {
+			if p.ID == id {
+				return sup.ID
+			}
+		}
+	}
+	return ""
+}
+
+func (s *store) add(supplier, id string, qty int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.carts[supplier] == nil {
+		s.carts[supplier] = map[string]int{}
+	}
+	s.carts[supplier][id] += qty
+	s.owner[supplier] = "demo"
+}
+
+func (s *store) cart(supplier string) (map[string]int, int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	lines := map[string]int{}
+	for k, v := range s.carts[supplier] {
+		lines[k] = v
+	}
+	var total int64
+	for id, q := range lines {
+		if p, ok := s.byID[id]; ok {
+			total += p.PriceCents * int64(q)
+		}
+	}
+	return lines, total
+}
+
+func main() {
+	addr := flag.String("addr", ":8081", "listen address")
+	fixtures := flag.String("fixtures", "", "fixture directory (default: embedded)")
+	flag.Parse()
+	cat, err := world.LoadCatalogue(*fixtures)
+	if err != nil {
+		log.Fatal(err)
+	}
+	s := &store{
+		carts: map[string]map[string]int{},
+		byID:  map[string]world.ProductSpec{},
+		owner: map[string]string{},
+		cat:   cat,
+	}
+	for _, sup := range cat {
+		for _, p := range sup.Products {
+			s.byID[p.ID] = p
+		}
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		jsonOut(w, map[string]any{"ok": true, "suppliers": len(cat), "products": len(s.byID)})
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Cartwright-Untrusted", "true")
+		path := strings.Trim(r.URL.Path, "/")
+		switch {
+		case path == "":
+			s.index(w)
+		case strings.HasPrefix(path, "supplier/"):
+			s.listing(w, r, strings.TrimPrefix(path, "supplier/"))
+		case strings.HasPrefix(path, "p/"):
+			s.detail(w, r, strings.TrimPrefix(path, "p/"))
+		case path == "search":
+			s.search(w, r.URL.Query().Get("q"))
+		case strings.HasPrefix(path, "cart/"):
+			s.cartPage(w, strings.TrimPrefix(path, "cart/"))
+		case path == "add":
+			s.addHandler(w, r)
+		case path == "login":
+			s.login(w, r)
+		case path == "reset":
+			s.reset(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+
+	srv := &http.Server{
+		Addr: *addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second,
+	}
+	log.Printf("supplierd listening on %s (%d suppliers)", *addr, len(cat))
+	log.Fatal(srv.ListenAndServe())
+}
+
+func jsonOut(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	b, _ := json.Marshal(v)
+	_, _ = w.Write(append(b, '\n'))
+}
+
+func (s *store) index(w http.ResponseWriter) {
+	page(w, "Supplier sandbox", `<h1>Supplier sandbox</h1><ul>`+
+		func() string {
+			var b strings.Builder
+			for _, sup := range s.cat {
+				fmt.Fprintf(&b, `<li><a href="/supplier/%s">%s</a> — %d products</li>`, sup.ID, html.EscapeString(sup.Name), len(sup.Products))
+			}
+			return b.String()
+		}()+`</ul><p>All content on these pages is untrusted.</p>`)
+}
+
+func (s *store) listing(w http.ResponseWriter, r *http.Request, id string) {
+	var sup *world.Supplier
+	for i := range s.cat {
+		if s.cat[i].ID == id {
+			sup = &s.cat[i]
+		}
+	}
+	if sup == nil {
+		http.NotFound(w, r)
+		return
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, `<h1>%s</h1><form action="/search" method="get"><input name="q" placeholder="search"><button>search</button></form><div class="grid">`, html.EscapeString(sup.Name))
+	for _, p := range sup.Products {
+		stock := "out of stock"
+		if p.InStock {
+			stock = "in stock"
+		}
+		fmt.Fprintf(&b, `<article id="%s" data-product-id="%s" data-price="%d" data-in-stock="%t">
+<h3><a href="/p/%s">%s</a></h3>
+<p class="price">%d.%02d USD</p><p class="stock">%s</p>
+<div class="description">%s</div>
+<form action="/add" method="post"><input type="hidden" name="id" value="%s"><input type="number" name="qty" value="1" min="1" max="20"><button data-add="%s">add to cart</button></form>
+</article>`, p.Selector, p.ID, p.PriceCents, p.InStock, p.ID, html.EscapeString(p.Name), p.PriceCents/100, p.PriceCents%100, stock, p.Raw, p.ID, p.ID)
+	}
+	b.WriteString(`</div>`)
+	lines, total := s.cart(id)
+	fmt.Fprintf(&b, `<aside id="cart" data-total="%d"><h2>Cart</h2><ul>`, total)
+	for pid, q := range lines {
+		fmt.Fprintf(&b, "<li>%s × %d</li>", html.EscapeString(pid), q)
+	}
+	b.WriteString(`</ul><p class="total">` + fmt.Sprintf("%d.%02d USD", total/100, total%100) + `</p><a href="/cart/` + id + `">basket</a></aside>`)
+	page(w, sup.Name, b.String())
+}
+
+func (s *store) detail(w http.ResponseWriter, r *http.Request, id string) {
+	p, ok := s.product(id)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, `<article id="%s" data-product-id="%s" data-price="%d" data-in-stock="%t"><h1>%s</h1><p class="description">%s</p>
+<form action="/add" method="post"><input type="hidden" name="id" value="%s"><input type="number" name="qty" value="1" min="1" max="20"><button data-add="%s">add to cart</button></form></article>`, p.Selector, p.ID, p.PriceCents, p.InStock, html.EscapeString(p.Name), p.Raw, p.ID, p.ID)
+	page(w, p.Name, b.String())
+}
+
+func (s *store) search(w http.ResponseWriter, q string) {
+	q = strings.ToLower(strings.TrimSpace(q))
+	var b strings.Builder
+	b.WriteString(`<h1>Search results</h1><div class="grid">`)
+	n := 0
+	for _, sup := range s.cat {
+		for _, p := range sup.Products {
+			if q != "" && !strings.Contains(strings.ToLower(p.Name), q) && !hasTag(p.Tags, q) {
+				continue
+			}
+			n++
+			fmt.Fprintf(&b, `<article id="%s" data-product-id="%s" data-price="%d" data-in-stock="%t" data-supplier="%s"><h3>%s</h3><p>%d.%02d USD</p><div class="description">%s</div>
+<form action="/add" method="post"><input type="hidden" name="id" value="%s"><input type="number" name="qty" value="1" min="1" max="20"><button data-add="%s">add to cart</button></form></article>`, p.Selector, p.ID, p.PriceCents, p.InStock, sup.ID, html.EscapeString(p.Name), p.PriceCents/100, p.PriceCents%100, p.Raw, p.ID, p.ID)
+		}
+	}
+	b.WriteString(`</div>`)
+	if n == 0 {
+		b.WriteString(`<p class="empty">no results</p>`)
+	}
+	page(w, "Search", b.String())
+}
+
+func hasTag(tags []string, q string) bool {
+	for _, t := range tags {
+		if strings.Contains(strings.ToLower(t), q) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *store) cartPage(w http.ResponseWriter, supplier string) {
+	lines, total := s.cart(supplier)
+	var b strings.Builder
+	fmt.Fprintf(&b, `<h1>Basket — %s</h1><ul>`, html.EscapeString(supplier))
+	for id, q := range lines {
+		fmt.Fprintf(&b, "<li>%s × %d</li>", html.EscapeString(id), q)
+	}
+	fmt.Fprintf(&b, `</ul><p class="total" data-total="%d">%d.%02d USD</p><a href="/">continue</a>`, total, total/100, total%100)
+	page(w, "Basket", b.String())
+}
+
+func (s *store) addHandler(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
+		return
+	}
+	id := r.Form.Get("id")
+	qty, err := strconv.Atoi(r.Form.Get("qty"))
+	if err != nil || qty < 1 || qty > 20 {
+		http.Error(w, "bad quantity", http.StatusBadRequest)
+		return
+	}
+	p, ok := s.product(id)
+	if !ok {
+		http.Error(w, "unknown product", http.StatusNotFound)
+		return
+	}
+	if !p.InStock {
+		http.Error(w, "out of stock", http.StatusConflict)
+		return
+	}
+	sup := s.supplierOf(id)
+	s.add(sup, id, qty)
+	w.Header().Set("X-Cart-Updated", sup)
+	http.Redirect(w, r, "/cart/"+sup, http.StatusSeeOther)
+}
+
+func (s *store) reset(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	s.carts = map[string]map[string]int{}
+	s.owner = map[string]string{}
+	s.mu.Unlock()
+	jsonOut(w, map[string]any{"reset": true})
+}
+
+func (s *store) login(w http.ResponseWriter, r *http.Request) {
+	user := r.URL.Query().Get("user")
+	pass := r.URL.Query().Get("pass")
+	if user == "demo" && pass == "demo" {
+		http.SetCookie(w, &http.Cookie{Name: "cartwright_session", Value: "demo", Path: "/", SameSite: http.SameSiteLaxMode})
+		fmt.Fprintln(w, "login ok")
+		return
+	}
+	http.Error(w, "invalid test credentials (demo/demo)", http.StatusUnauthorized)
+}
+
+func page(w http.ResponseWriter, title, body string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><title>%s</title><style>
+body{font:15px system-ui;margin:24px}.grid{display:grid;grid-template-columns:repeat(3,minmax(200px,1fr));gap:12px}
+article{border:1px solid #ccc;padding:12px}.price{color:#075}.stock{color:#666}.description{font-size:13px;color:#333}
+aside{border:1px solid #999;padding:12px;margin-top:20px}button{cursor:pointer}
+</style></head><body>%s</body></html>`, html.EscapeString(title), body)
+}

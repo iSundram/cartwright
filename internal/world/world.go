@@ -6,6 +6,7 @@ package world
 
 import (
 	"context"
+	"os"
 
 	"github.com/raptors/cartwright/internal/model"
 )
@@ -28,8 +29,16 @@ type World interface {
 // New returns the deterministic simulator by default. Set
 // CARTWRIGHT_WORLD=chrome (built with -tags chrome) for real Chromium.
 func New(kind string, fixturePath string) (World, error) {
-	if kind == "chrome" {
-		return newChrome(fixturePath)
+	switch kind {
+	case "http":
+		base := os.Getenv("CARTWRIGHT_SUPPLIER_URL")
+		if base == "" {
+			base = "http://127.0.0.1:8081"
+		}
+		return NewHTTP(base, fixturePath)
+	case "cdp", "chrome":
+		return newCDP(fixturePath)
+	default:
+		return NewSimulated(fixturePath)
 	}
-	return NewSimulated(fixturePath)
 }

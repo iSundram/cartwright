@@ -21,8 +21,8 @@ trap:
 	go run ./cmd/cartwright trap
 
 verify:
-	go run ./cmd/cartwright verify traces/demo/run.jsonl
-	go run ./cmd/cartwright replay traces/demo/run.jsonl | head -40
+	go run ./cmd/cartwright verify --strict traces/demo/run.jsonl
+	go run ./cmd/cartwright replay --execute traces/demo/run.jsonl | tail -2
 
 monitor:
 	go run ./cmd/cartwright run --input examples/weekly_shop.txt --out traces/demo/live.jsonl --monitor :8080 --terminal

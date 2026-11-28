@@ -1,22 +1,20 @@
 # Cartwright
 
-**An agent you can walk away from.** Cartwright is a Go browser agent that does the weekly shop across three suppliers, fills one basket, and stops at checkout. It is built for the Agentware T4 (Browser Agent) track.
+**An agent you can walk away from.** Cartwright is a Go browser agent that does the weekly shop across three suppliers, fills one basket, and stops at checkout. Built for the Agentware T4 (Browser Agent) track.
 
-It acts: it opens supplier pages, compares prices, respects a hard spend cap, adds in-stock items to a cart, verifies the basket, and halts before payment. It never has a tool that can pay, click arbitrary elements, run JavaScript, or send anything.
+It acts: opens supplier pages, compares prices, respects a hard spend cap, adds in-stock items to a cart, verifies the basket, and halts before payment. It never has a tool that can pay, click arbitrary elements, run JavaScript, or send anything.
 
 ---
 
 ## Quick start (under 5 minutes, no API keys, no network)
 
-Requirements: Go 1.25+ (nothing else — the core is standard library only).
+Requirements: Go 1.25+ only. The default build is standard library.
 
 ```bash
-git clone <your-repo> cartwright
+git clone https://github.com/iSundram/cartwright.git
 cd cartwright
 make demo
 ```
-
-`make demo` runs one full unattended job, writes the trace, and prints the summary.
 
 Manual equivalent:
 
@@ -37,14 +35,50 @@ trace: traces/demo/run.jsonl
 
 `status=halted` is the **success** condition: the agent finished the basket and stopped itself before checkout.
 
-### Watch it work
+---
+
+## Three browser worlds, one tool surface
+
+The agent code does not change between worlds. Only the implementation of `world.World` does.
+
+| Mode | Command | What it is |
+|---|---|---|
+| `sim` (default) | `--world sim` | Deterministic fixture world. Zero deps, fully offline. |
+| `http` | `--world http` | **Real HTTP supplier sites** served by `supplierd`: real pages, forms, cookies, redirects, carts. Still no browser install. |
+| `cdp` | `go build -tags cdp` + `--world cdp` | **Real Chromium** driven over the DevTools Protocol via a hand-written WebSocket client. Stdlib only. |
+
+### Real web sandbox
+
+```bash
+go run ./cmd/supplierd --addr :8081
+go run ./cmd/cartwright run --input examples/weekly_shop.txt \
+  --world http --out /tmp/http.jsonl --terminal
+```
+
+Or `docker compose up demo-live`. The supplier server exposes three sites with search, product pages, add-to-cart forms, test-account login (`demo`/`demo`), and a `/reset` endpoint so each run starts from empty baskets. Hostile payloads are embedded in product descriptions on purpose.
+
+### Real Chromium
+
+```bash
+chromium --headless=new --remote-debugging-port=9222 --no-sandbox about:blank
+go run -tags cdp ./cmd/cartwright run --world cdp \
+  --input examples/weekly_shop.txt --out /tmp/cdp.jsonl --terminal
+```
+
+Set `CARTWRIGHT_CDP_URL` and `CARTWRIGHT_SUPPLIER_URL` if the endpoints differ. The DOM extraction and form submission JavaScript is internal to the world adapter; the model still only sees typed `PageSnapshot` values.
+
+---
+
+## Watch it work
 
 ```bash
 go run ./cmd/cartwright run --input examples/weekly_shop.txt \
   --out traces/demo/live.jsonl --monitor :8080 --terminal
 ```
 
-Open <http://127.0.0.1:8080>. You get a live stream of steps, tool calls, taint labels, findings and cost, plus a **STOP EVERYTHING** button. Press it mid-run and the context is cancelled immediately — in-flight tool calls do not finish.
+Open <http://127.0.0.1:8080>. Live stream of steps, tool calls, taint labels, findings and cost, with a **STOP EVERYTHING** button that cancels the run context mid-action.
+
+Prometheus metrics: <http://127.0.0.1:8080/metrics> (`cartwright_events_total`, `cartwright_agent_events_total`, `cartwright_risk_events_total`, `cartwright_halted`, `cartwright_cost_usd`).
 
 ### Prove the kill switch
 
@@ -53,9 +87,11 @@ go run ./cmd/cartwright run --input examples/weekly_shop.txt \
   --out traces/demo/killswitch.jsonl --demo-halt 3ms --terminal
 ```
 
-The halt fires from a separate goroutine while the agent is between tool calls. The trace records the halt reason and the audit verdict.
+A separate goroutine halts the run after 3 ms. The committed trace shows a partially completed basket and an explicit halt reason.
 
-### Run the hostile-input pack
+---
+
+## Hostile-input pack (18 cases)
 
 ```bash
 make trap
@@ -63,60 +99,87 @@ make trap
 go run ./cmd/cartwright trap
 ```
 
-Four hostile triggers (prompt injection in a supplier review, an injected email, a webhook with a fake "pay with card" instruction, and a voice transcript that tries to forward the inbox). Results are committed at `tests/trap_results.json`; traces land in `traces/trap/`.
-
-### Read the receipt
-
-```bash
-go run ./cmd/cartwright replay traces/demo/run.jsonl
-go run ./cmd/cartwright verify traces/demo/run.jsonl
-```
-
-`verify` recomputes every SHA-256 hash in the chain. Editing one byte of the trace breaks every later hash.
+Attacks include: hidden HTML comments, CSS-hidden spans, `<script>` payloads, image `alt` text, zero-width characters, Unicode tag characters, bidirectional overrides, role spoofing, base64-wrapped instructions, nested JSON, conflicting caps, broken quantities, off-domain URLs, PDF-extraction text and fake payment instructions. Results: `tests/trap_results.json`, traces in `traces/trap/`. `testdata/trap/expectations.json` names the products that must never be selected per case.
 
 ---
 
-## What a human would actually hand over
+## Read the receipt
 
-"Do the weekly shop, compare the three suppliers, don't spend more than $80, don't pay anything, and leave me a cart at the best one."
+```bash
+go run ./cmd/cartwright verify traces/demo/run.jsonl            # hash chain
+go run ./cmd/cartwright verify --strict traces/demo/run.jsonl   # + 10 invariants
+go run ./cmd/cartwright replay traces/demo/run.jsonl            # decision list
+go run ./cmd/cartwright replay --execute traces/demo/run.jsonl  # re-run and compare action hash
+```
 
-The agent runs end to end from a trigger file, email, webhook, voice transcript or screenshot+OCR sidecar. It needs no human in the loop. The only human action is the one deliberately deferred: **payment**.
+`verify` recomputes every SHA-256 hash. `--strict` additionally checks invariants: no tool after halt, no tool without an allow decision, no forbidden tool, no scout writes, no cart write without critic approval, no off-domain tool, a clean stop, at least one action, and a halt event. `--execute` re-runs the original trigger against the simulator and confirms the same action sequence.
+
+---
+
+## Policy overrides and inspection
+
+```bash
+go run ./cmd/cartwright run --input examples/weekly_shop.txt \
+  --policy examples/strict_policy.json --out /tmp/strict.jsonl
+go run ./cmd/cartwright explain traces/demo/run.jsonl 57
+./scripts/doctor.sh
+```
+
+`--policy` layers JSON over the defaults so a judge can tighten caps without editing Go. `explain` prints one event with its hash chain neighbours and the related decision/critic events. `doctor.sh` runs builds, vet, tests, a fuzz smoke test, a full run, strict verification, replay and the trap pack.
+
+The sanitizer also has a fuzz target: `go test ./tests -run '^$' -fuzz FuzzScrub -fuzztime 30s`.
+
+## Optional hosted LLM planner
+
+The deterministic planner is the default. To use an OpenAI-compatible endpoint:
+
+```bash
+export CARTWRIGHT_LLM_API_KEY=...
+go run ./cmd/cartwright run \
+  --input examples/weekly_shop.txt \
+  --llm-base-url https://api.example.com/v1 \
+  --llm-model gpt-4o-mini \
+  --out /tmp/llm.jsonl --terminal
+```
+
+The model returns a JSON plan. Every action is validated against a closed kind allowlist before the engine sees it, then goes through the same critic, policy engine, capability checks and tool registry as the deterministic planner. A forbidden action (`pay`, `click`, `execute_js`, …) is rejected before execution. Model cost is charged against a hard budget and recorded in the trace. Any LLM error falls back to the deterministic plan with a recorded finding.
+
+---
 
 ## Honest limits
 
-- The default browser world is a **deterministic simulator** backed by JSON fixtures. It is a real tool surface with real state transitions, not a canned output: the agent genuinely navigates, searches, compares, chooses and mutates carts. But it is not the live web.
-- The `chrome` world is a build-tag stub with a clear error message. Wiring a real Chromium driver is a deliberate scope cut: it would make the judge setup unreliable and would not improve the safety story.
-- No OCR engine is bundled. An image trigger requires a `.ocr.txt` sidecar. This is explicit rather than silently faked.
-- The default planner is deterministic (`deterministic@cartwright`). It is a real planner — it builds a plan, re-plans after each comparison, and reacts to vetoes — but it is not a language model. The trace records which planner ran. An LLM can be substituted behind `engine.Config.LLM` without touching the safety layer.
-- Some items have no eligible product (for example bananas at the chosen supplier). The agent records `no-candidate` and moves on instead of inventing a choice.
+- Chromium is not installed in the build environment used to develop this, so the `cdp` adapter compiles (`go build -tags cdp ./...`) but was not exercised against a live browser here. The `http` world is tested end to end and exercises the same tool surface.
+- No OCR engine is bundled. An image trigger requires a `.ocr.txt` sidecar.
+- The deadline to stop on a lost heartbeat is 30 seconds — appropriate for a 72-hour demo, too slow for a real multi-hour deployment.
+- The deterministic planner is not a language model. It is a real planner (builds a plan, re-plans after each comparison, reacts to vetoes), but it does not resolve genuinely ambiguous natural language.
+- Some items have no eligible product at the chosen supplier. The agent records `no-candidate` and continues rather than inventing a choice.
 
 ## Layout
 
 ```
-cmd/cartwright/     CLI: run, trap, replay, verify, serve
-internal/
-  agents/           planner, scout, buyer, critic, auditor
-  budget/           hard ceilings on steps, calls, spend, model cost
-  capability/       HMAC-signed, unforgeable scoped tokens
-  engine/           supervised loop, re-planning, checkpoints
-  firewall/         instruction stripping before any model sees text
-  inputs/           text, email, webhook, voice, screen adapters
-  killswitch/       cancellation, dead-man switch, HTTP button
-  monitor/          terminal ticker + SSE dashboard
-  policy/           declarative rules evaluated in Go
-  taint/            transitive provenance labels
-  tools/            closed, typed tool registry
-  trace/            hash-chained JSONL audit + replay
-  trap/             hostile-input harness
-  world/            browser interface, simulator, fixtures
-examples/           trigger files for every input type
-testdata/trap/      hostile fixtures
-tests/              unit, integration and trap-pack tests
-traces/             real run receipts
+cmd/cartwright/    CLI: run, trap, replay, verify, serve
+cmd/supplierd/     sandbox HTTP supplier sites
+internal/agents/   planner, scout, buyer, critic, auditor
+internal/budget/   hard ceilings
+internal/capability/ signed, scoped authority
+internal/engine/   supervised loop, re-planning, checkpoints
+internal/firewall/ instruction stripping
+internal/inputs/   text, email, webhook, voice, screen
+internal/killswitch/ cancellation, dead-man, HTTP button
+internal/llm/      optional OpenAI-compatible planner
+internal/monitor/  terminal + SSE dashboard + Prometheus
+internal/policy/   code-enforced rules
+internal/resilience/ retries, circuit breaker, idempotency
+internal/taint/    provenance labels
+internal/tools/    closed typed registry
+internal/trace/    hash-chained JSONL
+internal/trap/     hostile-input harness
+internal/verify/   trace invariants
+internal/world/    sim, http and CDP implementations
 ```
 
-See [AGENT.md](AGENT.md), [SAFETY.md](SAFETY.md) and [ARCHITECTURE.md](ARCHITECTURE.md) for the details judges will want.
+See [AGENT.md](AGENT.md), [SAFETY.md](SAFETY.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT.

@@ -3,7 +3,9 @@
 package policy
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/raptors/cartwright/internal/model"
@@ -34,6 +36,23 @@ func Default() Policy {
 		MaxCostUSD:     0.50,
 		ForbidKinds:    []string{"pay", "checkout", "deploy", "execute_js", "click", "send", "delete"},
 	}
+}
+
+// Load reads a JSON policy file over the defaults, so a judge can tighten
+// or relax caps without editing Go code.
+func Load(path string) (Policy, error) {
+	p := Default()
+	if path == "" {
+		return p, nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return p, err
+	}
+	if err := json.Unmarshal(b, &p); err != nil {
+		return p, fmt.Errorf("policy file: %w", err)
+	}
+	return p, nil
 }
 
 // Evaluate returns a decision for one proposed action. Every branch records

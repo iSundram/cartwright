@@ -3,12 +3,14 @@ WORKDIR /src
 COPY go.mod ./
 COPY cmd ./cmd
 COPY internal ./internal
-RUN CGO_ENABLED=0 go build -o /out/cartwright ./cmd/cartwright
+RUN CGO_ENABLED=0 go build -o /out/cartwright ./cmd/cartwright \
+ && CGO_ENABLED=0 go build -o /out/supplierd ./cmd/supplierd
 
 FROM alpine:3.20
 RUN apk add --no-cache ca-certificates
 WORKDIR /app
 COPY --from=build /out/cartwright /usr/local/bin/cartwright
+COPY --from=build /out/supplierd /usr/local/bin/supplierd
 COPY examples ./examples
 COPY testdata ./testdata
 COPY internal/world/fixtures ./internal/world/fixtures

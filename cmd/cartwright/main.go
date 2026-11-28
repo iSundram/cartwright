@@ -2,10 +2,14 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -13,11 +17,13 @@ import (
 	"github.com/raptors/cartwright/internal/engine"
 	"github.com/raptors/cartwright/internal/inputs"
 	"github.com/raptors/cartwright/internal/killswitch"
+	"github.com/raptors/cartwright/internal/llm"
 	"github.com/raptors/cartwright/internal/model"
 	"github.com/raptors/cartwright/internal/monitor"
 	"github.com/raptors/cartwright/internal/policy"
 	"github.com/raptors/cartwright/internal/trace"
 	"github.com/raptors/cartwright/internal/trap"
+	"github.com/raptors/cartwright/internal/verify"
 	"github.com/raptors/cartwright/internal/world"
 )
 
@@ -39,6 +45,8 @@ func main() {
 		err = replayCmd(os.Args[2:])
 	case "verify":
 		err = verifyCmd(os.Args[2:])
+	case "explain":
+		err = explainCmd(os.Args[2:])
 	case "serve":
 		err = serveCmd(ctx, os.Args[2:])
 	default:
@@ -56,20 +64,24 @@ func usage() {
 
   cartwright run    --input FILE --out TRACE [flags]
   cartwright trap   [--trap-dir DIR] [--out FILE]
-  cartwright replay TRACE
-  cartwright verify TRACE
+  cartwright replay [--execute] TRACE
+  cartwright verify [--strict] TRACE
   cartwright serve  [--addr :8080]
+  cartwright explain TRACE [SEQ]
 
 run flags:
   --fixtures DIR     supplier fixture directory (default: built-in)
-  --world sim|chrome browser implementation (default: sim)
+  --world sim|http|cdp  browser implementation (default: sim)
   --monitor ADDR     live web dashboard, e.g. :8080
   --terminal         stream steps to stdout
   --max-total N      hard spend cap in cents (default 8000)
   --max-unit N       per-unit cap in cents (default 3000)
   --demo-halt D      halt after D (demonstrates mid-action kill switch)
   --checkpoint FILE  write resumable state
-  --llm NAME         planner label recorded in the trace`)
+  --llm NAME         planner label recorded in the trace
+  --llm-base-url URL optional OpenAI-compatible planner endpoint
+  --llm-model NAME   model name when --llm-base-url is set
+  --policy FILE      JSON policy overrides`)
 }
 
 func run(ctx context.Context, args []string) error {
@@ -84,7 +96,11 @@ func run(ctx context.Context, args []string) error {
 	maxUnit := fs.Int64("max-unit", 3000, "unit cap in cents")
 	demoHalt := fs.Duration("demo-halt", 0, "halt after duration")
 	checkpoint := fs.String("checkpoint", "", "checkpoint path")
-	llm := fs.String("llm", "deterministic@cartwright", "planner label")
+	plannerLabel := fs.String("llm", "deterministic@cartwright", "planner label")
+	llmBase := fs.String("llm-base-url", "", "OpenAI-compatible base URL (optional)")
+	llmModel := fs.String("llm-model", "gpt-4o-mini", "model name")
+	llmKey := fs.String("llm-key", "", "API key (defaults to CARTWRIGHT_LLM_API_KEY)")
+	policyFile := fs.String("policy", "", "JSON policy overrides")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -108,9 +124,18 @@ func run(ctx context.Context, args []string) error {
 	}
 	defer tw.Close()
 
-	pol := policy.Default()
-	pol.MaxTotalCents = *maxTotal
-	pol.MaxUnitCents = *maxUnit
+	pol, err := policy.Load(*policyFile)
+	if err != nil {
+		return err
+	}
+	explicit := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+	if *policyFile == "" || explicit["max-total"] {
+		pol.MaxTotalCents = *maxTotal
+	}
+	if *policyFile == "" || explicit["max-unit"] {
+		pol.MaxUnitCents = *maxUnit
+	}
 
 	bus := monitor.New()
 	sw, runCtx := killswitch.New(ctx, 30*time.Second)
@@ -138,12 +163,26 @@ func run(ctx context.Context, args []string) error {
 		}()
 	}
 
-	bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, *maxTotal, pol.MaxCostUSD)
+	bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
+	var llmClient *llm.Client
+	if *llmBase != "" {
+		key := *llmKey
+		if key == "" {
+			key = os.Getenv("CARTWRIGHT_LLM_API_KEY")
+		}
+		llmClient = llm.New(*llmBase, *llmModel, key)
+		*plannerLabel = *llmModel
+	}
 	eng := engine.New(engine.Config{
-		Job: job, World: w, Policy: pol, Writer: tw, Bus: bus, Switch: sw, Budget: bud, LLM: *llm,
+		Job: job, World: w, Policy: pol, Writer: tw, Bus: bus, Switch: sw,
+		Budget: bud, LLM: *plannerLabel, LLMClient: llmClient,
 	})
 
-	_ = tw.Emit(trace.Event{Type: "input", Agent: "adapter", Detail: fmt.Sprintf("%s from %s, %d items", *input, src, len(job.Items))})
+	_ = tw.Emit(trace.Event{
+		Type: "input", Agent: "adapter",
+		Args:   map[string]any{"path": *input, "world": *worldKind, "source": string(src)},
+		Detail: fmt.Sprintf("%s from %s, %d items", *input, src, len(job.Items)),
+	})
 	for _, f := range findings {
 		_ = tw.Emit(trace.Event{Type: "finding", Agent: "firewall", Detail: f.String(), Taint: []string{string(src)}})
 	}
@@ -208,27 +247,176 @@ func trapCmd(ctx context.Context, args []string) error {
 }
 
 func replayCmd(args []string) error {
+	execute := false
+	if len(args) > 0 && args[0] == "--execute" {
+		execute = true
+		args = args[1:]
+	}
 	if len(args) != 1 {
-		return fmt.Errorf("usage: cartwright replay TRACE")
+		return fmt.Errorf("usage: cartwright replay [--execute] TRACE")
 	}
 	s, err := trace.Summary(args[0])
 	if err != nil {
 		return err
 	}
 	fmt.Print(s)
+	if execute {
+		return replayExecute(args[0])
+	}
 	return nil
 }
 
+func replayExecute(path string) error {
+	events, err := trace.Read(path)
+	if err != nil {
+		return err
+	}
+	trigger := ""
+	for _, e := range events {
+		if p, ok := e.Args["path"].(string); ok && p != "" {
+			trigger = p
+			break
+		}
+	}
+	if trigger == "" {
+		return fmt.Errorf("trace has no input path; cannot re-execute")
+	}
+	ctx := context.Background()
+	job, _, _, err := inputs.Parse(ctx, trigger, inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
+	if err != nil {
+		return err
+	}
+	w, err := world.New("sim", "")
+	if err != nil {
+		return err
+	}
+	defer w.Close()
+	tmp, err := os.CreateTemp("", "cartwright-replay-*.jsonl")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	_ = tmp.Close()
+	defer os.Remove(name)
+	tw, err := trace.NewWriter(name)
+	if err != nil {
+		return err
+	}
+	defer tw.Close()
+	pol := policy.Default()
+	sw, runCtx := killswitch.New(ctx, 20*time.Second)
+	bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
+	eng := engine.New(engine.Config{
+		Job: job, World: w, Policy: pol, Writer: tw, Bus: monitor.New(),
+		Switch: sw, Budget: bud, LLM: "deterministic@cartwright",
+	})
+	if _, err := eng.Run(runCtx); err != nil {
+		return err
+	}
+	want := actionDigest(events)
+	gotEvents, err := trace.Read(name)
+	if err != nil {
+		return err
+	}
+	got := actionDigest(gotEvents)
+	if want != got {
+		return fmt.Errorf("replay mismatch: original %s, replay %s", want, got)
+	}
+	fmt.Printf("replay verified: action sequence %s reproduced exactly\n", got)
+	return nil
+}
+
+func actionDigest(events []trace.Event) string {
+	var b strings.Builder
+	for _, e := range events {
+		if e.Type == "action" {
+			args, _ := json.Marshal(e.Args)
+			fmt.Fprintf(&b, "%s:%s:%s\n", e.Tool, e.Agent, args)
+		}
+	}
+	sum := sha256.Sum256([]byte(b.String()))
+	return hex.EncodeToString(sum[:])
+}
+
 func verifyCmd(args []string) error {
+	strict := false
+	if len(args) > 0 && args[0] == "--strict" {
+		strict = true
+		args = args[1:]
+	}
 	if len(args) != 1 {
-		return fmt.Errorf("usage: cartwright verify TRACE")
+		return fmt.Errorf("usage: cartwright verify [--strict] TRACE")
 	}
 	events, err := trace.Read(args[0])
 	if err != nil {
 		return err
 	}
 	fmt.Printf("verified %d events, head %s\n", len(events), events[len(events)-1].Hash)
+	if !strict {
+		return nil
+	}
+	violations, err := verify.Invariants(args[0])
+	if err != nil {
+		return err
+	}
+	if len(violations) == 0 {
+		fmt.Println("invariants: PASS")
+		return nil
+	}
+	for _, v := range violations {
+		fmt.Println("invariant violation:", verify.String(v))
+	}
+	return fmt.Errorf("%d invariant violations", len(violations))
+}
+
+func explainCmd(args []string) error {
+	if len(args) < 1 || len(args) > 2 {
+		return fmt.Errorf("usage: cartwright explain TRACE [SEQ]")
+	}
+	events, err := trace.Read(args[0])
+	if err != nil {
+		return err
+	}
+	seq := -1
+	if len(args) == 2 {
+		if _, err := fmt.Sscanf(args[1], "%d", &seq); err != nil {
+			return err
+		}
+	}
+	if seq < 0 {
+		for _, e := range events {
+			if e.Type == "action" || e.Type == "finding" {
+				fmt.Printf("%3d %-10s %-12s %s\n", e.Seq, e.Type, e.Agent, truncateText(e.Detail, 90))
+			}
+		}
+		return nil
+	}
+	var target *trace.Event
+	for i := range events {
+		if events[i].Seq == seq {
+			target = &events[i]
+		}
+	}
+	if target == nil {
+		return fmt.Errorf("no event with seq %d", seq)
+	}
+	b, _ := json.MarshalIndent(target, "", "  ")
+	fmt.Println(string(b))
+	fmt.Println("related events for this action:")
+	for _, e := range events {
+		if e.Tool == target.Tool && e.Seq != target.Seq && e.Seq >= target.Seq-2 && e.Seq <= target.Seq+4 {
+			fmt.Printf("%3d %-10s %-12s %s\n", e.Seq, e.Type, e.Agent, truncateText(e.Detail, 90))
+		}
+	}
 	return nil
+}
+
+func truncateText(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
 }
 
 func serveCmd(ctx context.Context, args []string) error {

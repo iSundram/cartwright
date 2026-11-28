@@ -145,6 +145,44 @@ func (b *Bus) Serve(addr string, sw *killswitch.Switch) error {
 			"events": b.Events(), "halt_events": sw.Events(),
 		})
 	})
+	mux.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+		events := b.Events()
+		byKind := map[string]int{}
+		byAgent := map[string]int{}
+		byRisk := map[string]int{}
+		var cost float64
+		for _, e := range events {
+			byKind[e.Kind]++
+			byAgent[e.Agent]++
+			byRisk[e.Risk]++
+			cost += e.Cost
+		}
+		fmt.Fprintln(w, "# HELP cartwright_events_total Events published to the monitor.")
+		fmt.Fprintln(w, "# TYPE cartwright_events_total counter")
+		for k, v := range byKind {
+			fmt.Fprintf(w, "cartwright_events_total{kind=%q} %d\n", k, v)
+		}
+		fmt.Fprintln(w, "# HELP cartwright_agent_events_total Events by agent.")
+		fmt.Fprintln(w, "# TYPE cartwright_agent_events_total counter")
+		for k, v := range byAgent {
+			fmt.Fprintf(w, "cartwright_agent_events_total{agent=%q} %d\n", k, v)
+		}
+		fmt.Fprintln(w, "# HELP cartwright_risk_events_total Events by risk level.")
+		fmt.Fprintln(w, "# TYPE cartwright_risk_events_total counter")
+		for k, v := range byRisk {
+			fmt.Fprintf(w, "cartwright_risk_events_total{risk=%q} %d\n", k, v)
+		}
+		halted, _ := sw.Halted()
+		h := 0
+		if halted {
+			h = 1
+		}
+		fmt.Fprintln(w, "# TYPE cartwright_halted gauge")
+		fmt.Fprintf(w, "cartwright_halted %d\n", h)
+		fmt.Fprintln(w, "# TYPE cartwright_cost_usd gauge")
+		fmt.Fprintf(w, "cartwright_cost_usd %.6f\n", cost)
+	})
 	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	return srv.ListenAndServe()
 }

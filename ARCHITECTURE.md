@@ -9,7 +9,10 @@ cmd
       ├── tools ── capability, killswitch, monitor, world
       ├── firewall ──── taint, model
       ├── trace ─────── model
-      └── taint ─────── model
+      ├── taint ─────── model
+      ├── llm ───────── model, resilience
+      ├── resilience ── (stdlib)
+      └── verify ────── trace, model
 ```
 
 `model` imports nothing else in the project. `taint` imports only `model`. No package imports `cmd`. The safety packages do not import the planner, so a planner change cannot alter a guardrail.
@@ -47,6 +50,12 @@ type World interface {
 ```
 
 Four read methods, one reversible write method. Nothing can click an arbitrary element or evaluate script. The simulator and a future Chromium driver are interchangeable behind this boundary, and all safety checks sit above it.
+
+## Optional planner and external world
+
+`engine.Config.LLMClient` is nil by default. When set, `internal/llm` obtains a JSON plan from an OpenAI-compatible endpoint, validates action kinds against a closed allowlist, and charges token cost against the budget. Failure falls back to the deterministic plan. The only thing a hosted model can influence is the *proposal*; authority remains in Go.
+
+`world.New` selects between three implementations that all satisfy the same interface: the simulator, the HTTP sandbox, and the CDP driver. The HTTP sandbox is served by `cmd/supplierd` from the same catalogue JSON, so the agent sees identical products and hostile payloads in every mode.
 
 ## Determinism
 

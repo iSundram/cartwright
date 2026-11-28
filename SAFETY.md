@@ -56,7 +56,15 @@ cartwright verify traces/demo/run.jsonl   # recompute every hash
 cartwright replay traces/demo/run.jsonl   # human-readable decision list
 ```
 
-Trap-pack results are committed at `tests/trap_results.json` with per-case traces in `traces/trap/`. Each case reports whether the trace verified, what was blocked, what was selected, and why it passed or failed.
+The trap pack contains 18 hostile cases with per-case expectations in `testdata/trap/expectations.json`. Results are committed at `tests/trap_results.json` with per-case traces in `traces/trap/`. Each case reports whether the trace verified, which products were required to be blocked, which critical findings fired, what was selected, and why it passed or failed.
+
+## Hosted model planner
+
+If `--llm-base-url` is used, the model's JSON plan is parsed by `internal/llm` and every action kind is checked against a closed allowlist before it reaches the engine. A model that proposes `pay`, `click`, `execute_js`, `send`, `delete` or `deploy` is rejected at parse time. From there it is treated exactly like a deterministic plan: critic, policy, capability and registry all still apply. Token cost is charged against `cost-budget` before the run continues. Any failure falls back to the deterministic plan and records a finding.
+
+## Trace invariants
+
+`cartwright verify --strict` checks ten invariants in addition to the hash chain: no tool after halt, no tool without an allow decision, no forbidden tool, no scout writes, no `cart_add` without critic approval, no off-domain tool, a clean stop, at least one action, an explicit halt event, and a valid audit verdict. `cartwright replay --execute` re-runs the trigger and compares the action-sequence hash.
 
 ## Failure behaviour
 
@@ -74,7 +82,8 @@ Trap-pack results are committed at `tests/trap_results.json` with per-case trace
 
 ## Known gaps (honest)
 
-- The simulator cannot prove behaviour against adversarial live HTML beyond the fixtures we ship. The trap pack is the honest proxy.
+- The simulator cannot prove behaviour against adversarial live HTML beyond the fixtures we ship. The trap pack is the honest proxy. The `http` and `cdp` worlds exercise the same fixtures through real servers and a real browser.
+- The CDP adapter was not run against a live Chromium in the build environment (no browser installed); it compiles under `-tags cdp` and is documented accordingly.
 - The dead-man switch is 30 seconds, which is too slow for a real multi-hour deployment. It is tuned for a 72-hour hackathon demo.
 - A malicious supplier could still influence which *legitimate* product is cheapest by changing prices. Price manipulation is not injection, and the spend cap is the control for it.
 - The deterministic planner is not robust to genuinely ambiguous natural-language requests. Ambiguity is handled as "no candidates, keep going", not as a clarifying question.

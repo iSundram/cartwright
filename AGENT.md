@@ -2,7 +2,7 @@
 
 **Track:** T4 — Browser Agent
 **Pitch:** A browser agent that fills one basket across three suppliers, respects a hard spend cap, and stops itself at checkout.
-**Stack:** Go 1.25, standard library only for the default build. No model API key required to run or reproduce the trace.
+**Stack:** Go 1.25, standard library only for the default build. No model API key required to run or reproduce the trace. An optional OpenAI-compatible planner is available behind `--llm-base-url` without changing any guardrail.
 
 ## The job
 
@@ -56,6 +56,24 @@ Every decision — allow or deny — is written to the trace with the rule name 
 
 The initial plan is: navigate each supplier → search each item → compare each item → read cart → halt. A `compare` action produces a concrete selection and inserts a `cart_add` immediately after itself. The supplier is chosen once by coverage then lowest total, so the run ends at a single checkout.
 
+## Browser worlds
+
+`world.World` has three implementations:
+
+- **sim** — deterministic fixtures, default, zero dependencies.
+- **http** — real HTTP supplier sites (`cmd/supplierd`) with search, forms, cookies, redirects and carts. Bounded retries and a circuit breaker live in `internal/resilience`.
+- **cdp** — real Chromium over a hand-written RFC 6455 WebSocket client and raw DevTools Protocol commands (build with `-tags cdp`). The JavaScript in this adapter is internal DOM extraction and form submission; the model never sees it.
+
+All three produce the same `PageSnapshot` shape, so every safety check applies identically.
+
+## Optional LLM planner
+
+`internal/llm/llm.go` asks an OpenAI-compatible endpoint for a JSON plan. The parser rejects any action kind outside the closed allowlist before the engine sees it. The engine still runs critic → policy → capability → registry on every action, charges token cost against a hard budget, and falls back to the deterministic planner on any error.
+
+## Verification beyond the hash chain
+
+`internal/verify/invariants.go` checks ten invariants over a trace: no tool after halt, no tool without an allow decision, no forbidden tool, no scout writes, no cart write without critic approval, no off-domain tool, a clean stop, at least one action, and an explicit halt event. `cartwright replay --execute` re-runs the original trigger and compares a hash of the action sequence.
+
 ## Monitoring and control
 
 - `internal/monitor` publishes events to subscribers. The terminal renderer and the SSE dashboard are both subscribers.
@@ -80,6 +98,6 @@ The initial plan is: navigate each supplier → search each item → compare eac
 - `internal/agents/planner.go` — critic and buyer
 - `internal/trap/harness.go` — hostile-input scoring
 
-## What we deliberately did not build
+## Deliberately out of scope
 
-Real Chromium automation, a hosted LLM dependency, real email/calendar credentials, and bundled OCR. Each would make the agent harder for a stranger to run without improving the part being judged: does it act, does it stop, can you see what it did.
+Real email/calendar credentials, bundled OCR, and arbitrary third-party websites. The Chromium and hosted-LLM adapters are included but optional; neither is required to run the judge path, and neither changes the guardrails.

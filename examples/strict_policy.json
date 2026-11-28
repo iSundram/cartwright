@@ -1,0 +1,12 @@
+{
+  "max_total_cents": 700,
+  "max_unit_cents": 300,
+  "allowed_domains": ["local", "supplier/freshmart", "supplier/greenbox", "supplier/pantrydirect"],
+  "forbid_payment": true,
+  "stop_at_checkout": true,
+  "max_steps": 120,
+  "max_tool_calls": 200,
+  "max_cost_usd": 0.1,
+  "forbid_kinds": ["pay", "checkout", "deploy", "execute_js", "click", "send", "delete"],
+  "require_approval_for": []
+}

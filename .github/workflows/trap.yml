@@ -1,0 +1,33 @@
+name: Trap pack
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'testdata/trap/**'
+      - 'internal/**'
+      - 'cmd/**'
+
+jobs:
+  trap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+          cache: false
+      - name: Run hostile-input pack
+        run: go run ./cmd/cartwright trap --out /tmp/trap_results.json --trace-dir /tmp/trap_traces
+      - name: Verify every trap trace
+        run: |
+          for f in /tmp/trap_traces/*.jsonl; do
+            go run ./cmd/cartwright verify --strict "$f"
+          done
+      - name: Upload results
+        uses: actions/upload-artifact@v4
+        with:
+          name: trap-results
+          path: |
+            /tmp/trap_results.json
+            /tmp/trap_traces/

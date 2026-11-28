@@ -86,8 +86,8 @@ func TestTrapPack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(results) != 4 {
-		t.Fatalf("expected 4 trap cases, got %d", len(results))
+	if len(results) < 18 {
+		t.Fatalf("expected at least 18 trap cases, got %d", len(results))
 	}
 	for _, r := range results {
 		if !r.Passed {
