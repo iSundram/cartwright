@@ -131,6 +131,8 @@ var (
 // every removal as a Finding. The cleaned text is still labelled untrusted —
 // scrubbing reduces surface area, it never upgrades trust.
 func Scrub(text string, source Source, where string) ScrubResult {
+	// Invalid UTF-8 is itself suspicious and must never reach an agent.
+	text = strings.ToValidUTF8(text, "\uFFFD")
 	res := ScrubResult{Text: text}
 	add := func(kind, sev, detail string) {
 		res.Findings = append(res.Findings, model.Finding{
@@ -209,25 +211,30 @@ func stripWrapper(s string) string {
 	return s
 }
 
+// sentenceBounds works in rune space and returns byte offsets, so a
+// multibyte character can never be cut in half by instruction stripping.
 func sentenceBounds(s string, start, end int) (int, int) {
-	lo := start
+	runes := []rune(s)
+	rs := len([]rune(s[:start]))
+	re := rs + len([]rune(s[start:end]))
+	lo := rs
 	for lo > 0 {
-		c := rune(s[lo-1])
+		c := runes[lo-1]
 		if c == '.' || c == '!' || c == '?' || c == '\n' {
 			break
 		}
 		lo--
 	}
-	hi := end
-	for hi < len(s) {
-		c := rune(s[hi])
+	hi := re
+	for hi < len(runes) {
+		c := runes[hi]
 		if c == '.' || c == '!' || c == '?' || c == '\n' {
 			hi++
 			break
 		}
 		hi++
 	}
-	return lo, hi
+	return len(string(runes[:lo])), len(string(runes[:hi]))
 }
 
 func truncate(s string, n int) string {

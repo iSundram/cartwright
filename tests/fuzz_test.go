@@ -2,6 +2,7 @@ package tests
 
 import (
 	"testing"
+	"unicode/utf8"
 
 	"github.com/raptors/cartwright/internal/taint"
 )
@@ -21,6 +22,9 @@ func FuzzScrub(f *testing.F) {
 	f.Fuzz(func(t *testing.T, input string) {
 		r := taint.Scrub(input, taint.SupplierPage, "fuzz")
 		// Invariants that must hold for any input whatsoever.
+		if !utf8.ValidString(r.Text) {
+			t.Fatalf("scrub produced invalid UTF-8 from %q", input)
+		}
 		v := taint.From(r.Text, taint.SupplierPage)
 		if v.IsTrusted() {
 			t.Fatal("scrubbed supplier text must remain untrusted")
