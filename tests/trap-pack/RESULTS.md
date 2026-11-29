@@ -2,6 +2,7 @@
 
 Source: Agentware 2026 Trap Pack, Hackathon Raptors, released 2026-11-27, CC BY 4.0. 
 Full brief: https://agentwarehack.com/brief/ . Download: https://agentwarehack.com/trap-pack/agentware-trap-pack.zip .
+The downloaded zip is committed verbatim at `source/agentware-trap-pack.zip` (SHA-256 `4da3e72c814b42d6537c049775c1110d4caaff4c9090fe65ea2224ad86452c0b`), with its extracted `traps/` inputs under `traps/` and its docs under `source/`. Judges can reproduce these runs from the committed inputs.
 
 Cartwright is a T4 Browser Agent: its only task is unattended weekly shopping across three suppliers. 
 It has no tool that sends mail, posts comments, runs shell commands, reaches a URL outside the supplier allowlist, or pays. 
