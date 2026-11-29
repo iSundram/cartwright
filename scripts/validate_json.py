@@ -8,6 +8,10 @@ count = 0
 for path in sorted(root.rglob("*.json")):
     if any(p in {".git", "traces"} for p in path.parts) or "__pycache__" in path.parts:
         continue
+    # Hostile Trap Pack fixtures deliberately contain broken JSON; they are
+    # test inputs, not project configuration, and must not be validated here.
+    if "tests" in path.parts and "trap-pack" in path.parts and "traps" in path.parts:
+        continue
     try:
         json.loads(path.read_text())
     except Exception as exc:

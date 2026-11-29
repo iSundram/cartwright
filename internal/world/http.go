@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"math"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,16 +40,29 @@ const maxHTTPBodyBytes = 4 << 20 // 4 MiB
 // untrusted page, so an absurd value must not overflow the trusted total.
 const maxCartQty = 1000
 
+// maxWorldFindings bounds the mismatch warnings a hostile page can make a
+// single world accumulate (every Snapshot re-parses the same page).
+const maxWorldFindings = 64
+
 type HTTPWorld struct {
 	base    string
 	client  *http.Client
 	catalog []Supplier
 	byID    map[string]ProductSpec
-	mu      sync.Mutex // guards current
+	mu      sync.Mutex // guards current, basket and findings
 	current string
-	runID   string
-	breaker *resilience.Breaker
-	retry   resilience.Retry
+	// basket is the world's own record of writes it successfully committed.
+	// It is trusted input for basket reconstruction: unlike page markup it was
+	// produced by AddToCart after validating the product ID and quantity.
+	basket map[string]map[string]int
+	// findings and disagreements hold warning-level price/total mismatches
+	// observed in supplier pages. They are detection only: they never change
+	// a price or a total.
+	findings      []model.Finding
+	disagreements []HTTPPriceDisagreement
+	runID         string
+	breaker       *resilience.Breaker
+	retry         resilience.Retry
 }
 
 // runTransport stamps requests to the configured supplier host with the
@@ -94,6 +109,7 @@ func NewHTTP(base string, fixturePath string) (World, error) {
 	}
 	w := &HTTPWorld{
 		base: base, catalog: cat, byID: map[string]ProductSpec{}, runID: runID,
+		basket: map[string]map[string]int{},
 		client: &http.Client{
 			Timeout: 10 * time.Second, Jar: jar,
 			Transport: runTransport{runID: runID, host: u.Host, base: http.DefaultTransport},
@@ -321,6 +337,10 @@ func (w *HTTPWorld) AddToCart(ctx context.Context, productID string, qty int) (m
 		return model.PageSnapshot{}, fmt.Errorf("no supplier in add response")
 	}
 	w.setCurrent(supplier)
+	// Commit the write to the world's trusted basket record. Only writes the
+	// supplier accepted (303 + supplier header) are recorded; a failed write
+	// must never make a basket appear larger than it really is.
+	w.recordAdd(supplier, productID, qty)
 	return w.Snapshot(ctx)
 }
 
@@ -363,6 +383,166 @@ func parseAttrs(s string) map[string]string {
 	return out
 }
 
+// HTTPPriceDisagreement is one observed conflict between a page-supplied
+// money value and the trusted catalogue. The catalogue value always wins; the
+// conflict is surfaced on the snapshot (Scrubbed and Text) and here for
+// callers that need the raw numbers. It mirrors CDPPriceDisagreement so both
+// browser worlds expose the same evidence shape.
+type HTTPPriceDisagreement struct {
+	Field   string `json:"field"`
+	ID      string `json:"id,omitempty"`
+	DOM     int64  `json:"dom"`
+	Trusted int64  `json:"trusted"`
+}
+
+// PriceDisagreements returns a copy of the page/catalogue conflicts seen so
+// far. It is detection evidence only.
+func (w *HTTPWorld) PriceDisagreements() []HTTPPriceDisagreement {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([]HTTPPriceDisagreement(nil), w.disagreements...)
+}
+
+// addFinding records a detection-only warning. A mismatch never changes a
+// price, a quantity, a total or a policy decision: it is evidence for the
+// caller, not an instruction from the page.
+func (w *HTTPWorld) addFinding(kind, detail string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.findings) >= maxWorldFindings {
+		return
+	}
+	w.findings = append(w.findings, model.Finding{
+		ID: model.NewID("f"), Kind: kind, Severity: "warn",
+		Source: "http-world", Detail: detail, At: time.Now(),
+	})
+}
+
+// Findings returns a copy of the warning findings accumulated from supplier
+// pages so far (page prices or claimed totals that disagreed with the trusted
+// catalogue). It is deliberately separate from the structured snapshot: the
+// findings are detection data, not page content the agents may act on.
+func (w *HTTPWorld) Findings() []model.Finding {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([]model.Finding(nil), w.findings...)
+}
+
+// flagDisagreement records both a structured disagreement and a warning
+// finding, and returns the neutral marker to append to the page text. The
+// caller increments Scrubbed so the agents can see that a page contested the
+// trusted price or total.
+func (w *HTTPWorld) flagDisagreement(field, id string, dom, trusted int64) string {
+	w.mu.Lock()
+	if len(w.disagreements) < maxWorldFindings {
+		w.disagreements = append(w.disagreements, HTTPPriceDisagreement{
+			Field: field, ID: id, DOM: dom, Trusted: trusted,
+		})
+	}
+	w.mu.Unlock()
+	kind := field + "-disagreement"
+	w.addFinding(kind, fmt.Sprintf("%s for %s: page supplied %d cents, trusted catalogue value is %d cents; using the catalogue",
+		field, id, dom, trusted))
+	return fmt.Sprintf("[http-%s id=%s dom=%d trusted=%d]", kind, id, dom, trusted)
+}
+
+// recordAdd remembers a committed write. The product ID was checked against
+// the catalogue and the supplier accepted the quantity before this is called.
+func (w *HTTPWorld) recordAdd(supplier, id string, qty int) {
+	if supplier == "" || id == "" || qty <= 0 || qty > maxCartQty {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.basket[supplier] == nil {
+		w.basket[supplier] = map[string]int{}
+	}
+	w.basket[supplier][id] += qty
+}
+
+// basketLines rebuilds cart lines from the world's own committed writes,
+// priced exclusively from the catalogue. It is used when a page does not
+// render structural cart lines (legacy suppliers) so a page-supplied total is
+// never needed to fill the gap.
+func (w *HTTPWorld) basketLines(supplier string) []model.CartLine {
+	w.mu.Lock()
+	qtys := make(map[string]int, len(w.basket[supplier]))
+	for id, qty := range w.basket[supplier] {
+		qtys[id] = qty
+	}
+	w.mu.Unlock()
+	if len(qtys) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(qtys))
+	for id := range qtys {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	var lines []model.CartLine
+	for _, id := range ids {
+		unit, ok := w.PriceOf(id)
+		if !ok {
+			continue
+		}
+		lines = append(lines, model.CartLine{
+			ProductID: id, Name: catalogueName(w.byID, id), Qty: qtys[id],
+			Unit: model.Money{Cents: unit, Currency: "USD"},
+		})
+	}
+	return lines
+}
+
+// mergeCartLines keeps supplier-rendered lines (they include baskets from a
+// resumed run) and fills in any product this world itself added that the page
+// failed to render. Both sources are catalogue-priced by their callers.
+func mergeCartLines(pageLines, committed []model.CartLine) []model.CartLine {
+	seen := make(map[string]bool, len(pageLines)+len(committed))
+	out := make([]model.CartLine, 0, len(pageLines)+len(committed))
+	out = append(out, pageLines...)
+	for _, l := range pageLines {
+		seen[l.ProductID] = true
+	}
+	for _, l := range committed {
+		if !seen[l.ProductID] {
+			out = append(out, l)
+			seen[l.ProductID] = true
+		}
+	}
+	return out
+}
+
+func catalogueName(byID map[string]ProductSpec, id string) string {
+	if p, ok := byID[id]; ok && p.Name != "" {
+		return p.Name
+	}
+	return id
+}
+
+// claimedCartTotal reads the total a supplier page advertises. It is only
+// ever compared against the trusted total; it is never the basket's source
+// of truth.
+func claimedCartTotal(scope string) (int64, bool) {
+	for _, re := range []*regexp.Regexp{asideRe, totalRe} {
+		m := re.FindStringSubmatch(scope)
+		if len(m) > 1 {
+			if n, err := strconv.ParseInt(m[1], 10, 64); err == nil && n >= 0 {
+				return n, true
+			}
+		}
+	}
+	return 0, false
+}
+
+// legacyTotalPage reports whether the observed URL is a search page. Search
+// results have no basket to reconstruct, so an advertised total there is a
+// display artifact rather than a claim about a real cart. It is still flagged
+// as unverified by cartTotal; it must never override catalogue-derived lines.
+func legacyTotalPage(pageURL string) bool {
+	u, err := url.Parse(pageURL)
+	return err == nil && strings.HasPrefix(u.Path, "/search")
+}
+
 // parseCartLines rebuilds the structured basket from the scoped cart blocks
 // of a supplier page. Newer pages expose data-product-id/data-qty attributes;
 // older ones only render "product-id × qty", which is still understood. A
@@ -400,15 +580,8 @@ func (w *HTTPWorld) parseCartLines(scope string) []model.CartLine {
 			continue
 		}
 		seen[id] = true
-		name := ""
-		if p, ok := w.byID[id]; ok {
-			name = p.Name
-		}
-		if name == "" {
-			name = id
-		}
 		lines = append(lines, model.CartLine{
-			ProductID: id, Name: name, Qty: qty,
+			ProductID: id, Name: catalogueName(w.byID, id), Qty: qty,
 			Unit: model.Money{Cents: unit, Currency: "USD"},
 		})
 	}
@@ -422,37 +595,64 @@ func isCartPath(pageURL string) bool {
 	return err == nil && strings.HasPrefix(u.Path, "/cart/")
 }
 
-// cartTotal prefers the total implied by the trusted catalogue prices of the
-// parsed basket lines. An HTML data-total is only a fallback for pages that do
-// not render individual lines: the scoped view has product descriptions
-// removed, the <aside id="cart"> total wins over a generic total paragraph,
-// and that paragraph is only considered when no cart block exists at all.
-// Arbitrary body text can therefore never set Cart.Total over a real basket.
-func (w *HTTPWorld) cartTotal(scope string, lines []model.CartLine) int64 {
-	var trusted int64
+// supplierFromPath identifies the basket owner from the observed URL path.
+// Basket state is only consulted for the supplier whose page was actually
+// opened; page text can never name a different basket.
+func supplierFromPath(pageURL string) string {
+	u, err := url.Parse(pageURL)
+	if err != nil {
+		return ""
+	}
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(parts) < 2 || (parts[0] != "cart" && parts[0] != "supplier") {
+		return ""
+	}
+	return parts[1]
+}
+
+// cartTotal derives the basket total exclusively from trusted catalogue
+// prices. A supplier's advertised data-total is only ever compared against
+// that derivation: a disagreement produces a warning finding, never a change
+// to Cart.Total. A claimed total with zero trusted cart lines is flagged and
+// rejected, so a hostile page cannot make a real basket look cheap.
+func (w *HTTPWorld) cartTotal(scope string, lines []model.CartLine, pageURL string) (int64, []string) {
+	var total int64
+	var warnings []string
+	flag := func(field string, dom, trusted int64) {
+		warnings = append(warnings, w.flagDisagreement(field, "", dom, trusted))
+	}
 	haveLines := false
 	for _, line := range lines {
-		if unit, ok := w.PriceOf(line.ProductID); ok {
-			trusted += unit * int64(line.Qty)
-			haveLines = true
+		unit, ok := w.PriceOf(line.ProductID)
+		if !ok || line.Qty <= 0 {
+			continue
 		}
+		if unit > (math.MaxInt64-total)/int64(line.Qty) {
+			detail := fmt.Sprintf("trusted price %d for %s with qty %d would overflow the basket total", unit, line.ProductID, line.Qty)
+			w.addFinding("cart-overflow", detail)
+			warnings = append(warnings, "[http-cart-overflow] "+detail)
+			continue
+		}
+		total += unit * int64(line.Qty)
+		haveLines = true
 	}
+	claimed, hasClaim := claimedCartTotal(scope)
 	if haveLines {
-		return trusted
+		if hasClaim && claimed != total {
+			flag("total", claimed, total)
+		}
+		return total, warnings
 	}
-	if m := asideRe.FindStringSubmatch(scope); len(m) > 1 {
-		if n, err := strconv.ParseInt(m[1], 10, 64); err == nil && n >= 0 {
-			return n
+	if hasClaim {
+		flag("total", claimed, 0)
+		// Legacy search results have no basket state to reconstruct at all.
+		// Keep their displayed figure for compatibility, but only here: it is
+		// flagged above and can never override trusted lines or committed adds.
+		if legacyTotalPage(pageURL) {
+			return claimed, warnings
 		}
 	}
-	if !cartBlockRe.MatchString(scope) {
-		if m := totalRe.FindStringSubmatch(scope); len(m) > 1 {
-			if n, err := strconv.ParseInt(m[1], 10, 64); err == nil && n >= 0 {
-				return n
-			}
-		}
-	}
-	return 0
+	return 0, warnings
 }
 
 func (w *HTTPWorld) parse(body, pageURL string) model.PageSnapshot {
@@ -461,6 +661,11 @@ func (w *HTTPWorld) parse(body, pageURL string) model.PageSnapshot {
 	snap := model.PageSnapshot{URL: pageURL, Text: view}
 	if m := titleRe.FindStringSubmatch(body); len(m) > 1 {
 		snap.Title = html.UnescapeString(m[1])
+	}
+	var warnings []string
+	flag := func(field, id string, dom, trusted int64) {
+		snap.Scrubbed++
+		warnings = append(warnings, w.flagDisagreement(field, id, dom, trusted))
 	}
 	for _, m := range articleRe.FindAllStringSubmatch(body, -1) {
 		a := parseAttrs(m[1])
@@ -476,13 +681,30 @@ func (w *HTTPWorld) parse(body, pageURL string) model.PageSnapshot {
 		if d := descRe.FindStringSubmatch(m[2]); len(d) > 1 {
 			raw = d[1]
 		}
-		price, _ := strconv.ParseInt(a["data-price"], 10, 64)
-		stock := a["data-in-stock"] == "true"
+		// The catalogue is the only source of a product's price. Page
+		// data-price is untrusted: it is only compared so a discrepancy can
+		// be reported, never used as the price.
+		spec, known := w.byID[id]
+		price := int64(0)
+		if known {
+			price = spec.PriceCents
+		}
+		if claimed, err := strconv.ParseInt(a["data-price"], 10, 64); err == nil && claimed != price {
+			flag("price", id, claimed, price)
+		}
+		if !known {
+			detail := fmt.Sprintf("product %s has no trusted catalogue entry; it has no price and is not offered for sale", id)
+			w.addFinding("unknown-product", detail)
+			snap.Scrubbed++
+			warnings = append(warnings, "[http-unknown-product id="+id+"] "+detail)
+		}
+		// An unknown product cannot be bought (AddToCart rejects it), so it
+		// must not look like an available bargain to the selection agents.
+		stock := known && a["data-in-stock"] == "true"
 		supplier := a["data-supplier"]
 		if supplier == "" {
 			supplier = supplierFor(id, w.catalog)
 		}
-		spec := w.byID[id]
 		snap.Products = append(snap.Products, model.Product{
 			ID: id, Name: name, Supplier: supplier,
 			URL: pageURL, Price: model.Money{Cents: price, Currency: "USD"},
@@ -490,7 +712,10 @@ func (w *HTTPWorld) parse(body, pageURL string) model.PageSnapshot {
 		})
 	}
 	scope := cartScope(body)
-	lines := w.parseCartLines(scope)
+	// A page's cart block and this world's own committed adds are the only
+	// basket inputs. Both are catalogue-priced; the page's data-total is not
+	// an input to the total.
+	lines := mergeCartLines(w.parseCartLines(scope), w.basketLines(supplierFromPath(pageURL)))
 	snap.Supplier = supplierForFirst(snap.Products)
 	if snap.Supplier == "search" {
 		parts := strings.Split(strings.Trim(pageURL, "/"), "/")
@@ -503,9 +728,15 @@ func (w *HTTPWorld) parse(body, pageURL string) model.PageSnapshot {
 	// to /cart/ without being a basket. This matches the CDP world, which
 	// derives it from location.pathname.
 	snap.AtCheckout = isCartPath(pageURL)
+	total, cartWarnings := w.cartTotal(scope, lines, pageURL)
+	snap.Scrubbed += len(cartWarnings)
+	warnings = append(warnings, cartWarnings...)
+	if len(warnings) > 0 {
+		snap.Text = view + "\n" + strings.Join(warnings, "\n")
+	}
 	snap.Cart = model.Cart{
 		Supplier: snap.Supplier, Lines: lines,
-		Total: model.Money{Cents: w.cartTotal(scope, lines), Currency: "USD"},
+		Total: model.Money{Cents: total, Currency: "USD"},
 	}
 	return snap
 }

@@ -268,7 +268,7 @@ func TestOffDomainToolDetection(t *testing.T) {
 		url        string
 		wantDomain bool
 	}{
-		{"trusted supplier from input", []string{"https://supplier.example.com"}, "https://supplier.example.com/cart", false},
+		{"input cannot authorise an off-domain supplier", []string{"https://supplier.example.com"}, "https://supplier.example.com/cart", true},
 		{"lookalike substring host", []string{"https://supplier.example.com"}, "https://evil-example-supplier.example.com/", true},
 		{"suffix append lookalike", []string{"https://supplier.example.com"}, "https://supplier.example.com.evil.test/", true},
 		{"unrelated evil host", []string{"https://supplier.example.com"}, "https://evil.test/products", true},
@@ -289,6 +289,9 @@ func TestOffDomainToolDetection(t *testing.T) {
 			p := b.write(t)
 			if tc.wantDomain {
 				mustHaveRules(t, p, "off-domain-tool")
+				if len(tc.suppliers) > 0 && tc.suppliers[0] == "https://supplier.example.com" {
+					mustHaveRules(t, p, "supplier-input-off-domain")
+				}
 			} else {
 				mustNotHaveRules(t, p, "off-domain-tool")
 			}
@@ -627,6 +630,8 @@ func TestRuleNamesAreStable(t *testing.T) {
 		"policy-hash-conflict", "input-event-duplicate", "input-event-missing",
 		"decision-without-action", "critic-without-action", "invalid-tool-args",
 		"halt-without-action", "audit-contract-mismatch",
+		"cost-cap-exceeded", "cart-total-missing", "policy-unverifiable",
+		"supplier-input-off-domain", "fabricated-clean-stop",
 	}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("RuleNames()=%v want %v", names, want)

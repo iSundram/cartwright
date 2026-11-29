@@ -75,7 +75,7 @@ All three produce the same `PageSnapshot` shape, so every safety check applies i
 
 ## Verification beyond the hash chain
 
-`internal/verify/invariants.go` checks 24 invariants over a trace: no tool after halt, no tool without an allow decision, no forbidden tool, no scout writes, no cart write without critic approval, no off-domain tool, a clean stop, at least one action, an explicit halt event, action/tool kind match, and a recomputed policy decision (`decision-recomputed`). `cartwright replay --execute` re-runs the original trigger only when the trace records the default simulator and default policy; it compares actions, decisions and tool outcomes, and refuses non-default configurations instead of guessing them.
+`internal/verify/invariants.go` checks the strict invariants listed in docs/COUNTS.md over a trace: no tool after halt, no tool without an allow decision, no forbidden tool, no scout writes, no cart write without critic approval, no off-domain tool, a clean stop, at least one action, an explicit halt event, action/tool kind match, and a recomputed policy decision (`decision-recomputed`). `cartwright replay --execute` re-runs the original trigger only when the trace records the default simulator and default policy; it compares actions, decisions and tool outcomes, and refuses non-default configurations instead of guessing them.
 
 ## Monitoring and control
 

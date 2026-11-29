@@ -748,6 +748,7 @@ func TestRepeatedLabRunsKeepGoroutinesBounded(t *testing.T) {
 		runSwitch, runCtx2 := killswitch.New(bus.RunContext(), 20*time.Second)
 		bus.SetSwitch(runSwitch)
 		defer bus.SetSwitch(root)
+		defer runSwitch.Halt("run ended", "lab")
 		bounded, stop := context.WithTimeout(runCtx2, 60*time.Second)
 		defer stop()
 		job, _, _, err := inputs.Parse(bounded, trigger, inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})

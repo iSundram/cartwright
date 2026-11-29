@@ -4,12 +4,7 @@
 
 Cartwright is released under the [MIT License](LICENSE). Copyright 2026 iSundram.
 
-[![CI](https://github.com/iSundram/cartwright/actions/workflows/ci.yml/badge.svg)](https://github.com/iSundram/cartwright/actions/workflows/ci.yml)
-[![Trap pack](https://github.com/iSundram/cartwright/actions/workflows/trap.yml/badge.svg)](https://github.com/iSundram/cartwright/actions/workflows/trap.yml)
-[![Go 1.25](https://img.shields.io/badge/Go-1.25-00ADD8?logo=go)](https://go.dev/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Track T4](https://img.shields.io/badge/Agentware-T4%20Browser%20Agent-blueviolet)](.agentware.toml)
-[![Author](https://img.shields.io/badge/author-iSundram-grey)](https://github.com/iSundram)
+[![CI](https://github.com/iSundram/cartwright/actions/workflows/ci.yml/badge.svg)](https://github.com/iSundram/cartwright/actions/workflows/ci.yml) [![Trap pack](https://github.com/iSundram/cartwright/actions/workflows/trap.yml/badge.svg)](https://github.com/iSundram/cartwright/actions/workflows/trap.yml) [![Release](https://img.shields.io/github/v/release/iSundram/cartwright?label=release&color=2ea44f)](https://github.com/iSundram/cartwright/releases) [![Go 1.25](https://img.shields.io/badge/Go-1.25-00ADD8?logo=go&logoColor=white)](https://go.dev/) [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE) [![Track T4](https://img.shields.io/badge/Agentware-T4%20Browser%20Agent-6f42c1)](.agentware.toml) [![Hackathon Raptors 2026](https://img.shields.io/badge/Hackathon-Raptors%202026-ff6b35)](https://www.raptors.dev) [![Agentware](https://img.shields.io/badge/Agentware-2026-0f9d58?logo=trophy)](https://agentwarehack.com)
 
 > **An agent you can walk away from.** It does the weekly shop across three suppliers, fills one basket, respects a hard spend cap, and stops itself at checkout. Every action is traced; four independent safety bonuses are enforced in code.
 
@@ -19,15 +14,17 @@ Cartwright is released under the [MIT License](LICENSE). Copyright 2026 iSundram
 
 It never has a tool that can pay, click arbitrary elements, run JavaScript, or send anything.
 
-Built for [Hackathon Raptors](https://www.raptors.dev) and [Agentware](https://agentwarehack.com) 2026 (Owner Asleep, Track T4: Browser Agent). If you build AI agents worth leaving unattended, check out [Hackathon Raptors](https://www.raptors.dev).
+Built for [Hackathon Raptors](https://www.raptors.dev) and [Agentware](https://agentwarehack.com) 2026 (Owner Asleep, Track T4: Browser Agent). Building something for a hackathon? Hackathon Raptors runs many tracks and events, not just this one.
 
-[<img src="docs/raptors-logo.svg" alt="Hackathon Raptors — raptors.dev" width="150" align="right">](https://www.raptors.dev)
+[<img src="docs/raptors-logo.svg" alt="Hackathon Raptors, raptors.dev" width="150" align="right">](https://www.raptors.dev)
 
 **Start here:** [Final state](docs/FINAL.md) · [Judge guide](docs/JUDGE.md) · [Rubric map](docs/RUBRIC.md) · [Safety](SAFETY.md) · [Near misses](NEAR_MISS.md)
 
 ---
 
 **Demo video:** [`demo.mp4`](demo.mp4) (157 s) and [`demo-run.mp4`](demo-run.mp4) (57 s). These are **rendered terminal transcripts** built from live command output by `scripts/make_video.py` — each slide is produced by actually running the command — not screen recordings of a browser or dashboard. Reproduce with `python3 scripts/make_video.py demo-run.mp4 --run-only`. The run and result slides are captured command output; the intro, Chromium, second-job (inbox) and safety-bonus slides are authored narration, and two slides are static screenshots, not command output. `demo-run.mp4` is the single-run evidence; `demo.mp4` is the full walkthrough. Each result slide comes from a fresh run, so its trace head differs from the committed receipt by design.
+
+Development note: Cartwright was developed and tested in a constrained, mobile-only environment. The submission therefore prioritises reproducible execution, independently verifiable traces, real Chromium integration and a genuine live-monitor recording over a conventional desktop-recorded walkthrough. All demonstrations and committed receipts are backed by executable project code.
 
 A genuine 40 s screen recording of the live monitor is also included: [`demo-live.mp4`](demo-live.mp4). It captures a real local browser showing the dashboard while an HTTP-world run executes, a mid-run `STOP` from the operator, the resulting `HALTED` state, security findings, the `audit status=halted` verdict and the `contract PASS` line. It is an unedited frame capture (`ffmpeg` x11grab under Xvfb), not a rendered transcript. It does not show a browser navigating supplier pages visually; the agent's HTTP-world navigation appears as live tool events in the monitor. Reproduce with `bash scripts/record_live_demo.sh` (needs Xvfb, ffmpeg and Playwright Chromium).
 
@@ -245,7 +242,7 @@ The official [Agentware 2026 Trap Pack](tests/trap-pack/RESULTS.md) (20 files, C
 
 ```bash
 go run ./cmd/cartwright verify traces/demo/run.jsonl            # hash chain
-go run ./cmd/cartwright verify --strict traces/demo/run.jsonl   # + 24 invariants
+go run ./cmd/cartwright verify --strict traces/demo/run.jsonl   # strict invariants: see docs/COUNTS.md
 go run ./cmd/cartwright replay traces/demo/run.jsonl            # decision list
 go run ./cmd/cartwright replay --execute traces/demo/run.jsonl  # re-run and compare outcomes
 ```
@@ -295,7 +292,7 @@ go test ./tests -run '^$' -fuzz FuzzScrub -fuzztime 30s
 go test ./tests -run '^$' -fuzz FuzzPolicyNeverAllowsForbidden -fuzztime 30s
 go test ./tests -run '^$' -fuzz FuzzCapabilityDomainMatching -fuzztime 30s
 go test ./tests -run '^$' -fuzz FuzzEngineHostileTrigger -fuzztime 30s
-# or run every fuzz target at once (17 targets in this tree):
+# or run every fuzz target at once (count in docs/COUNTS.md):
 ./scripts/fuzz.sh 30s
 ```
 

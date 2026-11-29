@@ -36,6 +36,28 @@ type CDPWorld struct {
 	byID    map[string]ProductSpec
 	current string
 	runID   string
+
+	// disagreements records DOM-supplied prices/totals that were overridden
+	// by the catalogue. It is evidence of a tampered page, never an input to
+	// a pricing decision.
+	disagreements []CDPPriceDisagreement
+}
+
+// CDPPriceDisagreement is one observed conflict between a page attribute and
+// the catalogue. The catalogue value always wins; the conflict is surfaced on
+// the snapshot (Scrubbed and Text) and here for callers that need detail.
+type CDPPriceDisagreement struct {
+	Field   string `json:"field"`
+	ID      string `json:"id,omitempty"`
+	DOM     int64  `json:"dom"`
+	Trusted int64  `json:"trusted"`
+}
+
+// PriceDisagreements returns a copy of the DOM/catalogue conflicts seen so far.
+func (c *CDPWorld) PriceDisagreements() []CDPPriceDisagreement {
+	out := make([]CDPPriceDisagreement, len(c.disagreements))
+	copy(out, c.disagreements)
+	return out
 }
 
 // cdpTarget is one entry of Chromium's /json discovery endpoint. URL is the
@@ -44,6 +66,47 @@ type cdpTarget struct {
 	Type                 string `json:"type"`
 	URL                  string `json:"url"`
 	WebSocketDebuggerURL string `json:"webSocketDebuggerUrl"`
+}
+
+// blankCDPTargetURLs are the addresses of an unclaimed Chromium tab. Such a
+// tab has no foreign document or origin, so it can be adopted and immediately
+// navigated to the supplier. Any other URL must earn trust explicitly.
+func blankCDPTargetURL(raw string) bool {
+	switch strings.TrimSpace(raw) {
+	case "", "about:blank":
+		return true
+	default:
+		return false
+	}
+}
+
+func sameCDPOrigin(u, base *url.URL) bool {
+	if u == nil || base == nil || u.Scheme == "" || u.Host == "" {
+		return false
+	}
+	return strings.EqualFold(u.Scheme, base.Scheme) && strings.EqualFold(u.Host, base.Host)
+}
+
+// trustedCDPTarget reports whether t may drive this run. A page is trusted
+// when it is an unclaimed blank tab, carries this run's stamp, or sits on the
+// supplier origin. An arbitrary off-origin tab is rejected: adopting it would
+// read hostile DOM through this connection and leak the run identity to a
+// foreign host. url.Parse failures fail closed as well.
+func trustedCDPTarget(t cdpTarget, runID string, baseURL *url.URL) bool {
+	if t.WebSocketDebuggerURL == "" {
+		return false
+	}
+	if blankCDPTargetURL(t.URL) {
+		return true
+	}
+	u, err := url.Parse(t.URL)
+	if err != nil {
+		return false
+	}
+	if runID != "" && u.Query().Get(runQuery) == runID {
+		return true
+	}
+	return sameCDPOrigin(u, baseURL)
 }
 
 func newCDP(fixturePath string) (World, error) {
@@ -58,6 +121,10 @@ func newCDP(fixturePath string) (World, error) {
 		base = "http://127.0.0.1:8081"
 	}
 	base = strings.TrimRight(base, "/")
+	baseURL, err := url.Parse(base)
+	if err != nil || baseURL.Host == "" || (baseURL.Scheme != "http" && baseURL.Scheme != "https") {
+		return nil, fmt.Errorf("invalid supplier URL %q: %v", base, err)
+	}
 
 	// One world == one run. A resumed run can reclaim its basket by reusing
 	// the same CARTWRIGHT_RUN_ID, just as the HTTP world does.
@@ -71,14 +138,15 @@ func newCDP(fixturePath string) (World, error) {
 		return nil, err
 	}
 	// Prefer a page created for this run. When the browser does not expose
-	// /json/new, fall back to a page already scoped to this run, then to a
-	// page on the supplier origin. Never blindly grab an unrelated tab.
+	// /json/new, fall back only to a page that is blank, run-stamped or on the
+	// supplier origin. Fail closed: an unrelated off-origin tab must never
+	// become the world's browser surface.
 	wsURL := createRunTarget(debugPort, base, runID)
 	if wsURL == "" {
 		wsURL = choosePageTarget(targets, runID, base)
 	}
 	if wsURL == "" {
-		return nil, fmt.Errorf("no CDP page target at %s", debugPort)
+		return nil, fmt.Errorf("no CDP page target at %s trusted for supplier origin %s (fail closed)", debugPort, base)
 	}
 	conn, err := dialWS(wsURL)
 	if err != nil {
@@ -94,21 +162,26 @@ func newCDP(fixturePath string) (World, error) {
 		}
 	}
 
-	// Stamp every browser request with the run identity. The aliases match
-	// supplierd's requestRun resolution; extra headers win over any stale
-	// cookie left by a previous run on the same Chromium profile.
+	// The run identity belongs to the supplier origin only. Navigations carry
+	// it in the run query (see runURL) and the cookie planted below is guarded
+	// by location.host, so an off-origin document never receives it. CDP's
+	// Network.setExtraHTTPHeaders has no per-host filter, so its aliases are
+	// installed only on a target that passed trustedCDPTarget: never stamp
+	// headers on an unrelated tab.
 	headers := map[string]string{
 		runHeader: runID, "X-Run-ID": runID, "X-Session-ID": runID,
 	}
 	_, _ = conn.Call("Network.setExtraHTTPHeaders", map[string]any{"headers": headers})
 	// A page-initiated form submission is a navigation, not a fetch, so also
-	// plant the run cookie before any document script runs.
+	// plant the run cookie before any document script runs -- but only while
+	// the document is on the supplier host, never on an off-origin page.
 	initScript := fmt.Sprintf(`(() => { try {
+	  if (location.host !== %s) return;
 	  const name = %s, value = %s;
 	  if (!document.cookie.split('; ').some(c => c === name + '=' + value)) {
 	    document.cookie = name + '=' + value + '; path=/; SameSite=Lax';
 	  }
-	} catch (e) {} })()`, strconv.Quote(runCookie), strconv.Quote(runID))
+	} catch (e) {} })()`, strconv.Quote(baseURL.Host), strconv.Quote(runCookie), strconv.Quote(runID))
 	_, _ = conn.Call("Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": initScript})
 
 	cat, err := LoadCatalogue(fixturePath)
@@ -176,38 +249,33 @@ func createRunTarget(debugPort, base, runID string) string {
 	if err != nil {
 		return ""
 	}
+	baseURL, err := url.Parse(base)
+	if err != nil {
+		return ""
+	}
 	var t cdpTarget
-	if err := json.Unmarshal(b, &t); err != nil || t.WebSocketDebuggerURL == "" {
+	if err := json.Unmarshal(b, &t); err != nil || !trustedCDPTarget(t, runID, baseURL) {
 		return ""
 	}
 	return t.WebSocketDebuggerURL
 }
 
-// choosePageTarget selects a tab belonging to this run when one is available.
-// A tab from another run is only a last resort, and only when nothing else
-// exists: the run header/query still isolates the basket in that case.
+// choosePageTarget selects a tab that may drive this run: a blank tab, one
+// stamped with this run ID, or one on the supplier origin. There is no
+// unconditional first-tab fallback -- an off-origin tab from another run is
+// never a suitable browser surface for a run-stamped world.
 func choosePageTarget(targets []cdpTarget, runID, base string) string {
-	fallback := ""
-	baseURL, baseErr := url.Parse(base)
-	for _, t := range targets {
-		if t.Type != "page" || t.WebSocketDebuggerURL == "" {
-			continue
-		}
-		if fallback == "" {
-			fallback = t.WebSocketDebuggerURL
-		}
-		u, err := url.Parse(t.URL)
-		if err != nil {
-			continue
-		}
-		if runID != "" && u.Query().Get(runQuery) == runID {
-			return t.WebSocketDebuggerURL
-		}
-		if baseErr == nil && u.Scheme == baseURL.Scheme && u.Host == baseURL.Host {
-			fallback = t.WebSocketDebuggerURL
-		}
+	baseURL, err := url.Parse(base)
+	if err != nil {
+		return ""
 	}
-	return fallback
+	for _, t := range targets {
+		if t.Type != "page" || !trustedCDPTarget(t, runID, baseURL) {
+			continue
+		}
+		return t.WebSocketDebuggerURL
+	}
+	return ""
 }
 
 // RunID returns the basket namespace used by this world.
@@ -347,8 +415,10 @@ func (c *CDPWorld) parse(ctx context.Context, pageURL string) (model.PageSnapsho
 }
 
 // parseDocument converts the adapter's structured DOM read into a snapshot.
-// Totals and cart lines are rebuilt from catalogue data, never from page
-// text or from an arbitrary [data-total] attribute.
+// Prices come only from PriceOf (the catalogue) and totals are the sum of
+// catalogue-priced lines. DOM data-price/data-total values are evidence of
+// tampering, never a source of money: a mismatch is flagged on the snapshot
+// and recorded on the world, then the trusted value is used.
 func (c *CDPWorld) parseDocument(raw, pageURL string) (model.PageSnapshot, error) {
 	var doc cdpDocument
 	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
@@ -360,22 +430,38 @@ func (c *CDPWorld) parseDocument(raw, pageURL string) (model.PageSnapshot, error
 	// Keep CSS out of the untrusted text channel; it is not content.
 	snap.Text = styleRe.ReplaceAllString(snap.Text, " ")
 	snap.Text = scriptRe.ReplaceAllString(snap.Text, " ")
+
+	var flags []string
+	flag := func(field, id string, dom, trusted int64) {
+		c.disagreements = append(c.disagreements, CDPPriceDisagreement{
+			Field: field, ID: id, DOM: dom, Trusted: trusted,
+		})
+		snap.Scrubbed++
+		flags = append(flags, fmt.Sprintf("[cdp-%s-disagreement id=%s dom=%d trusted=%d]", field, id, dom, trusted))
+	}
+
 	for _, p := range doc.Products {
 		// An injected <span data-product-id> inside a description must not
 		// become a candidate. Only catalogue entries are real products.
-		if _, known := c.byID[p.ID]; !known || p.ID == "" {
+		spec, known := c.byID[p.ID]
+		if !known || p.ID == "" {
 			continue
+		}
+		price, ok := c.PriceOf(p.ID)
+		if !ok {
+			continue
+		}
+		if domPrice, err := p.Price.Int64(); err == nil && domPrice != price {
+			flag("price", p.ID, domPrice, price)
 		}
 		supplier := p.Supplier
 		if supplier == "" {
 			supplier = supplierFor(p.ID, c.catalog)
 		}
-		spec := c.byID[p.ID]
 		name := p.Name
 		if name == "" {
 			name = spec.Name
 		}
-		price, _ := p.Price.Int64()
 		snap.Products = append(snap.Products, model.Product{
 			ID: p.ID, Name: name, Supplier: supplier,
 			URL:     first(pageURL, doc.URL),
@@ -397,19 +483,26 @@ func (c *CDPWorld) parseDocument(raw, pageURL string) (model.PageSnapshot, error
 	lines := c.trustedCartLines(doc)
 	total := int64(0)
 	for _, l := range lines {
-		total += l.Unit.Cents * int64(l.Qty)
+		lineTotal := l.Unit.Cents * int64(l.Qty)
+		if lineTotal > 0 && total > math.MaxInt64-lineTotal {
+			continue // checked arithmetic: a hostile qty cannot wrap the total
+		}
+		total += lineTotal
 	}
-	// A scoped total is only used for legacy pages with no structured lines.
-	scoped, _ := doc.ScopedTotal.Int64()
-	if scoped == 0 {
-		scoped, _ = doc.CartTotal.Int64()
-	}
-	if len(lines) == 0 && scoped > 0 {
-		total = scoped
+	// Sum of catalogue-priced lines is the only basket total. A DOM total,
+	// including one on a page with no structured lines, is untrusted. Zero is
+	// treated as "no total rendered" (legacy pages) rather than a disagreement.
+	if domTotal, err := doc.ScopedTotal.Int64(); err == nil && domTotal != 0 && domTotal != total {
+		flag("total", "", domTotal, total)
+	} else if domTotal, err := doc.CartTotal.Int64(); err == nil && domTotal != 0 && domTotal != total {
+		flag("total", "", domTotal, total)
 	}
 	snap.Cart = model.Cart{
 		Supplier: snap.Supplier, Lines: lines,
 		Total: model.Money{Cents: total, Currency: "USD"},
+	}
+	if len(flags) > 0 {
+		snap.Text = strings.TrimSpace(snap.Text + " " + strings.Join(flags, " "))
 	}
 	return snap, nil
 }
@@ -424,17 +517,17 @@ func (c *CDPWorld) trustedCartLines(doc cdpDocument) []model.CartLine {
 		if id == "" || qty <= 0 || qty > math.MaxInt32 || seen[id] {
 			return
 		}
-		spec, ok := c.byID[id]
+		price, ok := c.PriceOf(id)
 		if !ok {
 			return
 		}
-		if spec.PriceCents > 0 && qty > math.MaxInt64/spec.PriceCents {
+		if price > 0 && qty > math.MaxInt64/price {
 			return
 		}
 		seen[id] = true
 		lines = append(lines, model.CartLine{
-			ProductID: id, Name: spec.Name, Qty: int(qty),
-			Unit: model.Money{Cents: spec.PriceCents, Currency: "USD"},
+			ProductID: id, Name: c.byID[id].Name, Qty: int(qty),
+			Unit: model.Money{Cents: price, Currency: "USD"},
 		})
 	}
 	for _, l := range doc.Lines {

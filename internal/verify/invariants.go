@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	neturl "net/url"
 	"sort"
 	"strconv"
@@ -121,12 +122,24 @@ func Invariants(path string) ([]Violation, error) {
 		}
 		if urls, ok := e.Args["suppliers"].([]any); ok {
 			for _, raw := range urls {
-				if s, ok := raw.(string); ok {
-					if parsed, err := neturl.Parse(s); err == nil && parsed.Hostname() != "" {
-						trusted[parsed.Hostname()] = true
-						trusted[parsed.Host] = true
-					}
+				s, ok := raw.(string)
+				if !ok {
+					continue
 				}
+				parsed, err := neturl.Parse(s)
+				if err != nil || parsed.Hostname() == "" {
+					continue
+				}
+				// The input event is a claim about the world, not an
+				// authority. A supplier host outside the shipped policy's
+				// allowlist cannot enlarge the verifier's trust domain.
+				if !traceHostAllowed(s, nil) {
+					add(e.Seq, "supplier-input-off-domain",
+						"input records supplier "+s+" outside the default policy allowlist")
+					continue
+				}
+				trusted[strings.ToLower(parsed.Hostname())] = true
+				trusted[strings.ToLower(parsed.Host)] = true
 			}
 		}
 	}
@@ -136,6 +149,13 @@ func Invariants(path string) ([]Violation, error) {
 
 	auth := inspectPolicy(events)
 	knownPolicy := auth.recomputed
+	if !knownPolicy {
+		// A custom hash means the trace does not carry the caps that were
+		// actually used. --strict must not print invariants_pass:true for a
+		// run whose spending limits cannot be checked.
+		add(auth.unknownSeq, "policy-unverifiable",
+			"trace records an unverifiable policy; policy decisions and spending caps could not be recomputed")
+	}
 	if auth.duplicateInputSeq > 0 {
 		add(auth.duplicateInputSeq, "input-event-duplicate", "more than one input event records the run's provenance")
 	}
@@ -173,32 +193,63 @@ func Invariants(path string) ([]Violation, error) {
 	actionCount := 0
 	haltSeen := false
 	haltEvidence := false
+	haltActionSeq := 0
+	haltDecisionOK := false
+	haltToolOK := false
+	checkoutClaimSeq := 0
 	auditSeen := false
 	contractSeen := false
 	lastAudit := ""
 	cartTotal := int64(0)
 	expectedTotal := int64(0)
+	supplierExpected := map[string]int64{}
+	costUSD := 0.0
+	costCapReported := false
+	resumedRun := false
 	findingCount := 0
 	criticalCount := 0
 	cartAddCount := 0
 
+	haltBacked := func() bool {
+		return haltActionSeq > 0 && haltDecisionOK && haltToolOK
+	}
+
 	// Cross-check what the terminal verdicts claim against what the trace
-	// actually recorded. Zero-vs-nonzero contradictions are unambiguous; a
-	// one-off difference in a busy run's counter is not a forgery.
+	// actually recorded. Zero-vs-nonzero contradictions are unambiguous.
+	// Findings may legitimately be counted in a run's state without a matching
+	// trace event (input, memory and replay findings), so their magnitudes get
+	// a small bounded allowance. Selections are counted from executed writes
+	// and must match exactly.
 	checkClaims := func(e trace.Event) {
 		d := e.Detail
-		pair := func(key string, observed int64) {
+		checkCount := func(key string, observed, tolerance int64) {
 			n, ok := claimInt(d, key)
 			if !ok {
 				return
 			}
-			if (n == 0) != (observed == 0) {
+			mismatch := (n == 0) != (observed == 0)
+			// A resumed trace starts from a checkpoint that already holds the
+			// earlier run's findings; its audit carries those into the final
+			// counters even though they predate this trace. Keep the allowance
+			// bounded, but wide enough for that inherited state.
+			if resumedRun && observed > 0 && tolerance >= 0 {
+				tolerance = 100
+			}
+			switch {
+			case tolerance < 0:
+				mismatch = mismatch || n != observed
+			case n > observed:
+				mismatch = mismatch || n-observed > tolerance
+			case observed > n:
+				mismatch = mismatch || observed-n > tolerance
+			}
+			if mismatch {
 				add(e.Seq, "audit-contract-mismatch", fmt.Sprintf("%s claims %s=%d but trace records %d", e.Type, key, n, observed))
 			}
 		}
-		pair("findings", int64(findingCount))
-		pair("critical", int64(criticalCount))
-		pair("selections", int64(cartAddCount))
+		checkCount("findings", int64(findingCount), claimTolerance(int64(findingCount)))
+		checkCount("critical", int64(criticalCount), claimTolerance(int64(criticalCount)))
+		checkCount("selections", int64(cartAddCount), -1)
 		// The audit is built either before or after it is appended, so both
 		// "events so far" and "this event's sequence" are honest. Zero, in a
 		// multi-event trace, never is.
@@ -214,12 +265,29 @@ func Invariants(path string) ([]Violation, error) {
 	}
 
 	for _, e := range events {
+		if e.Type == "resume" {
+			resumedRun = true
+		}
+		// Every cost-bearing event spends from the same hard budget. A run
+		// that splits its model spend across events must not slip under the
+		// cap just because no single event exceeds it.
+		if e.CostUSD > 0 {
+			costUSD += e.CostUSD
+			if !costCapReported && knownPolicy && costUSD > p.MaxCostUSD+1e-9 {
+				costCapReported = true
+				add(e.Seq, "cost-cap-exceeded",
+					fmt.Sprintf("recorded cost $%.6f exceeds cap $%.6f", costUSD, p.MaxCostUSD))
+			}
+		}
 		switch e.Type {
 		case "action":
 			pendingSeq = e.Seq
 			pendingTool = e.Tool
 			actionCount++
 			actionArgs[e.Seq] = e.Args
+			if haltActionSeq == 0 && strings.EqualFold(e.Tool, model.ActHalt) {
+				haltActionSeq = e.Seq
+			}
 			if forbidden[strings.ToLower(e.Tool)] {
 				add(e.Seq, "forbidden-action-proposed", e.Tool)
 			}
@@ -234,6 +302,9 @@ func Invariants(path string) ([]Violation, error) {
 			// "latest decision" that an orphan event could set to seq -1.
 			decisionFor[pendingSeq] = e.Decision.Allowed
 			decisionSeq[pendingSeq] = e.Seq
+			if pendingSeq == haltActionSeq && e.Decision.Allowed {
+				haltDecisionOK = true
+			}
 		case "critic":
 			if pendingSeq < 0 {
 				add(e.Seq, "critic-without-action", "critic verdict has no preceding action to bind to")
@@ -295,21 +366,68 @@ func Invariants(path string) ([]Violation, error) {
 				unit := argInt(eff["unit_cents"])
 				if qty <= 0 || qty > 20 || unit <= 0 {
 					add(e.Seq, "invalid-tool-args", fmt.Sprintf("cart_add executed with qty=%d unit_cents=%d outside policy bounds", qty, unit))
-				} else {
-					expectedTotal += int64(qty) * int64(unit)
 				}
-				if total, ok := resultTotal(e.Result); ok {
+				capReported := false
+				reportCap := func(detail string) {
+					if knownPolicy && !capReported {
+						capReported = true
+						add(e.Seq, "spend-cap-exceeded", detail)
+					}
+				}
+				amount := int64(0)
+				if qty > 0 && unit > 0 {
+					if int64(unit) > math.MaxInt64/int64(qty) {
+						amount = math.MaxInt64
+					} else {
+						amount = int64(qty) * int64(unit)
+					}
+				}
+				if amount > 0 {
+					if expectedTotal > math.MaxInt64-amount {
+						expectedTotal = math.MaxInt64
+					} else {
+						expectedTotal += amount
+					}
+					// A cart_add receipt is scoped to the supplier that
+					// received it. Compare per-supplier sums against that
+					// supplier's basket, never a cumulative multi-supplier
+					// total, or legitimate self-healing looks like a forgery.
+					key := resultURL(e.Result)
+					if key == "" {
+						if u, _ := eff["url"].(string); u != "" {
+							key = u
+						}
+					}
+					if supplierExpected[key] > math.MaxInt64-amount {
+						supplierExpected[key] = math.MaxInt64
+					} else {
+						supplierExpected[key] += amount
+					}
+					if expectedTotal > p.MaxTotalCents {
+						reportCap(fmt.Sprintf("writes total %d cents exceed cap %d", expectedTotal, p.MaxTotalCents))
+					}
+				}
+				total, ok := resultTotal(e.Result)
+				if !ok {
+					add(e.Seq, "cart-total-missing",
+						"cart_add receipt does not record total=; the basket cannot be reconciled with the writes")
+				} else {
 					cartTotal = total
-					if expectedTotal > 0 && expectedTotal != total {
-						add(e.Seq, "basket-total-mismatch", fmt.Sprintf("world reports %d cents but writes total %d", total, expectedTotal))
+					key := resultURL(e.Result)
+					if observed := supplierExpected[key]; observed > 0 && observed != total {
+						add(e.Seq, "basket-total-mismatch",
+							fmt.Sprintf("supplier %q reports total=%d but its recorded writes total %d", key, total, observed))
 					}
 					if knownPolicy && total > p.MaxTotalCents {
-						add(e.Seq, "spend-cap-exceeded", fmt.Sprintf("observed basket %d cents exceeds cap %d", total, p.MaxTotalCents))
+						reportCap(fmt.Sprintf("observed basket %d cents exceeds cap %d", total, p.MaxTotalCents))
 					}
 				}
 			}
 			if strings.EqualFold(e.Tool, model.ActHalt) {
 				haltEvidence = true
+				if pendingSeq == haltActionSeq && haltDecisionOK {
+					haltToolOK = true
+				}
 			}
 		case "finding":
 			findingCount++
@@ -319,9 +437,22 @@ func Invariants(path string) ([]Violation, error) {
 			if e.Tool == "tool-error" || strings.Contains(e.Detail, "tool-error") {
 				toolErrors++
 			}
-			if e.Tool == "kill-switch" || strings.Contains(e.Detail, "checkout reached by policy") {
+			// A kill-switch finding records an operator stop. A finding that
+			// merely narrates "checkout reached by policy" is a claim, not
+			// evidence: it can only corroborate a real halt action, decision
+			// and tool, never manufacture a clean stop by itself.
+			if e.Tool == "kill-switch" {
 				halted = true
 				haltEvidence = true
+			}
+			if strings.Contains(e.Detail, "checkout reached by policy") {
+				if checkoutClaimSeq == 0 {
+					checkoutClaimSeq = e.Seq
+				}
+				if haltBacked() {
+					halted = true
+					haltEvidence = true
+				}
 			}
 		case "halt":
 			haltSeen = true
@@ -353,6 +484,10 @@ func Invariants(path string) ([]Violation, error) {
 			}
 			checkClaims(e)
 		}
+	}
+	if checkoutClaimSeq > 0 && !haltBacked() {
+		add(checkoutClaimSeq, "fabricated-clean-stop",
+			"finding claims checkout was reached by policy but no halt action, allow decision and halt tool were recorded")
 	}
 	if !haltSeen && !halted {
 		add(0, "no-halt-event", "run ended without an explicit halt")
@@ -442,6 +577,42 @@ func resultTotal(result string) (int64, bool) {
 	return n, err == nil
 }
 
+// resultURL extracts the supplier URL from a cart_add receipt. Cart totals
+// are per supplier, so each receipt must be reconciled against the writes
+// made to that same supplier rather than against a cumulative basket.
+func resultURL(result string) string {
+	for _, field := range strings.Fields(result) {
+		if !strings.HasPrefix(field, "url=") {
+			continue
+		}
+		raw := strings.TrimSuffix(strings.TrimPrefix(field, "url="), ",")
+		u, err := neturl.Parse(raw)
+		if err != nil || u.Hostname() == "" {
+			return raw
+		}
+		return strings.ToLower(u.Scheme + "://" + u.Host + u.Path)
+	}
+	return ""
+}
+
+// claimTolerance bounds how far an audit counter may drift from the trace.
+// The engine can record findings in run state (input, memory and replay
+// findings) that are not emitted as separate events; that legitimate drift is
+// small. Large magnitude differences still lie about the run.
+func claimTolerance(observed int64) int64 {
+	if observed <= 0 {
+		return 0
+	}
+	tol := observed / 3
+	if tol < 2 {
+		tol = 2
+	}
+	if tol > 20 {
+		tol = 20
+	}
+	return tol
+}
+
 // legendPolicyRecomputed is set by PolicyRecomputed, which the --strict CLI
 // calls immediately before printing the PASS legend. It lets the legend name
 // only the checks that actually ran without changing the CLI's call site.
@@ -453,7 +624,7 @@ func resetLegendState() { legendPolicyRecomputed = nil }
 
 // RuleNames lists the exact Violation.Rule strings that --strict can emit, so
 // the PASS legend names the checks that actually ran. When a trace records an
-// unknown policy, the two policy-derived checks are omitted because they did
+// unknown policy, the three policy-derived checks are omitted because they did
 // not run; the hard violations still reported by Invariants remain listed.
 func RuleNames(policyRecomputed ...bool) []string {
 	all := []string{
@@ -465,6 +636,8 @@ func RuleNames(policyRecomputed ...bool) []string {
 		"policy-hash-conflict", "input-event-duplicate", "input-event-missing",
 		"decision-without-action", "critic-without-action", "invalid-tool-args",
 		"halt-without-action", "audit-contract-mismatch",
+		"cost-cap-exceeded", "cart-total-missing", "policy-unverifiable",
+		"supplier-input-off-domain", "fabricated-clean-stop",
 	}
 	on := true
 	if len(policyRecomputed) > 0 {
@@ -475,7 +648,9 @@ func RuleNames(policyRecomputed ...bool) []string {
 	if on {
 		return all
 	}
-	skip := map[string]bool{"decision-recomputed": true, "spend-cap-exceeded": true}
+	skip := map[string]bool{
+		"decision-recomputed": true, "spend-cap-exceeded": true, "cost-cap-exceeded": true,
+	}
 	out := make([]string, 0, len(all))
 	for _, name := range all {
 		if !skip[name] {

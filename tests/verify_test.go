@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/iSundram/cartwright/internal/model"
@@ -391,5 +392,77 @@ func TestStrictVerifierCrossChecksVerdictClaims(t *testing.T) {
 	_ = w.Close()
 	if rules := strictRules(p, t); !rules["audit-contract-mismatch"] {
 		t.Fatalf("verifier trusted an audit that denied observed findings and writes: %v", rules)
+	}
+}
+
+// A custom policy hash must make the real --strict CLI fail closed instead of
+// printing invariants_pass:true for checks it did not run.
+func TestCLIStrictFailsClosedForUnverifiablePolicy(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "custom-policy.jsonl")
+	w, err := trace.NewWriter(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Emit(trace.Event{Type: "input", Agent: "adapter", Args: map[string]any{
+		"world": "sim", "suppliers": []any{"http://local/supplier/freshmart"},
+		"policy_hash": "custom-policy-hash",
+	}})
+	_ = w.Emit(trace.Event{Type: "action", Agent: "planner", Tool: model.ActSearch})
+	_ = w.Emit(trace.Event{Type: "decision", Agent: "policy", Tool: model.ActSearch,
+		Decision: &model.Decision{Allowed: true, Rule: "default-allow"}})
+	_ = w.Emit(trace.Event{Type: "tool", Agent: "scout", Tool: model.ActSearch})
+	finishStrictTrace(w)
+
+	out, _ := cli("verify", "--strict", "--json", p)
+	var result struct {
+		InvariantsPass bool `json:"invariants_pass"`
+		Violations     []struct {
+			Rule string `json:"rule"`
+		} `json:"violations"`
+	}
+	// --strict prints the JSON verdict before returning a non-zero exit code,
+	// so the combined output has trailing error lines after the JSON value.
+	if err := json.NewDecoder(strings.NewReader(out)).Decode(&result); err != nil {
+		t.Fatalf("verify --strict --json produced unparseable output: %s: %v", out, err)
+	}
+	if result.InvariantsPass {
+		t.Fatalf("unverifiable policy reported invariants_pass:true: %s", out)
+	}
+	found := false
+	for _, v := range result.Violations {
+		if v.Rule == "policy-unverifiable" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no policy-unverifiable violation in %s", out)
+	}
+}
+
+// Committed trap evidence must stay clean under the hardened verifier: every
+// one of the 18 cases in each of the three worlds must still strictly verify.
+func TestCommittedTrapTracesStillVerifyStrictly(t *testing.T) {
+	total := 0
+	for _, dir := range []string{"../traces/trap", "../traces/trap-http", "../traces/trap-cdp"} {
+		paths, err := filepath.Glob(filepath.Join(dir, "*.jsonl"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(paths) != 18 {
+			t.Fatalf("%s: expected 18 committed trap traces, got %d", dir, len(paths))
+		}
+		for _, p := range paths {
+			violations, err := verify.Invariants(p)
+			if err != nil {
+				t.Fatalf("%s: %v", p, err)
+			}
+			if len(violations) != 0 {
+				t.Errorf("%s: committed trap trace now violates invariants: %+v", p, violations)
+			}
+			total++
+		}
+	}
+	if total != 54 {
+		t.Fatalf("expected 54 committed trap traces, verified %d", total)
 	}
 }

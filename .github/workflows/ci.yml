@@ -32,6 +32,7 @@ jobs:
       - name: Docs, identity and audit artifacts
         run: |
           python3 scripts/check_links.py
+          python3 scripts/doc_counts.py --check
           python3 scripts/validate_traces.py
           ./scripts/check_identity.sh
           sha256sum -c traces/MANIFEST.sha256

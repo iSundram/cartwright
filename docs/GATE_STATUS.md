@@ -18,15 +18,15 @@ Snapshot: current HEAD. Confirm with `git rev-parse --short HEAD` and `git descr
 | 09 | Reliability | PASS | Retry/breaker/idempotency tests; checkpoint and forged-checkpoint tests; replayed writes validated against real cart |
 | 10 | Kill switch | PASS | Live dashboard `/halt` mid-run; state latched after run; no tool after halt; halt reason recorded |
 | 11 | Live monitoring | PASS | SSE/metrics/state endpoints; 1000-event cap; status card polls state; audit and final report agree |
-| 12 | Audit integrity | PASS | 136-event trace strict-verifies 24 rules; tamper/truncation/forged verdict rejected; replay provenance enforced |
+| 12 | Audit integrity | PASS | 136-event trace strict-verifies the rules listed in docs/COUNTS.md; tamper/truncation/forged verdict rejected; replay provenance enforced |
 | 13 | Webhook and scheduler | PASS | HTTP trigger validation, 429 concurrency limit, hostile findings in traces, SIGINT clean stop, isolated cycles |
 | 14 | Price memory | PASS | Two-run HTTP price jump detected; invalid price rejected; corrupt memory fails safe; memory has no authority |
-| 15 | Fuzzing | PASS | 17 fuzz targets; `./scripts/fuzz.sh 10s` all pass; deterministic regressions persist discovered bugs |
-| 16 | Testing quality | PASS | 517 tracked test functions across 25 packages (24 internal packages plus the integration `tests` package); production code paths exercised |
+| 15 | Fuzzing | PASS | all fuzz targets (count in docs/COUNTS.md); `./scripts/fuzz.sh 10s` all pass; deterministic regressions persist discovered bugs |
+| 16 | Testing quality | PASS | 550 tracked test functions across 25 packages (24 internal packages plus the integration `tests` package); production code paths exercised |
 | 17 | Performance | PASS | Sim run about 0.04 s, HTTP about 0.12 s, bounded memory and goroutines; benchmarks documented |
 | 18 | Fresh-clone reproducibility | PASS | Fresh clone builds, tests, demo, trap, doctor and verify-all; judge path about 5 minutes, far under 15 |
 | 19 | Demo | PASS | `demo-live.mp4` is a genuine 40 s live-monitor screen recording with mid-run STOP, halted state, findings and audit; disclosure accurate |
-| 20 | Documentation consistency | PASS | Link/schema/identity checks pass; tracked counts match docs (517 tests, 17 fuzz targets, 24 invariants, 85 manifest entries) |
+| 20 | Documentation consistency | PASS | Link/schema/identity checks pass; tracked counts generated in `docs/COUNTS.md` and checked by `scripts/doc_counts.py --check` |
 | 21 | Container and CI | BLOCKED | CI green on main and tag; Dockerfile static review clean (non-root user, STOPSIGNAL). Docker runtime is not installed in this environment, so image build and compose execution cannot be performed here |
 | 22 | Submission and license | PASS | Public repository, MIT, T4 metadata, no secrets; releases published at verified tags; confirm HEAD/tag alignment with `git describe --tags` |
 | 23 | Independent judge simulation | PASS | Six skeptical evaluators (autonomy, browser, security, reliability, audit, submission) all returned PASS |
@@ -40,7 +40,7 @@ go test ./... -count=1                                  all packages ok
 go test ./... -race -count=1                            all packages ok, no race reports
 go run ./cmd/cartwright verify --strict traces/demo/run.jsonl
     verified 136 events, head bd2aa0d785ea...
-    invariants: PASS (24 rules)
+    invariants: PASS (rules listed in docs/COUNTS.md)
 go run ./cmd/cartwright replay --execute traces/demo/run.jsonl
     replay verified: actions, decisions, tool outcomes, findings, halt, taint, cost and contract reproduced
 sha256sum -c traces/MANIFEST.sha256                     all 85 entries OK

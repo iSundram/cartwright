@@ -20,9 +20,9 @@ Scope: files already tracked in this repository. Every figure in an "Observed" l
 go run ./cmd/cartwright verify --strict traces/demo/run.jsonl
 ```
 
-Observed: `verified 136 events, head bd2aa0d785ea1f1eaafa3da3810d6d1bc0aac4df34ed732e72e9cec6e90f4c77` and `invariants: PASS (...)` listing 24 named rules (`go run ./cmd/cartwright verify --strict traces/demo/run.jsonl | tail -1 | tr ',' '\n' | wc -l` → `16`).
+Observed: `verified 136 events, head bd2aa0d785ea1f1eaafa3da3810d6d1bc0aac4df34ed732e72e9cec6e90f4c77` and `invariants: PASS (...)` listing the rules recorded in docs/COUNTS.md (`go run ./cmd/cartwright verify --strict traces/demo/run.jsonl | tail -1 | tr ',' '\n' | wc -l` → `16`).
 
-Proves: the committed trace is a valid hash chain and passes the 24 strict invariants, including no tool after halt, no tool without an allow decision, no forbidden tool, cart writes only after critic approval, spend cap, basket-total reconciliation and a clean stop.
+Proves: the committed trace is a valid hash chain and passes the strict invariants recorded in docs/COUNTS.md, including no tool after halt, no tool without an allow decision, no forbidden tool, cart writes only after critic approval, spend cap, basket-total reconciliation and a clean stop.
 
 **Autonomy accounting**
 
@@ -273,9 +273,9 @@ sha256sum -c traces/MANIFEST.sha256 | grep -c ': OK$'
 python3 scripts/check_receipts.py
 ```
 
-Observed: `84` and `receipt cross-check: approval, signature, report and CSV bound to bd2aa0d785ea`.
+Observed: `docs/COUNTS.md` and `receipt cross-check: approval, signature, report and CSV bound to bd2aa0d785ea`.
 
-Proves: all 85 manifest entries match their checksums, and the approval packet, signature, HTML report and CSV all reference the same audited trace head.
+Proves: all manifest entries recorded in docs/COUNTS.md match their checksums, and the approval packet, signature, HTML report and CSV all reference the same audited trace head.
 
 ## Demo
 

@@ -54,7 +54,7 @@ func TestConflictingPolicyHashIsHardViolation(t *testing.T) {
 	if PolicyRecomputed(p) {
 		t.Fatal("conflicting policy_hash must not claim policy recomputation")
 	}
-	for _, name := range []string{"decision-recomputed", "spend-cap-exceeded"} {
+	for _, name := range []string{"decision-recomputed", "spend-cap-exceeded", "cost-cap-exceeded"} {
 		if hasRuleName(RuleNames(), name) {
 			t.Errorf("PASS legend lists %q although that check did not run", name)
 		}
@@ -198,7 +198,7 @@ func TestLegendListsOnlyChecksThatRan(t *testing.T) {
 		t.Fatal("custom policy hash must disable policy recomputation")
 	}
 	legend := RuleNames()
-	for _, name := range []string{"decision-recomputed", "spend-cap-exceeded"} {
+	for _, name := range []string{"decision-recomputed", "spend-cap-exceeded", "cost-cap-exceeded"} {
 		if hasRuleName(legend, name) {
 			t.Errorf("legend lists disabled check %q: %v", name, legend)
 		}
@@ -210,13 +210,13 @@ func TestLegendListsOnlyChecksThatRan(t *testing.T) {
 			diff++
 		}
 	}
-	if diff != 2 {
-		t.Fatalf("filtered legend removed %d checks, want 2: %v", diff, legend)
+	if diff != 3 {
+		t.Fatalf("filtered legend removed %d checks, want 3: %v", diff, legend)
 	}
 	if got := cleanTrace().write(t); !PolicyRecomputed(got) {
 		t.Fatal("default policy must report recomputation")
 	}
-	for _, name := range []string{"decision-recomputed", "spend-cap-exceeded"} {
+	for _, name := range []string{"decision-recomputed", "spend-cap-exceeded", "cost-cap-exceeded"} {
 		if !hasRuleName(RuleNames(), name) {
 			t.Errorf("legend omits enabled check %q", name)
 		}
