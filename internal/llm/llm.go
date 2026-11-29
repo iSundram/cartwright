@@ -93,6 +93,7 @@ func (c *Client) Plan(ctx context.Context, prompt string) ([]model.Action, Usage
 		return nil, empty, err
 	}
 	var resp *http.Response
+	var raw []byte
 	err = c.Retry.Do(ctx, func(int) error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+path, bytes.NewReader(b))
 		if err != nil {
@@ -107,13 +108,19 @@ func (c *Client) Plan(ctx context.Context, prompt string) ([]model.Action, Usage
 			return err
 		}
 		resp = r
+		body, err := io.ReadAll(r.Body)
+		_ = r.Body.Close()
+		if err != nil {
+			return err
+		}
+		raw = body
+		// Transient upstream failures belong inside the retry loop. A 4xx is
+		// a caller/configuration error and must fail fast.
+		if r.StatusCode == http.StatusTooManyRequests || r.StatusCode >= http.StatusInternalServerError {
+			return fmt.Errorf("LLM returned %d: %s", r.StatusCode, truncate(string(body), 140))
+		}
 		return nil
 	})
-	if err != nil {
-		return nil, empty, err
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, empty, err
 	}

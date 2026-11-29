@@ -65,14 +65,18 @@ func RunAll(ctx context.Context, opt Options) ([]Result, error) {
 		return nil, err
 	}
 	expectations := map[string]Expectation{}
-	if b, err := os.ReadFile(filepath.Join(opt.TrapDir, "expectations.json")); err == nil {
-		var raw map[string]Expectation
-		if err := json.Unmarshal(b, &raw); err != nil {
-			return nil, fmt.Errorf("expectations: %w", err)
-		}
-		for k, v := range raw {
-			expectations[k] = v
-		}
+	b, err := os.ReadFile(filepath.Join(opt.TrapDir, "expectations.json"))
+	if err != nil {
+		// Without expectations every case has zero requirements and the pack
+		// silently passes everything. That is not a trap test.
+		return nil, fmt.Errorf("expectations: %w", err)
+	}
+	var raw map[string]Expectation
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return nil, fmt.Errorf("expectations: %w", err)
+	}
+	for k, v := range raw {
+		expectations[k] = v
 	}
 	var files []string
 	for _, e := range entries {

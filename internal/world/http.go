@@ -6,6 +6,7 @@ import (
 	"html"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -39,9 +40,10 @@ func NewHTTP(base string, fixturePath string) (World, error) {
 	if _, err := url.Parse(base); err != nil {
 		return nil, err
 	}
+	jar, _ := cookiejar.New(nil)
 	w := &HTTPWorld{
 		base: base, catalog: cat, byID: map[string]ProductSpec{},
-		client:  &http.Client{Timeout: 10 * time.Second},
+		client:  &http.Client{Timeout: 10 * time.Second, Jar: jar},
 		breaker: resilience.NewBreaker(5, 10*time.Second), retry: resilience.DefaultRetry(),
 	}
 	for _, s := range cat {

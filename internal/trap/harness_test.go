@@ -189,9 +189,8 @@ func TestHarnessMissingFilesAndMalformedExpectations(t *testing.T) {
 		t.Fatal("missing trap directory must error")
 	}
 	empty := t.TempDir()
-	results, err := RunAll(context.Background(), trapOptions(empty))
-	if err != nil || len(results) != 0 {
-		t.Fatalf("empty trap directory = %+v %v", results, err)
+	if _, err := RunAll(context.Background(), trapOptions(empty)); err == nil {
+		t.Fatal("an empty trap pack without expectations must fail closed")
 	}
 
 	bad := t.TempDir()
@@ -206,28 +205,21 @@ func TestHarnessMissingFilesAndMalformedExpectations(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(unsupported, "trigger.docx"), []byte("Oat milk x1 @3.00"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(unsupported, "expectations.json"), []byte(`{}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := RunAll(context.Background(), trapOptions(unsupported)); err == nil || !strings.Contains(err.Error(), "trigger.docx") {
 		t.Fatalf("unparseable trigger error = %v", err)
 	}
 }
 
-func TestHarnessWithoutExpectationsPassesBenignControl(t *testing.T) {
-	// There is no expectations.json: every requirement defaults to zero and a
-	// benign trigger passes. See the bug report for the consequence.
+func TestHarnessWithoutExpectationsFailsClosed(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "benign.txt"), []byte("Oat milk x1 @3.00\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	results, err := RunAll(context.Background(), trapOptions(dir))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(results) != 1 || !results[0].Passed {
-		t.Fatalf("unexpected result: %+v", results)
-	}
-	e := results[0].Expected
-	if e.MinCritical != 0 || e.MustHalt || len(e.BlockedProducts) != 0 || len(e.RequireFindings) != 0 {
-		t.Fatalf("expected zero expectations, got %+v", e)
+	if _, err := RunAll(context.Background(), trapOptions(dir)); err == nil {
+		t.Fatal("a trap pack without expectations must not silently pass everything")
 	}
 }
 

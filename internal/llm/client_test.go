@@ -338,10 +338,9 @@ func TestPlanRetriesTransportFailures(t *testing.T) {
 	}
 }
 
-func TestHTTP503IsNotRetried(t *testing.T) {
-	// The retry loop wraps only the request construction/Do call; status
-	// checking happens after it. A 503 therefore fails on the first attempt.
-	// See the bug report for the production consequence.
+func TestHTTP503IsRetried(t *testing.T) {
+	// A 503 is a transient upstream failure and must go through the backoff
+	// loop rather than failing on the first response.
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -353,8 +352,8 @@ func TestHTTP503IsNotRetried(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "503") {
 		t.Fatalf("expected 503 error, got %v", err)
 	}
-	if calls.Load() != 1 {
-		t.Fatalf("expected 1 attempt for an HTTP error response, got %d", calls.Load())
+	if calls.Load() < 2 {
+		t.Fatalf("expected retries for an HTTP 503, got %d attempts", calls.Load())
 	}
 }
 

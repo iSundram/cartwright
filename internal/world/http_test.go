@@ -377,10 +377,7 @@ func TestHTTPWorldBreakerOpensAfterRepeatedFailures(t *testing.T) {
 	}
 }
 
-func TestHTTPWorldLoginCookieIsNotPersisted(t *testing.T) {
-	// The supplier sets a session cookie during login, but HTTPWorld's client
-	// has no cookie jar, so later requests carry no Cookie header. See bug
-	// report; this test documents the observed behaviour, not a desired one.
+func TestHTTPWorldPersistsLoginCookie(t *testing.T) {
 	f, srv := newFakeSupplier(t)
 	w := newHTTPTestWorld(t, srv.URL)
 	if _, err := w.Search(context.Background(), "oat"); err != nil {
@@ -390,8 +387,8 @@ func TestHTTPWorldLoginCookieIsNotPersisted(t *testing.T) {
 		t.Fatal("search was not performed")
 	}
 	for _, c := range f.searchCookies {
-		if c != "" {
-			t.Fatalf("unexpected persisted session cookie: %q", c)
+		if !strings.Contains(c, "cartwright_session=demo") {
+			t.Fatalf("session cookie was not persisted: %q", c)
 		}
 	}
 }
