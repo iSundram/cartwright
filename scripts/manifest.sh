@@ -13,6 +13,6 @@ out=traces/MANIFEST.sha256
     ! -path 'traces/lab/*' ! -path 'traces/video-tmp/*' ! -path 'traces/watch/*' \
     ! -name 'live.jsonl' -print0 | sort -z | xargs -0 sha256sum
   sha256sum tests/trap_results.json tests/trap_results_http.json tests/trap_results_cdp.json traces/demo/approval.json traces/demo/approval.signed.json
-  sha256sum demo.mp4 demo-run.mp4 2>/dev/null || true
+  sha256sum demo.mp4 demo-run.mp4 demo-live.mp4 2>/dev/null || true
 } > "$out"
 echo "wrote $out ($(grep -c '^[0-9a-f]' "$out") entries)"

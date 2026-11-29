@@ -21,6 +21,8 @@ It never has a tool that can pay, click arbitrary elements, run JavaScript, or s
 
 **Demo video:** [`demo.mp4`](demo.mp4) (157 s) and [`demo-run.mp4`](demo-run.mp4) (57 s). These are **rendered terminal transcripts** built from live command output by `scripts/make_video.py` — each slide is produced by actually running the command — not screen recordings of a browser or dashboard. Reproduce with `python3 scripts/make_video.py demo-run.mp4 --run-only`. The run and result slides are captured command output; the intro, Chromium, second-job (inbox) and safety-bonus slides are authored narration, and two slides are static screenshots, not command output. `demo-run.mp4` is the single-run evidence; `demo.mp4` is the full walkthrough. Each result slide comes from a fresh run, so its trace head differs from the committed receipt by design.
 
+A genuine 40 s screen recording of the live monitor is also included: [`demo-live.mp4`](demo-live.mp4). It captures a real local browser showing the dashboard while an HTTP-world run executes, a mid-run `STOP` from the operator, the resulting `HALTED` state, security findings, the `audit status=halted` verdict and the `contract PASS` line. It is an unedited frame capture (`ffmpeg` x11grab under Xvfb), not a rendered transcript. It does not show a browser navigating supplier pages visually; the agent's HTTP-world navigation appears as live tool events in the monitor. Reproduce with `bash scripts/record_live_demo.sh` (needs Xvfb, ffmpeg and Playwright Chromium).
+
 ![Demo preview](docs/demo-preview.png)
 
 ## Quick start (under 5 minutes, no API keys, no network)
