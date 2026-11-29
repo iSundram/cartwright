@@ -4,9 +4,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 D=${1:-30s}
 # Run every fuzz function in the repository, including newly added ones.
-targets=$(grep -rh '^func Fuzz' --include='*_test.go' . | sed -E 's/func (Fuzz[A-Za-z0-9_]+).*/\1/' | sort -u)
-for target in $targets; do
-  echo "== $target ($D) =="
-  go test ./tests -run '^$' -fuzz "$target" -fuzztime "$D"
+# Targets may live in any package, so derive the owning package from the file.
+for file in $(git ls-files '*_test.go'); do
+  for target in $(grep -oE '^func Fuzz[A-Za-z0-9_]+' "$file" | sed 's/func //'); do
+    pkg=./$(dirname "$file")
+    echo "== $target in $pkg ($D) =="
+    go test "$pkg" -run '^$' -fuzz "$target" -fuzztime "$D"
+  done
 done
 echo "fuzz: all targets passed"

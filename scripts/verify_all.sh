@@ -33,9 +33,12 @@ if [ -x "$SC" ]; then
 fi
 
 say "Fuzz smoke"
-# Smoke every fuzz function present in the tree, not a hardcoded subset.
-for target in $(grep -rh '^func Fuzz' --include='*_test.go' . | sed -E 's/func (Fuzz[A-Za-z0-9_]+).*/\1/' | sort -u); do
-  GOMAXPROCS=1 go test ./tests -parallel=1 -run '^$' -fuzz "$target" -fuzztime 2s >/dev/null
+# Smoke every fuzz function present in the tree, in its owning package.
+for file in $(git ls-files '*_test.go'); do
+  for target in $(grep -oE '^func Fuzz[A-Za-z0-9_]+' "$file" | sed 's/func //'); do
+    pkg=./$(dirname "$file")
+    GOMAXPROCS=1 go test "$pkg" -parallel=1 -run '^$' -fuzz "$target" -fuzztime 2s >/dev/null
+  done
 done
 
 say "CDP driver (fake DevTools endpoint; no browser needed)"
