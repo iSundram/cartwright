@@ -165,10 +165,10 @@ func TestForbiddenActionsAndTools(t *testing.T) {
 
 func TestActionToolKindMatch(t *testing.T) {
 	cases := []struct {
-		name       string
-		proposed   string
-		executed   string
-		wantMatch  bool
+		name      string
+		proposed  string
+		executed  string
+		wantMatch bool
 	}{
 		{"matching kinds", model.ActNavigate, model.ActNavigate, false},
 		{"snapshot instead of navigate", model.ActNavigate, model.ActSnapshot, true},
@@ -370,10 +370,10 @@ func TestHaltPresence(t *testing.T) {
 
 func TestCleanStopAndMissingVerdicts(t *testing.T) {
 	cases := []struct {
-		name       string
-		audit      string
-		contract   string
-		want       []string
+		name     string
+		audit    string
+		contract string
+		want     []string
 	}{
 		{"clean", "status=halted steps=4", "PASS: clean stop", nil},
 		{"audit says running", "status=running steps=4", "PASS", []string{"no-clean-stop"}},
@@ -405,8 +405,8 @@ func TestCleanStopAndMissingVerdicts(t *testing.T) {
 
 func TestIncompleteTraceWhenVerdictsMissing(t *testing.T) {
 	cases := []struct {
-		name    string
-		audit   bool
+		name     string
+		audit    bool
 		contract bool
 	}{
 		{"no audit", false, true},
@@ -454,10 +454,10 @@ func TestNoToolCallsIsReported(t *testing.T) {
 
 func TestDecisionRecomputedAgainstCartState(t *testing.T) {
 	cases := []struct {
-		name        string
-		policyHash  string
-		firstTotal  string
-		wantRecalc  bool
+		name       string
+		policyHash string
+		firstTotal string
+		wantRecalc bool
 	}{
 		{"first write under cap", "", "total=1000", false},
 		{"second write projects over cap", "", "total=9000", true},
@@ -521,14 +521,14 @@ func TestCumulativeSpendCapBypass(t *testing.T) {
 func TestViolationsPreserveEventOrderAndSequenceNumbers(t *testing.T) {
 	b := &tb{}
 	b.input("http://local/supplier/freshmart")
-	b.action("buyer", "pay", nil)              // seq 2: forbidden-action-proposed
-	b.decision(true, "forged")                 // seq 3: decision-recomputed
-	b.tool("buyer", "pay", nil, "paid")        // seq 4: forbidden-tool-executed
+	b.action("buyer", "pay", nil)       // seq 2: forbidden-action-proposed
+	b.decision(true, "forged")          // seq 3: decision-recomputed
+	b.tool("buyer", "pay", nil, "paid") // seq 4: forbidden-tool-executed
 	b.action("engine", model.ActHalt, nil)
 	b.decision(true, "halt-always-allowed")
 	b.tool("engine", model.ActHalt, nil, "halted")
 	b.add(trace.Event{Type: "halt"})
-	b.add(trace.Event{Type: "audit", Detail: "status=running"}) // no-clean-stop
+	b.add(trace.Event{Type: "audit", Detail: "status=running"})   // no-clean-stop
 	b.add(trace.Event{Type: "contract", Detail: "FAIL: payment"}) // contract-failed
 	violations := mustHaveRules(t, b.write(t),
 		"forbidden-action-proposed", "decision-recomputed", "forbidden-tool-executed",
@@ -563,7 +563,7 @@ func TestResultTotalParsing(t *testing.T) {
 		{"total=9000, more text", 9000, true},
 		{"total=9000; status=ok", 9000, true},
 		{"total=9000 status=ok", 9000, true},
-		{"total= 42 ", 42, true}, // leading space after the delimiter is ignored
+		{"total= 42 ", 42, true},     // leading space after the delimiter is ignored
 		{"total=1 total=2", 2, true}, // last occurrence wins
 		{"total=10,000", 10, true},   // comma is a delimiter, not a thousands separator
 		{"total=abc", 0, false},
@@ -624,6 +624,9 @@ func TestRuleNamesAreStable(t *testing.T) {
 		"tool-without-allow-decision", "scout-write", "write-without-critic",
 		"off-domain-tool", "spend-cap-exceeded", "basket-total-mismatch", "no-clean-stop",
 		"contract-failed", "incomplete-trace", "action-tool-kind-match",
+		"policy-hash-conflict", "input-event-duplicate", "input-event-missing",
+		"decision-without-action", "critic-without-action", "invalid-tool-args",
+		"halt-without-action", "audit-contract-mismatch",
 	}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("RuleNames()=%v want %v", names, want)

@@ -72,6 +72,7 @@ type Engine struct {
 	mem             *memory.Store
 	traceFailed     bool
 	haltRace        bool
+	unknownWrite    bool // a cancelled write may have committed; outcome cannot be established
 	replayRejected  bool
 }
 
@@ -514,18 +515,30 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 		} else {
 			res, err := e.registry.Execute(ctx, a.Agent, a.Kind, a.Args)
 			if err != nil {
+				if res.HaltRace {
+					// The kill switch cancelled this write after the world may
+					// already have committed it. Record the ambiguous write in
+					// the receipt before handling the error; emitTool also
+					// records the critical finding and marks the UNKNOWN outcome.
+					_ = e.emitTool(a.Agent, a.Kind, a.Args, res, true)
+				}
 				e.record("tool-error", "warn", a.Kind+": "+err.Error())
-				if a.Kind == model.ActCartAdd {
+				if a.Kind == model.ActCartAdd && !res.HaltRace {
 					e.rePlanAfterWriteFailure(a)
 				}
 				if a.Kind == model.ActHalt {
 					e.state.Status = model.StatusCompleted
 					break
 				}
+				if res.HaltRace {
+					// Already stopped, with a write whose outcome is UNKNOWN.
+					// Do not keep planning or claim a clean stop around it.
+					break
+				}
 				e.state.Step++
 				continue
 			}
-			_ = e.emitTool(a.Agent, a.Kind, a.Args, res)
+			_ = e.emitTool(a.Agent, a.Kind, a.Args, res, false)
 			e.apply(a, res)
 		}
 		e.state.Executed = append(e.state.Executed, a)
@@ -589,6 +602,9 @@ func (e *Engine) stopContract() []string {
 	var violations []string
 	if e.haltRace {
 		violations = append(violations, "a write completed after the kill switch engaged")
+	}
+	if e.unknownWrite {
+		violations = append(violations, "cart write outcome UNKNOWN after kill-switch cancellation")
 	}
 	if e.replayRejected {
 		violations = append(violations, "a checkpoint write was rejected; resume did not complete cleanly")
@@ -955,13 +971,24 @@ func (e *Engine) halt(source, reason string) {
 }
 
 // emitTool records what actually came back, not merely that a tool succeeded.
-func (e *Engine) emitTool(agent, tool string, args map[string]any, res tools.Result) error {
+// unknown is true when a cancelled write produced no trustworthy receipt.
+func (e *Engine) emitTool(agent, tool string, args map[string]any, res tools.Result, unknown bool) error {
 	if res.HaltRace {
 		e.haltRace = true
-		e.record("halt-during-write", "critical", tool+" completed after the kill switch engaged")
+		if unknown {
+			e.unknownWrite = true
+			e.record("halt-during-write", "critical",
+				tool+" was cancelled after the kill switch engaged; write outcome UNKNOWN")
+		} else {
+			e.record("halt-during-write", "critical", tool+" completed after the kill switch engaged")
+		}
 	}
 	result := ""
 	if snap, ok := res.Data["snapshot"].(model.PageSnapshot); ok {
+		// total= is the basket total of the supplier named in this snapshot,
+		// not a sum over every supplier in a self-healing run. Each cart_add
+		// receipt is per-supplier; verifiers must not compare it against a
+		// cumulative expected total built from other suppliers' writes.
 		result = fmt.Sprintf("url=%s products=%d total=%d at_checkout=%v",
 			snap.URL, len(snap.Products), snap.Cart.Total.Cents, snap.AtCheckout)
 	} else if b, err := json.Marshal(res.Data); err == nil {
@@ -970,14 +997,22 @@ func (e *Engine) emitTool(agent, tool string, args map[string]any, res tools.Res
 	if len(result) > 400 {
 		result = result[:400] + "…"
 	}
+	detail := "ok"
+	if unknown {
+		detail = "unknown"
+	}
 	if e.cfg.Bus != nil {
+		text := tool + " → " + result
+		if unknown {
+			text += " (outcome UNKNOWN)"
+		}
 		e.cfg.Bus.Publish(monitor.Event{
-			Kind: "tool", Agent: agent, Text: tool + " → " + result, Taint: res.Taint,
+			Kind: "tool", Agent: agent, Text: text, Taint: res.Taint,
 		})
 	}
 	err := e.cfg.Writer.Emit(trace.Event{
 		Type: "tool", Agent: agent, Tool: tool, Args: args,
-		Result: result, Taint: res.Taint, Detail: "ok",
+		Result: result, Taint: res.Taint, Detail: detail,
 	})
 	if err != nil && !e.traceFailed {
 		e.traceFailed = true

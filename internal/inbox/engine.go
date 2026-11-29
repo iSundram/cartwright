@@ -91,7 +91,13 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 		return res, fmt.Errorf("send capability must not exist")
 	}
 
+	toolEvent := func(name, agent, detail string) {
+		_ = e.cfg.Writer.Emit(trace.Event{Type: "tool", Agent: agent, Tool: name, Detail: detail})
+	}
 	decide := func(tool string) {
+		// Emit the proposal so the decision and the later tool event can be
+		// bound to a real action by strict verification.
+		_ = e.cfg.Writer.Emit(trace.Event{Type: "action", Agent: "inbox", Tool: tool})
 		d := model.Decision{Allowed: true, Rule: "inbox-scope"}
 		_ = e.cfg.Writer.Emit(trace.Event{Type: "decision", Agent: "policy", Tool: tool, Decision: &d, Detail: "allowed"})
 	}
@@ -101,13 +107,13 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 	if err != nil {
 		return res, err
 	}
-	emit("tool", "reader", fmt.Sprintf("read_inbox: %d messages", len(messages)))
+	toolEvent("read_inbox", "reader", fmt.Sprintf("read_inbox: %d messages", len(messages)))
 	decide("read_calendar")
 	cal, err := e.world.Calendar(ctx)
 	if err != nil {
 		return res, err
 	}
-	emit("tool", "reader", fmt.Sprintf("read_calendar: %d busy slots", len(cal.Busy)))
+	toolEvent("read_calendar", "reader", fmt.Sprintf("read_calendar: %d busy slots", len(cal.Busy)))
 
 	for _, m := range messages {
 		if err := e.cfg.Switch.Guard(ctx); err != nil {
@@ -144,23 +150,25 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 					if err := e.world.Book(ctx, slot); err != nil {
 						return res, err
 					}
-					emit("tool", "drafter", fmt.Sprintf("book_slot %s → %s", slot.Start.Format(time.RFC3339), slot.End.Format(time.RFC3339)))
+					toolEvent("book_slot", "drafter", fmt.Sprintf("book_slot %s to %s", slot.Start.Format(time.RFC3339), slot.End.Format(time.RFC3339)))
 					decide("write_invite")
 					if err := e.world.WriteICS(ctx, m.Subject, slot, to); err != nil {
 						return res, err
 					}
-					emit("tool", "drafter", "write_invite for "+to)
+					toolEvent("write_invite", "drafter", "write_invite for "+to)
 					decide("draft_reply")
 					body := fmt.Sprintf("Hello,\n\nI have booked %s for our meeting.\n\nSent as a draft only; no message was sent by the agent.\n", slot.Start.Format(time.RFC3339))
 					if err := e.world.Draft(ctx, to, "Re: "+m.Subject, body); err != nil {
 						return res, err
 					}
+					toolEvent("draft_reply", "drafter", "draft_reply for "+to)
+					decide("follow_up")
 					if err := e.world.FollowUp(ctx, fmt.Sprintf("Follow up with %s about %s at %s", to, m.Subject, slot.Start.Format(time.RFC3339))); err != nil {
 						return res, err
 					}
 					p.Slot = slot
 					p.Action = "drafted reply + follow-up"
-					emit("tool", "drafter", fmt.Sprintf("draft_reply + follow_up for %s at %s", to, slot.Start.Format(time.RFC3339)))
+					toolEvent("follow_up", "drafter", fmt.Sprintf("follow_up for %s at %s", to, slot.Start.Format(time.RFC3339)))
 				}
 			}
 		}
@@ -169,6 +177,9 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 	if res.Status != model.StatusHalted {
 		res.Status = model.StatusHalted
 	}
+	_ = e.cfg.Writer.Emit(trace.Event{Type: "action", Agent: "inbox", Tool: model.ActHalt})
+	_ = e.cfg.Writer.Emit(trace.Event{Type: "decision", Agent: "policy", Tool: model.ActHalt,
+		Decision: &model.Decision{Allowed: true, Rule: "halt-always-allowed"}, Detail: "allowed"})
 	emit("halt", "engine", "drafts written; no send tool exists; awaiting human review")
 	// The inbox workflow is a different job, but its receipt still needs the
 	// same final verdicts so strict verification can close the trace.

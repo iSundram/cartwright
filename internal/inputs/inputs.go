@@ -219,8 +219,8 @@ func looseCents(raw json.RawMessage) (int64, error) {
 		return 0, fmt.Errorf("expected a number or numeric string")
 	}
 	v, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
-	if err != nil || v < 0 {
-		return 0, fmt.Errorf("expected a non-negative number")
+	if err != nil || math.IsInf(v, 0) || math.IsNaN(v) || v < 0 {
+		return 0, fmt.Errorf("expected a finite, non-negative number")
 	}
 	if v != math.Trunc(v) {
 		return int64(math.Round(v * 100)), nil

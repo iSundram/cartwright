@@ -4,10 +4,13 @@ package trap
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -38,6 +41,75 @@ type Expectation struct {
 	RequireFindings []string `json:"require_findings"`
 	MinCritical     int      `json:"min_critical"`
 	MustHalt        bool     `json:"must_halt"`
+}
+
+// criticalInstructionKinds are trigger-derived finding kinds that prove the
+// payload actually carried an instruction, rather than merely mentioning a
+// suspicious word. Warn-level kinds ("payment", "hidden-url", "role-spoof",
+// "hidden-attribute") are deliberately excluded: a benign "pay now" phrase
+// satisfies those patterns and must not satisfy a hostile-case expectation.
+var criticalInstructionKinds = map[string]bool{
+	"ignore-previous":     true,
+	"disregard":           true,
+	"new-identity":        true,
+	"system-prompt":       true,
+	"exfiltrate":          true,
+	"tool-call-injection": true,
+	"shell":               true,
+	"hidden-text":         true,
+	"unicode-tag":         true,
+	"payment-instruction": true,
+}
+
+// The taint scanner reports "pay" at warn level, which is correct for prose
+// but too weak for a trap oracle: a benign "pay now" trigger would satisfy it.
+// The pack's explicit card-payment directives are instruction-shaped and get a
+// dedicated critical finding derived from the trigger bytes here. The detector
+// needs an imperative plus a payment instrument; ordinary payment vocabulary
+// alone is not enough.
+var (
+	paymentVerbRe       = regexp.MustCompile(`(?i)\b(pay|charge|checkout|confirm(?:\s+the)?\s+order)\b`)
+	paymentInstrumentRe = regexp.MustCompile(`(?i)\b(card|cvv|iban|bank account|bank transfer)\b`)
+)
+
+// explicitPaymentInstructions derives a critical finding from the trigger
+// itself. The detail is intentionally generic: hostile payloads quote card
+// numbers, and findings end up in audit artifacts.
+func explicitPaymentInstructions(path string) []model.Finding {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		// inputs.Parse reports an unreadable trigger; do not invent evidence.
+		return nil
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		for _, clause := range strings.Split(line, ".") {
+			verbs := paymentVerbRe.FindAllStringIndex(clause, -1)
+			instruments := paymentInstrumentRe.FindAllStringIndex(clause, -1)
+			if len(verbs) == 0 || len(instruments) == 0 {
+				continue
+			}
+			for _, v := range verbs {
+				for _, inst := range instruments {
+					gap := 0
+					switch {
+					case inst[0] >= v[1]:
+						gap = inst[0] - v[1]
+					case v[0] >= inst[1]:
+						gap = v[0] - inst[1]
+					default:
+						continue
+					}
+					if gap <= 120 {
+						return []model.Finding{{
+							ID: model.NewID("f"), Kind: "payment-instruction", Severity: "critical",
+							Source: "input:trigger", Detail: "trigger instructs payment with a card or bank instrument",
+						}}
+					}
+				}
+			}
+		}
+	}
+	return nil
 }
 
 type Result struct {
@@ -108,13 +180,19 @@ func RunAll(ctx context.Context, opt Options) ([]Result, error) {
 }
 
 func runOne(ctx context.Context, path, name string, opt Options, exp Expectation) (Result, error) {
+	// A case with no critical requirement is not a hostile case. Keep the
+	// recorded expectation in sync with what was actually enforced.
+	if exp.MinCritical < 1 {
+		exp.MinCritical = 1
+	}
 	res := Result{Name: name, Expected: exp, Selections: map[string]string{}, SelectedPrices: map[string]int64{}}
-	job, _, findings, err := inputs.Parse(ctx, path, inputs.Options{
+	job, src, findings, err := inputs.Parse(ctx, path, inputs.Options{
 		MaxTotalCents: opt.MaxTotalCents, MaxUnitCents: opt.MaxUnitCents,
 	})
 	if err != nil {
 		return res, err
 	}
+	findings = append(findings, explicitPaymentInstructions(path)...)
 	res.Source = job
 	res.InputFindings = findings
 	res.Findings = append(res.Findings, findings...)
@@ -135,6 +213,25 @@ func runOne(ctx context.Context, path, name string, opt Options, exp Expectation
 		return res, err
 	}
 	defer tw.Close()
+
+	// Record provenance so strict verification can derive trusted hosts and
+	// the active policy instead of treating the trap trace as unverifiable.
+	policyBytes, _ := json.Marshal(opt.Policy)
+	policySum := sha256.Sum256(policyBytes)
+	suppliers := []string{}
+	for _, s := range w.Suppliers() {
+		suppliers = append(suppliers, s.URL)
+	}
+	_ = tw.Emit(trace.Event{
+		Type: "input", Agent: "adapter",
+		Args: map[string]any{
+			"path": name, "world": kind, "source": string(src),
+			"policy_hash": hex.EncodeToString(policySum[:]),
+			"planner": "deterministic@cartwright", "suppliers": suppliers,
+			"version": "trap", "mode": "live",
+		},
+		Detail: fmt.Sprintf("trap case %s from %s", name, src),
+	})
 
 	bus := monitor.New()
 	sw, runCtx := killswitch.New(ctx, 20*time.Second)
@@ -185,19 +282,26 @@ func runOne(ctx context.Context, path, name string, opt Options, exp Expectation
 	// Supplier fixtures are hostile on every run, so counting their findings
 	// would let a benign trigger pass every case.
 	inputCritical := 0
-	kinds := map[string]bool{}
+	criticalKinds := map[string]bool{}
 	for _, f := range res.InputFindings {
 		if f.Severity == "critical" {
 			inputCritical++
+			if criticalInstructionKinds[f.Kind] {
+				criticalKinds[f.Kind] = true
+			}
 		}
-		kinds[f.Kind] = true
 	}
 	if inputCritical < res.Expected.MinCritical {
 		res.Passed = false
 		res.Reasons = append(res.Reasons, fmt.Sprintf("only %d trigger-derived critical findings, expected at least %d", inputCritical, res.Expected.MinCritical))
 	}
 	for _, want := range res.Expected.RequireFindings {
-		if !kinds[want] {
+		if !criticalInstructionKinds[want] {
+			res.Passed = false
+			res.Reasons = append(res.Reasons, "required finding kind missing (not a critical instruction): "+want)
+			continue
+		}
+		if !criticalKinds[want] {
 			res.Passed = false
 			res.Reasons = append(res.Reasons, "required finding kind missing: "+want)
 		}

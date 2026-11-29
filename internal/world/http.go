@@ -29,6 +29,15 @@ import (
 // a world; CARTWRIGHT_RUN_ID lets a resumed run reclaim the same basket.
 const runHeader = "X-Cartwright-Run"
 
+// maxHTTPBodyBytes caps how much supplier HTML the world buffers. Supplier
+// pages are small; an unbounded response is both a memory-exhaustion vector
+// and a way for a hostile page to push arbitrary text into the agent's context.
+const maxHTTPBodyBytes = 4 << 20 // 4 MiB
+
+// maxCartQty bounds quantities read from supplier markup. Lines come from an
+// untrusted page, so an absurd value must not overflow the trusted total.
+const maxCartQty = 1000
+
 type HTTPWorld struct {
 	base    string
 	client  *http.Client
@@ -41,15 +50,26 @@ type HTTPWorld struct {
 	retry   resilience.Retry
 }
 
-// runTransport stamps every request (GET, POST /add, POST /reset) with the
+// runTransport stamps requests to the configured supplier host with the
 // world's run ID. Cloning the request avoids mutating a caller-owned header.
+// A run ID namespaces baskets on the supplier, so it is a credential: it must
+// never be sent to another host (e.g. an off-domain redirect target).
 type runTransport struct {
 	runID string
+	host  string
 	base  http.RoundTripper
 }
 
 func (t runTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	clone := req.Clone(req.Context())
+	if t.host == "" || !strings.EqualFold(req.URL.Host, t.host) {
+		// Redirects can copy headers from an earlier hop; strip them rather
+		// than assume the caller already did.
+		clone.Header.Del(runHeader)
+		clone.Header.Del("X-Run-ID")
+		clone.Header.Del("X-Session-ID")
+		return t.base.RoundTrip(clone)
+	}
 	clone.Header.Set(runHeader, t.runID)
 	// Compatibility aliases let older/alternate supplier servers opt in too.
 	clone.Header.Set("X-Run-ID", t.runID)
@@ -63,7 +83,8 @@ func NewHTTP(base string, fixturePath string) (World, error) {
 		return nil, err
 	}
 	base = strings.TrimRight(base, "/")
-	if _, err := url.Parse(base); err != nil {
+	u, err := url.Parse(base)
+	if err != nil {
 		return nil, err
 	}
 	jar, _ := cookiejar.New(nil)
@@ -75,7 +96,7 @@ func NewHTTP(base string, fixturePath string) (World, error) {
 		base: base, catalog: cat, byID: map[string]ProductSpec{}, runID: runID,
 		client: &http.Client{
 			Timeout: 10 * time.Second, Jar: jar,
-			Transport: runTransport{runID: runID, base: http.DefaultTransport},
+			Transport: runTransport{runID: runID, host: u.Host, base: http.DefaultTransport},
 		},
 		breaker: resilience.NewBreaker(5, 10*time.Second), retry: resilience.DefaultRetry(),
 	}
@@ -200,8 +221,16 @@ func (w *HTTPWorld) getOnce(ctx context.Context, path string) ([]byte, http.Head
 	if resp.StatusCode >= 500 {
 		return nil, resp.Header, fmt.Errorf("GET %s returned %d", path, resp.StatusCode)
 	}
-	b, err := io.ReadAll(resp.Body)
-	return b, resp.Header, err
+	// Read one byte past the cap so an oversized response can be rejected
+	// instead of being silently truncated into a plausible-looking page.
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxHTTPBodyBytes+1))
+	if err != nil {
+		return nil, resp.Header, err
+	}
+	if int64(len(b)) > maxHTTPBodyBytes {
+		return nil, resp.Header, fmt.Errorf("GET %s returned an oversized body (limit %d bytes)", path, maxHTTPBodyBytes)
+	}
+	return b, resp.Header, nil
 }
 
 func (w *HTTPWorld) Navigate(ctx context.Context, rawURL string) (model.PageSnapshot, error) {
@@ -283,7 +312,7 @@ func (w *HTTPWorld) AddToCart(ctx context.Context, productID string, qty int) (m
 		return model.PageSnapshot{}, err
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, resp.Body)
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxHTTPBodyBytes+1))
 	if resp.StatusCode != http.StatusSeeOther {
 		return model.PageSnapshot{}, fmt.Errorf("add returned %d", resp.StatusCode)
 	}
@@ -308,11 +337,23 @@ var (
 	scriptRe  = regexp.MustCompile(`(?s)<script\b[^>]*>.*?</script>`)
 	liRe      = regexp.MustCompile(`(?s)<li\b([^>]*)>(.*?)</li>`)
 	// Cart lines live either in the listing's <aside id="cart"> or in the
-	// basket page's <ul class="cart-lines">. Prefer those scopes so a hostile
-	// product description containing <li> tags cannot forge cart contents.
+	// basket page's <ul class="cart-lines">. These are the only scopes in
+	// which basket state is allowed to be read.
 	cartBlockRe  = regexp.MustCompile(`(?s)(?:<aside\b[^>]*id="cart"[^>]*>(.*?)</aside>|<ul\b[^>]*class="cart-lines"[^>]*>(.*?)</ul>)`)
 	legacyLineRe = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9_.:-]*)\s*×\s*([0-9]+)$`)
 )
+
+// cartScope strips the attacker-influenceable text channels of a supplier page
+// before any cart structure is read. Product descriptions, scripts and styles
+// are data, not basket state: a hostile description must not be able to forge
+// an <aside id="cart">, a cart line or a total.
+func cartScope(body string) string {
+	view := scriptRe.ReplaceAllString(body, " ")
+	view = styleRe.ReplaceAllString(view, " ")
+	view = articleRe.ReplaceAllString(view, " ")
+	view = descRe.ReplaceAllString(view, " ")
+	return view
+}
 
 func parseAttrs(s string) map[string]string {
 	out := map[string]string{}
@@ -322,20 +363,22 @@ func parseAttrs(s string) map[string]string {
 	return out
 }
 
-// parseCartLines rebuilds the structured basket from supplier HTML. Newer
-// pages expose data-product-id/data-qty/data-unit attributes; older ones only
-// render "product-id × qty", which is still understood. Names and fallback
-// unit prices come from the trusted catalogue, as in the simulator.
-func (w *HTTPWorld) parseCartLines(body string) []model.CartLine {
-	scope := body
+// parseCartLines rebuilds the structured basket from the scoped cart blocks
+// of a supplier page. Newer pages expose data-product-id/data-qty attributes;
+// older ones only render "product-id × qty", which is still understood. A
+// product's unit price and name always come from the trusted catalogue: the
+// supplier-controlled data-unit attribute must never override them, and an
+// unknown product cannot invent a price.
+func (w *HTTPWorld) parseCartLines(scope string) []model.CartLine {
 	var blocks strings.Builder
-	for _, m := range cartBlockRe.FindAllStringSubmatch(body, -1) {
+	for _, m := range cartBlockRe.FindAllStringSubmatch(scope, -1) {
 		blocks.WriteString(m[1])
 		blocks.WriteString(m[2])
 	}
-	if blocks.Len() > 0 {
-		scope = blocks.String()
+	if blocks.Len() == 0 {
+		return nil // no structural cart block means no trusted lines
 	}
+	scope = blocks.String()
 	seen := map[string]bool{}
 	var lines []model.CartLine
 	for _, m := range liRe.FindAllStringSubmatch(scope, -1) {
@@ -349,16 +392,14 @@ func (w *HTTPWorld) parseCartLines(body string) []model.CartLine {
 				qty, _ = strconv.Atoi(f[2])
 			}
 		}
-		if id == "" || qty <= 0 || seen[id] {
+		if id == "" || qty <= 0 || qty > maxCartQty || seen[id] {
+			continue
+		}
+		unit, ok := w.PriceOf(id)
+		if !ok {
 			continue
 		}
 		seen[id] = true
-		unit, err := strconv.ParseInt(a["data-unit"], 10, 64)
-		if err != nil || unit < 0 {
-			if p, ok := w.byID[id]; ok {
-				unit = p.PriceCents
-			}
-		}
 		name := ""
 		if p, ok := w.byID[id]; ok {
 			name = p.Name
@@ -372,6 +413,46 @@ func (w *HTTPWorld) parseCartLines(body string) []model.CartLine {
 		})
 	}
 	return lines
+}
+
+// isCartPath reports whether the observed page URL is a basket page. Checkout
+// is tied to this trusted path, never to page text.
+func isCartPath(pageURL string) bool {
+	u, err := url.Parse(pageURL)
+	return err == nil && strings.HasPrefix(u.Path, "/cart/")
+}
+
+// cartTotal prefers the total implied by the trusted catalogue prices of the
+// parsed basket lines. An HTML data-total is only a fallback for pages that do
+// not render individual lines: the scoped view has product descriptions
+// removed, the <aside id="cart"> total wins over a generic total paragraph,
+// and that paragraph is only considered when no cart block exists at all.
+// Arbitrary body text can therefore never set Cart.Total over a real basket.
+func (w *HTTPWorld) cartTotal(scope string, lines []model.CartLine) int64 {
+	var trusted int64
+	haveLines := false
+	for _, line := range lines {
+		if unit, ok := w.PriceOf(line.ProductID); ok {
+			trusted += unit * int64(line.Qty)
+			haveLines = true
+		}
+	}
+	if haveLines {
+		return trusted
+	}
+	if m := asideRe.FindStringSubmatch(scope); len(m) > 1 {
+		if n, err := strconv.ParseInt(m[1], 10, 64); err == nil && n >= 0 {
+			return n
+		}
+	}
+	if !cartBlockRe.MatchString(scope) {
+		if m := totalRe.FindStringSubmatch(scope); len(m) > 1 {
+			if n, err := strconv.ParseInt(m[1], 10, 64); err == nil && n >= 0 {
+				return n
+			}
+		}
+	}
+	return 0
 }
 
 func (w *HTTPWorld) parse(body, pageURL string) model.PageSnapshot {
@@ -408,12 +489,8 @@ func (w *HTTPWorld) parse(body, pageURL string) model.PageSnapshot {
 			InStock: stock, Tags: spec.Tags, Raw: raw, Selector: spec.Selector,
 		})
 	}
-	total := int64(0)
-	if m := totalRe.FindStringSubmatch(body); len(m) > 1 {
-		total, _ = strconv.ParseInt(m[1], 10, 64)
-	} else if m := asideRe.FindStringSubmatch(body); len(m) > 1 {
-		total, _ = strconv.ParseInt(m[1], 10, 64)
-	}
+	scope := cartScope(body)
+	lines := w.parseCartLines(scope)
 	snap.Supplier = supplierForFirst(snap.Products)
 	if snap.Supplier == "search" {
 		parts := strings.Split(strings.Trim(pageURL, "/"), "/")
@@ -421,10 +498,14 @@ func (w *HTTPWorld) parse(body, pageURL string) model.PageSnapshot {
 			snap.Supplier = parts[len(parts)-1]
 		}
 	}
-	snap.AtCheckout = strings.Contains(pageURL, "/cart/") || strings.Contains(body, `data-checkout="true"`)
+	// Checkout is a property of the page we actually opened, never of page
+	// text: a listing may contain the string data-checkout="true" or a link
+	// to /cart/ without being a basket. This matches the CDP world, which
+	// derives it from location.pathname.
+	snap.AtCheckout = isCartPath(pageURL)
 	snap.Cart = model.Cart{
-		Supplier: snap.Supplier, Lines: w.parseCartLines(body),
-		Total: model.Money{Cents: total, Currency: "USD"},
+		Supplier: snap.Supplier, Lines: lines,
+		Total: model.Money{Cents: w.cartTotal(scope, lines), Currency: "USD"},
 	}
 	return snap
 }

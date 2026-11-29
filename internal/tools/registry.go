@@ -6,8 +6,10 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -69,6 +71,21 @@ func (r *Registry) Calls() int {
 	return r.calls
 }
 
+// isCancellation reports whether err came from a cancelled or expired context,
+// including cancellation errors wrapped by net/http or a retry helper. A plain
+// tool failure (for example "partial write") is deliberately not a cancellation:
+// it must not be promoted to a kill-switch race.
+func isCancellation(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "context canceled") || strings.Contains(msg, "context deadline exceeded")
+}
+
 func toInt(v any) int {
 	switch n := v.(type) {
 	case int:
@@ -119,21 +136,41 @@ func (r *Registry) Execute(ctx context.Context, agent, name string, args map[str
 	}
 
 	res, err := t.Tool(ctx, args)
-	if err == nil {
+	// HaltRace is a statement about the kill switch, not about the context.
+	// Guard(ctx) also returns ctx.Err(), so using it here would blame the kill
+	// switch for a plain tool timeout or an unrelated cancellation. Ask the
+	// switch directly instead.
+	halted, _ := r.sw.Halted()
+	race := t.Write && halted
+	if race && err != nil && isCancellation(err) {
+		// The world may already have committed the write before the halt
+		// cancelled the follow-up observation (the HTTP world does exactly
+		// this: POST /add lands, then Snapshot sees ctx.Err()). The outcome is
+		// UNKNOWN, not a benign tool error: the engine must fail the stop
+		// contract rather than report a clean stop.
+		res.HaltRace = true
+		r.bus.Publish(monitor.Event{
+			Kind: "halt-during-write", Agent: agent,
+			Text: name + " was cancelled after the kill switch engaged; write outcome is UNKNOWN", Risk: "critical",
+		})
+	} else if race && err == nil {
 		// A halt during a write cannot undo a mutation that already happened.
 		// Keep the result (so the receipt does not under-report the basket) and
 		// record the race; the loop will stop on the next guard check.
-		if guardErr := r.sw.Guard(ctx); guardErr != nil && t.Write {
-			res.HaltRace = true
-			r.bus.Publish(monitor.Event{
-				Kind: "halt-during-write", Agent: agent,
-				Text: name + " completed while the kill switch engaged", Risk: "critical",
-			})
-		}
+		res.HaltRace = true
+		r.bus.Publish(monitor.Event{
+			Kind: "halt-during-write", Agent: agent,
+			Text: name + " completed while the kill switch engaged", Risk: "critical",
+		})
 	}
 	if err != nil {
 		r.bus.Publish(monitor.Event{Kind: "tool-error", Agent: agent, Text: name + ": " + err.Error(), Risk: "warn"})
-		return Result{}, err
+		// A failed tool still returns no result, except for the ambiguous
+		// write above whose HaltRace flag is the only evidence of the race.
+		if !res.HaltRace {
+			res = Result{}
+		}
+		return res, err
 	}
 	r.bus.Publish(monitor.Event{
 		Kind: "tool", Agent: agent, Text: name, Taint: res.Taint,
@@ -209,6 +246,11 @@ func (r *Registry) RegisterBrowser(w world.World, sw *killswitch.Switch) {
 			if qty <= 0 {
 				return Result{}, fmt.Errorf("cart_add quantity missing or invalid")
 			}
+			// AddToCart returns the snapshot of the supplier that received the
+			// write. Its Cart.Total is that supplier's basket total (per
+			// supplier), NOT a cumulative total across all suppliers. A
+			// self-healing run that writes to several suppliers emits one such
+			// receipt per write, each scoped to its own basket.
 			snap, err := w.AddToCart(ctx, id, qty)
 			if err != nil {
 				return Result{}, err

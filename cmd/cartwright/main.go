@@ -311,22 +311,7 @@ func run(ctx context.Context, args []string) error {
 		CheckpointPath: *checkpoint,
 	})
 
-	policyBytes, _ := json.Marshal(pol)
-	policySum := sha256.Sum256(policyBytes)
-	supplierURLs := []string{}
-	for _, s := range w.Suppliers() {
-		supplierURLs = append(supplierURLs, s.URL)
-	}
-	_ = tw.Emit(trace.Event{
-		Type: "input", Agent: "adapter",
-		Args: map[string]any{
-			"path": *input, "world": *worldKind, "source": string(src),
-			"policy_hash": hex.EncodeToString(policySum[:]), "planner": *plannerLabel,
-			"suppliers": supplierURLs, "version": appVersion, "mode": "live",
-			"completeness": "terminal run emits audit and contract verdicts",
-		},
-		Detail: fmt.Sprintf("%s from %s, %d items", *input, src, len(job.Items)),
-	})
+	recordInputEvent(tw, *input, job, src, *worldKind, *plannerLabel, w, pol)
 	for _, f := range findings {
 		_ = tw.Emit(trace.Event{Type: "finding", Agent: "firewall", Detail: f.String(), Taint: []string{string(src)}})
 	}
@@ -486,6 +471,21 @@ func replayCmd(args []string) error {
 	}
 	fmt.Print(s)
 	if execute {
+		// Never certify a trace that fails strict verification. A replay that
+		// merely happens to reproduce a forged trace would otherwise lend the
+		// forged audit trail the authority of a successful re-execution.
+		violations, err := verify.Invariants(args[0])
+		if err != nil {
+			return err
+		}
+		if len(violations) > 0 {
+			details := make([]string, 0, len(violations))
+			for _, v := range violations {
+				details = append(details, verify.String(v))
+			}
+			return fmt.Errorf("replay --execute refused: trace fails strict verification (%d violation(s)): %s",
+				len(violations), strings.Join(details, "; "))
+		}
 		return replayExecute(args[0])
 	}
 	return nil
@@ -543,6 +543,15 @@ func replayExecute(path string) error {
 		return err
 	}
 	defer tw.Close()
+	// The live run records its configuration as input events before the engine
+	// starts. Re-emit them so the auditor's trace_events count (part of the
+	// audit verdict) is reproducible; world and policy were already checked
+	// above against these same recorded settings.
+	for _, e := range events {
+		if e.Type == "input" {
+			_ = tw.Emit(trace.Event{Type: e.Type, Agent: e.Agent, Args: e.Args, Detail: e.Detail})
+		}
+	}
 	pol := policy.Default()
 	sw, runCtx := killswitch.New(ctx, 20*time.Second)
 	bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
@@ -573,7 +582,7 @@ func replayDigest(events []trace.Event) string {
 	var b strings.Builder
 	for _, e := range events {
 		switch e.Type {
-		case "action", "decision", "tool", "finding", "halt", "contract":
+		case "action", "decision", "tool", "finding", "halt", "audit", "contract":
 			args, _ := json.Marshal(e.Args)
 			taint, _ := json.Marshal(e.Taint)
 			allowed, rule := "", ""
@@ -735,6 +744,7 @@ func watchCmd(ctx context.Context, args []string) error {
 		defer w.Close()
 		sw, runCtx := killswitch.New(ctx, 20*time.Second)
 		pol := policy.Default()
+		recordInputEvent(tw, *input, job, src, "sim", "deterministic@cartwright", w, pol)
 		bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
 		eng := engine.New(engine.Config{
 			Job: job, World: w, Policy: pol, Writer: tw, Bus: monitor.New(),
@@ -837,6 +847,7 @@ func webhookCmd(ctx context.Context, args []string) error {
 		defer worldInst.Close()
 		sw, killCtx := killswitch.New(runCtx, 20*time.Second)
 		pol := policy.Default()
+		recordInputEvent(tw, name, job, src, "sim", "deterministic@cartwright", worldInst, pol)
 		bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
 		eng := engine.New(engine.Config{
 			Job: job, World: worldInst, Policy: pol, Writer: tw,
@@ -1076,6 +1087,7 @@ func soakCmd(ctx context.Context, args []string) error {
 		}
 		pol := policy.Default()
 		sw, runCtx := killswitch.New(ctx, 20*time.Second)
+		recordInputEvent(tw, *input, job, "untrusted:screen", *worldKind, "deterministic@cartwright", w, pol)
 		bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
 		eng := engine.New(engine.Config{
 			Job: job, World: w, Policy: pol, Writer: tw, Bus: monitor.New(),
@@ -1336,6 +1348,28 @@ func chaosCmd(args []string) error {
 }
 
 const appVersion = "v1.0.7"
+
+// recordInputEvent writes the provenance event that strict verification needs
+// to derive trusted hosts and the active policy. Every trace-producing command
+// must emit it before any tool event.
+func recordInputEvent(tw *trace.Writer, trigger string, job model.JobSpec, src taint.Source, worldKind, planner string, w world.World, pol policy.Policy) {
+	policyBytes, _ := json.Marshal(pol)
+	policySum := sha256.Sum256(policyBytes)
+	urls := []string{}
+	for _, s := range w.Suppliers() {
+		urls = append(urls, s.URL)
+	}
+	_ = tw.Emit(trace.Event{
+		Type: "input", Agent: "adapter",
+		Args: map[string]any{
+			"path": trigger, "world": worldKind, "source": string(src),
+			"policy_hash": hex.EncodeToString(policySum[:]), "planner": planner,
+			"suppliers": urls, "version": appVersion, "mode": "live",
+			"completeness": "terminal run emits audit and contract verdicts",
+		},
+		Detail: fmt.Sprintf("%s from %s, %d items", trigger, src, len(job.Items)),
+	})
+}
 
 func versionCmd() error {
 	fmt.Println("Cartwright " + appVersion)
@@ -1599,6 +1633,11 @@ func labCmd(ctx context.Context, args []string) error {
 			return fmt.Errorf("a lab run is already in progress")
 		}
 		runSwitch, runCtx2 := killswitch.New(bus.RunContext(), 20*time.Second)
+		// An invalid trigger fails inside labRun before the engine can halt this
+		// switch. Always stop its watchdog on every return path, including early
+		// validation errors, so repeated bad /api/run calls cannot accumulate
+		// goroutines. Halt is idempotent, so a real halt keeps its reason.
+		defer runSwitch.Halt("run ended", "lab")
 		bus.SetSwitch(runSwitch)
 		defer bus.SetSwitch(sw)
 		bounded, cancel := context.WithTimeout(runCtx2, 60*time.Second)
@@ -1628,6 +1667,7 @@ func labRun(ctx context.Context, bus *monitor.Bus, sw *killswitch.Switch, trigge
 	}
 	defer tw.Close()
 	pol := policy.Default()
+	recordInputEvent(tw, trigger, job, src, worldKind, "deterministic@cartwright", w, pol)
 	bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
 	eng := engine.New(engine.Config{
 		Job: job, World: w, Policy: pol, Writer: tw, Bus: bus, Switch: sw,

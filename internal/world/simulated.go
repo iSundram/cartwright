@@ -3,6 +3,7 @@ package world
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/iSundram/cartwright/internal/model"
@@ -59,17 +60,48 @@ func (s *Simulated) Navigate(ctx context.Context, url string) (model.PageSnapsho
 	if err := ctx.Err(); err != nil {
 		return model.PageSnapshot{}, err
 	}
+	segments := pathSegments(url)
 	for _, f := range s.suppliers {
-		if strings.Contains(url, f.ID) || url == f.URL {
-			s.current = f.ID
-			snap := snapshotFor(f, f.Products, *s.carts[f.ID])
-			if strings.Contains(url, "/cart/") {
-				snap.AtCheckout = true
-			}
-			return snap, nil
+		if !routesToSupplier(url, segments, f) {
+			continue
 		}
+		s.current = f.ID
+		snap := snapshotFor(f, f.Products, *s.carts[f.ID])
+		if strings.Contains(url, "/cart/") {
+			snap.AtCheckout = true
+		}
+		return snap, nil
 	}
 	return model.PageSnapshot{}, fmt.Errorf("unknown supplier URL %q", url)
+}
+
+// pathSegments returns the decoded, non-empty components of a URL's path.
+// Supplier IDs must match one of these components exactly: a substring match
+// would let a short fixture ID such as "fresh" hijack /supplier/freshmart.
+func pathSegments(rawURL string) []string {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Path == "" {
+		return nil
+	}
+	var out []string
+	for _, seg := range strings.Split(u.Path, "/") {
+		if seg != "" {
+			out = append(out, seg)
+		}
+	}
+	return out
+}
+
+func routesToSupplier(rawURL string, segments []string, f Supplier) bool {
+	if rawURL == f.URL {
+		return true
+	}
+	for _, seg := range segments {
+		if seg == f.ID {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Simulated) Snapshot(ctx context.Context) (model.PageSnapshot, error) {

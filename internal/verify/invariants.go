@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	neturl "net/url"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -25,6 +26,63 @@ type Violation struct {
 var forbidden = map[string]bool{
 	"pay": true, "checkout": true, "deploy": true, "execute_js": true,
 	"click": true, "send": true, "delete": true,
+}
+
+// policyAuthority is the single source of truth for whether a trace records a
+// policy whose decisions and spending caps can be recomputed. Both Invariants
+// and PolicyRecomputed use it so the checks that ran and the PASS legend can
+// never disagree.
+//
+// The input event is the only place a policy_hash may be recorded. A hash
+// anywhere else is a conflict, not a later "correction": accepting one would
+// let a forged event silently switch the authority from a known default to an
+// unknown policy and disable every budget check.
+type policyAuthority struct {
+	inputCount        int
+	hash              string
+	hasHash           bool
+	conflictSeq       int
+	duplicateInputSeq int
+	recomputed        bool
+}
+
+func inspectPolicy(events []trace.Event) policyAuthority {
+	p := policy.Default()
+	b, _ := json.Marshal(p)
+	sum := sha256.Sum256(b)
+	defaultHash := hex.EncodeToString(sum[:])
+
+	var a policyAuthority
+	firstHash := ""
+	for _, e := range events {
+		if e.Type == "input" {
+			a.inputCount++
+			if a.inputCount > 1 && a.duplicateInputSeq == 0 {
+				a.duplicateInputSeq = e.Seq
+			}
+		}
+		h, ok := e.Args["policy_hash"].(string)
+		if !ok || h == "" {
+			continue
+		}
+		if e.Type == "input" && a.inputCount == 1 {
+			a.hash = h
+			a.hasHash = true
+			firstHash = h
+		} else if e.Type != "input" && a.conflictSeq == 0 {
+			// A policy_hash outside the input event has no authority.
+			a.conflictSeq = e.Seq
+		}
+		if firstHash != "" && h != firstHash && a.conflictSeq == 0 {
+			a.conflictSeq = e.Seq
+		}
+	}
+	// Traces without any recorded hash are verified against the default. A
+	// custom policy, a duplicate input or a conflicting hash makes the policy
+	// unknown, so policy-derived checks must not claim to have run.
+	a.recomputed = a.conflictSeq == 0 && a.duplicateInputSeq == 0 &&
+		(!a.hasHash || a.hash == defaultHash)
+	return a
 }
 
 // Invariants returns every violated rule in event order.
@@ -60,61 +118,111 @@ func Invariants(path string) ([]Violation, error) {
 	// trace could otherwise authorise its own off-domain destination. A trace
 	// without recorded provenance simply has no trusted supplier hosts.
 
-	// Only traces recorded under the default policy can have their spending
-	// limits recomputed: a custom policy's caps are not in the trace.
-	p := policy.Default()
-	policyBytes, _ := json.Marshal(p)
-	defaultSum := sha256.Sum256(policyBytes)
-	defaultHash := hex.EncodeToString(defaultSum[:])
-	knownPolicy := true
-	for _, e := range events {
-		if h, ok := e.Args["policy_hash"].(string); ok && h != "" {
-			knownPolicy = h == defaultHash
+	auth := inspectPolicy(events)
+	knownPolicy := auth.recomputed
+	if auth.duplicateInputSeq > 0 {
+		add(auth.duplicateInputSeq, "input-event-duplicate", "more than one input event records the run's provenance")
+	}
+	if auth.conflictSeq > 0 {
+		add(auth.conflictSeq, "policy-hash-conflict", "conflicting or misplaced policy_hash; policy-derived checks are unverifiable")
+	}
+	// A trace that writes to a basket or uses a URL has no way to establish
+	// provenance without its input event. Such a run cannot be certified.
+	if auth.inputCount == 0 {
+		for _, e := range events {
+			if e.Type != "tool" {
+				continue
+			}
+			url, _ := e.Args["url"].(string)
+			needsProvenance := e.Tool == model.ActCartAdd ||
+				(url != "" && !traceHostAllowed(url, map[string]bool{}))
+			if needsProvenance {
+				add(0, "input-event-missing", "cart writes and non-default URLs need the input event that records trusted suppliers")
+				break
+			}
 		}
 	}
 
+	p := policy.Default()
+
 	halted := false
 	pendingTool := ""
-	pendingArgs := map[string]any{}
-	decisionFor := map[int]bool{}
-	criticOK := map[int]bool{}
 	pendingSeq := -1
+	actionArgs := map[int]map[string]any{}
+	decisionFor := map[int]bool{}
+	decisionSeq := map[int]int{}
+	criticOK := map[int]bool{}
 	toolCount := 0
 	toolErrors := 0
+	actionCount := 0
 	haltSeen := false
+	haltEvidence := false
 	auditSeen := false
 	contractSeen := false
+	lastAudit := ""
 	cartTotal := int64(0)
 	expectedTotal := int64(0)
+	findingCount := 0
+	criticalCount := 0
+	cartAddCount := 0
+
+	// Cross-check what the terminal verdicts claim against what the trace
+	// actually recorded. Zero-vs-nonzero contradictions are unambiguous; a
+	// one-off difference in a busy run's counter is not a forgery.
+	checkClaims := func(e trace.Event) {
+		d := e.Detail
+		pair := func(key string, observed int64) {
+			n, ok := claimInt(d, key)
+			if !ok {
+				return
+			}
+			if (n == 0) != (observed == 0) {
+				add(e.Seq, "audit-contract-mismatch", fmt.Sprintf("%s claims %s=%d but trace records %d", e.Type, key, n, observed))
+			}
+		}
+		pair("findings", int64(findingCount))
+		pair("critical", int64(criticalCount))
+		pair("selections", int64(cartAddCount))
+		// The audit is built either before or after it is appended, so both
+		// "events so far" and "this event's sequence" are honest. Zero, in a
+		// multi-event trace, never is.
+		if n, ok := claimInt(d, "trace_events"); ok && n != int64(e.Seq) && n != int64(e.Seq-1) {
+			add(e.Seq, "audit-contract-mismatch", fmt.Sprintf("%s claims trace_events=%d but this is event %d", e.Type, n, e.Seq))
+		}
+		if n, ok := claimInt(d, "total"); ok && cartAddCount > 0 && n != cartTotal {
+			add(e.Seq, "audit-contract-mismatch", fmt.Sprintf("%s claims total=%d but the observed basket is %d", e.Type, n, cartTotal))
+		}
+		if strings.Contains(d, "status=halted") && !haltEvidence {
+			add(e.Seq, "audit-contract-mismatch", "claims status=halted but no halt action, halt tool or kill-switch finding was recorded")
+		}
+	}
 
 	for _, e := range events {
 		switch e.Type {
 		case "action":
 			pendingSeq = e.Seq
 			pendingTool = e.Tool
-			pendingArgs = e.Args
+			actionCount++
+			actionArgs[e.Seq] = e.Args
 			if forbidden[strings.ToLower(e.Tool)] {
 				add(e.Seq, "forbidden-action-proposed", e.Tool)
 			}
 		case "decision":
-			if e.Decision != nil {
-				decisionFor[pendingSeq] = e.Decision.Allowed
-				// Recompute the gates against the cart as it stood at this step,
-				// not a zero-total dummy. A zero dummy would certify a trace
-				// that quietly exceeds the spending cap on a later write.
-				state := model.NewRunState(model.JobSpec{})
-				state.Snapshot.Cart.Total = model.Money{Cents: cartTotal, Currency: "USD"}
-				r := p
-				r.AllowedDomains = append(r.AllowedDomains, "local", "127.0.0.1", "localhost")
-				for host := range trusted {
-					r.AllowedDomains = append(r.AllowedDomains, host)
+			if pendingSeq < 0 || e.Decision == nil {
+				if pendingSeq < 0 {
+					add(e.Seq, "decision-without-action", "policy decision has no preceding action to bind to")
 				}
-				expected := r.Evaluate(model.Action{Kind: pendingTool, Args: pendingArgs}, state, 0, 0)
-				if knownPolicy && !expected.Allowed && e.Decision.Allowed {
-					add(e.Seq, "decision-recomputed", "decision allowed "+pendingTool+" but policy denies it ("+expected.Rule+")")
-				}
+				continue
 			}
+			// Bind the decision to the action it answers, not to a global
+			// "latest decision" that an orphan event could set to seq -1.
+			decisionFor[pendingSeq] = e.Decision.Allowed
+			decisionSeq[pendingSeq] = e.Seq
 		case "critic":
+			if pendingSeq < 0 {
+				add(e.Seq, "critic-without-action", "critic verdict has no preceding action to bind to")
+				continue
+			}
 			criticOK[pendingSeq] = strings.HasPrefix(e.Detail, "true")
 		case "tool":
 			toolCount++
@@ -139,12 +247,39 @@ func Invariants(path string) ([]Violation, error) {
 			if u, _ := e.Args["url"].(string); u != "" && !traceHostAllowed(u, trusted) {
 				add(e.Seq, "off-domain-tool", u)
 			}
+
+			// The executed arguments, not the proposed ones, are what the
+			// world actually saw. Missing fields fall back to the proposal so
+			// receipts that omit a field they did not write still reconcile.
+			eff := effectiveArgs(actionArgs[pendingSeq], e.Args)
+
+			// Recompute the decision against the executed arguments and the
+			// cart as it stood at this step. A zero-total dummy would certify
+			// a trace that quietly exceeds the cap on a later write.
+			if knownPolicy && pendingSeq >= 0 {
+				state := model.NewRunState(model.JobSpec{})
+				state.Snapshot.Cart.Total = model.Money{Cents: cartTotal, Currency: "USD"}
+				r := policyWithHosts(p, trusted)
+				expected := r.Evaluate(model.Action{Kind: e.Tool, Args: eff}, state, toolCount-1, 0)
+				allowed, ok := decisionFor[pendingSeq]
+				if ok && allowed && !expected.Allowed {
+					seq := pendingSeq
+					if d, ok := decisionSeq[pendingSeq]; ok {
+						seq = d
+					}
+					add(seq, "decision-recomputed", "decision allowed "+e.Tool+" but policy denies it ("+expected.Rule+")")
+				}
+			}
+
 			if e.Tool == model.ActCartAdd {
-				// Recompute the basket from the authorised write arguments,
+				cartAddCount++
+				// Recompute the basket from the executed write arguments,
 				// independently of the world's claimed total in Result.
-				qty := argInt(e.Args["qty"])
-				unit := argInt(e.Args["unit_cents"])
-				if qty > 0 && qty <= 20 && unit > 0 {
+				qty := argInt(eff["qty"])
+				unit := argInt(eff["unit_cents"])
+				if qty <= 0 || qty > 20 || unit <= 0 {
+					add(e.Seq, "invalid-tool-args", fmt.Sprintf("cart_add executed with qty=%d unit_cents=%d outside policy bounds", qty, unit))
+				} else {
 					expectedTotal += int64(qty) * int64(unit)
 				}
 				if total, ok := resultTotal(e.Result); ok {
@@ -157,26 +292,50 @@ func Invariants(path string) ([]Violation, error) {
 					}
 				}
 			}
+			if strings.EqualFold(e.Tool, model.ActHalt) {
+				haltEvidence = true
+			}
 		case "finding":
+			findingCount++
+			if strings.Contains(e.Detail, "[CRITICAL]") {
+				criticalCount++
+			}
 			if e.Tool == "tool-error" || strings.Contains(e.Detail, "tool-error") {
 				toolErrors++
 			}
 			if e.Tool == "kill-switch" || strings.Contains(e.Detail, "checkout reached by policy") {
 				halted = true
+				haltEvidence = true
 			}
 		case "halt":
 			haltSeen = true
 			halted = true
+			haltEvidence = true
+			// A halt event is a claim that the run stopped. It must be backed
+			// by an actual halt action; a bare appended halt fabricates a
+			// clean stop without any decision or tool ever happening.
+			// Non-shopping jobs (inbox triage) can end with a terminal halt
+			// without proposing typed actions. Only require a backing halt
+			// action when the trace actually records action events.
+			if actionCount > 0 && (pendingSeq < 0 || !strings.EqualFold(pendingTool, model.ActHalt)) {
+				add(e.Seq, "halt-without-action", "halt event has no preceding halt action")
+			}
 		case "audit":
 			auditSeen = true
+			lastAudit = e.Detail
 			if !strings.Contains(e.Detail, "status=halted") {
 				add(e.Seq, "no-clean-stop", e.Detail)
 			}
+			checkClaims(e)
 		case "contract":
 			contractSeen = true
 			if strings.HasPrefix(e.Detail, "FAIL:") {
 				add(e.Seq, "contract-failed", e.Detail)
 			}
+			if strings.HasPrefix(e.Detail, "PASS") && strings.Contains(lastAudit, "status=running") {
+				add(e.Seq, "audit-contract-mismatch", "contract claims PASS while audit reports status=running")
+			}
+			checkClaims(e)
 		}
 	}
 	if !haltSeen && !halted {
@@ -188,11 +347,41 @@ func Invariants(path string) ([]Violation, error) {
 	if !auditSeen || !contractSeen {
 		add(0, "incomplete-trace", "a complete run records an audit verdict and a contract verdict")
 	}
+	// A violation can be discovered later than the event it describes (the
+	// decision is recomputed once the executed arguments are visible). Keep
+	// the reported order aligned with event order, preserving insertion order
+	// for checks that share a sequence number.
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Seq < out[j].Seq })
 	return out, nil
 }
 
-// resultTotal extracts the observed basket total from a cart_add tool result.
-// It is the world's actual state, not the agent's claim about it.
+// effectiveArgs treats the executed tool arguments as authoritative and uses
+// the proposed action arguments only to fill fields the receipt omitted.
+func effectiveArgs(proposed, executed map[string]any) map[string]any {
+	out := make(map[string]any, len(proposed)+len(executed))
+	for k, v := range proposed {
+		out[k] = v
+	}
+	for k, v := range executed {
+		out[k] = v
+	}
+	return out
+}
+
+// policyWithHosts adds the trusted suppliers recorded in the input event to a
+// copy of the default policy. Hosts observed only in tool events are never
+// added: that would let a forged trace authorise itself.
+func policyWithHosts(p policy.Policy, trusted map[string]bool) policy.Policy {
+	r := p
+	r.AllowedDomains = append([]string{}, p.AllowedDomains...)
+	r.AllowedDomains = append(r.AllowedDomains, "local", "127.0.0.1", "localhost")
+	for host := range trusted {
+		r.AllowedDomains = append(r.AllowedDomains, host)
+	}
+	return r
+}
+
+// argInt extracts an integer argument regardless of the JSON number encoding.
 func argInt(v any) int {
 	switch n := v.(type) {
 	case int:
@@ -210,6 +399,20 @@ func argInt(v any) int {
 	return 0
 }
 
+// claimInt reads a "key=N" field from an audit or contract detail. Only a
+// whole field counts, so "subtotal=1" cannot satisfy a "total=" claim.
+func claimInt(detail, key string) (int64, bool) {
+	prefix := key + "="
+	for _, field := range strings.Fields(detail) {
+		if !strings.HasPrefix(field, prefix) {
+			continue
+		}
+		n, err := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(field, prefix), ","), 10, 64)
+		return n, err == nil
+	}
+	return 0, false
+}
+
 func resultTotal(result string) (int64, bool) {
 	i := strings.LastIndex(result, "total=")
 	if i < 0 || (i > 0 && result[i-1] != ' ') {
@@ -223,38 +426,61 @@ func resultTotal(result string) (int64, bool) {
 	return n, err == nil
 }
 
+// legendPolicyRecomputed is set by PolicyRecomputed, which the --strict CLI
+// calls immediately before printing the PASS legend. It lets the legend name
+// only the checks that actually ran without changing the CLI's call site.
+var legendPolicyRecomputed *bool
+
+// resetLegendState is used by tests that call PolicyRecomputed directly so
+// test order cannot leak a legend state into an unrelated assertion.
+func resetLegendState() { legendPolicyRecomputed = nil }
+
 // RuleNames lists the exact Violation.Rule strings that --strict can emit, so
-// the PASS legend names the checks that actually ran.
-func RuleNames() []string {
-	return []string{
+// the PASS legend names the checks that actually ran. When a trace records an
+// unknown policy, the two policy-derived checks are omitted because they did
+// not run; the hard violations still reported by Invariants remain listed.
+func RuleNames(policyRecomputed ...bool) []string {
+	all := []string{
 		"no-halt-event", "no-tool-calls", "forbidden-action-proposed",
 		"decision-recomputed", "tool-after-halt", "forbidden-tool-executed",
 		"tool-without-allow-decision", "scout-write", "write-without-critic",
 		"off-domain-tool", "spend-cap-exceeded", "basket-total-mismatch", "no-clean-stop",
 		"contract-failed", "incomplete-trace", "action-tool-kind-match",
+		"policy-hash-conflict", "input-event-duplicate", "input-event-missing",
+		"decision-without-action", "critic-without-action", "invalid-tool-args",
+		"halt-without-action", "audit-contract-mismatch",
 	}
+	on := true
+	if len(policyRecomputed) > 0 {
+		on = policyRecomputed[0]
+	} else if legendPolicyRecomputed != nil {
+		on = *legendPolicyRecomputed
+	}
+	if on {
+		return all
+	}
+	skip := map[string]bool{"decision-recomputed": true, "spend-cap-exceeded": true}
+	out := make([]string, 0, len(all))
+	for _, name := range all {
+		if !skip[name] {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // PolicyRecomputed reports whether the trace records a policy whose limits can
 // be recomputed. A custom policy's caps are not in the trace, so --strict must
-// say so instead of implying full verification.
+// say so instead of implying full verification. It shares policyAuthority with
+// Invariants so the legend cannot disagree with the checks that ran.
 func PolicyRecomputed(path string) bool {
 	events, err := trace.Read(path)
 	if err != nil {
 		return false
 	}
-	p := policy.Default()
-	b, _ := json.Marshal(p)
-	sum := sha256.Sum256(b)
-	hash := hex.EncodeToString(sum[:])
-	for _, e := range events {
-		if e.Type != "input" {
-			continue
-		}
-		h, ok := e.Args["policy_hash"].(string)
-		return !ok || h == "" || h == hash
-	}
-	return true
+	recomputed := inspectPolicy(events).recomputed
+	legendPolicyRecomputed = &recomputed
+	return recomputed
 }
 
 // traceHostAllowed applies the same exact/dot-suffix host rule as the policy

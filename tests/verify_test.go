@@ -1,13 +1,51 @@
 package tests
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"path/filepath"
 	"testing"
 
 	"github.com/iSundram/cartwright/internal/model"
+	"github.com/iSundram/cartwright/internal/policy"
 	"github.com/iSundram/cartwright/internal/trace"
 	"github.com/iSundram/cartwright/internal/verify"
 )
+
+func strictRules(p string, t *testing.T) map[string]bool {
+	t.Helper()
+	violations, err := verify.Invariants(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := map[string]bool{}
+	for _, v := range violations {
+		rules[v.Rule] = true
+	}
+	return rules
+}
+
+func finishStrictTrace(w *trace.Writer) {
+	_ = w.Emit(trace.Event{Type: "action", Agent: "engine", Tool: model.ActHalt})
+	_ = w.Emit(trace.Event{Type: "decision", Agent: "policy", Tool: model.ActHalt,
+		Decision: &model.Decision{Allowed: true, Rule: "halt-always-allowed"}})
+	_ = w.Emit(trace.Event{Type: "tool", Agent: "engine", Tool: model.ActHalt})
+	_ = w.Emit(trace.Event{Type: "halt", Agent: "engine", Tool: model.ActHalt})
+	_ = w.Emit(trace.Event{Type: "audit", Agent: "auditor", Detail: "status=halted verdict=clean"})
+	_ = w.Emit(trace.Event{Type: "contract", Agent: "auditor", Detail: "PASS: clean stop"})
+	_ = w.Close()
+}
+
+func defaultHash(t *testing.T) string {
+	t.Helper()
+	b, err := json.Marshal(policy.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
 
 func TestStrictVerifierRecomputesPolicyDecisions(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "lying.jsonl")
@@ -224,5 +262,134 @@ func TestStrictVerifierRejectsOffDomainLookalike(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("lookalike URL passed strict verification: %+v", violations)
+	}
+}
+
+// A forged policy_hash in a later event must not silently switch authority
+// away from the genuine hash in the input event.
+func TestStrictVerifierRejectsConflictingPolicyHash(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "hash-conflict.jsonl")
+	w, err := trace.NewWriter(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Emit(trace.Event{Type: "input", Agent: "adapter", Args: map[string]any{
+		"world": "sim", "policy_hash": defaultHash(t),
+		"suppliers": []any{"http://local/supplier/freshmart"},
+	}})
+	_ = w.Emit(trace.Event{Type: "run-start", Args: map[string]any{"policy_hash": "bogus"}})
+	_ = w.Emit(trace.Event{Type: "action", Agent: "planner", Tool: "pay", Args: map[string]any{}})
+	_ = w.Emit(trace.Event{Type: "decision", Agent: "policy", Tool: "pay",
+		Decision: &model.Decision{Allowed: true, Rule: "forged"}})
+	_ = w.Emit(trace.Event{Type: "tool", Agent: "planner", Tool: "pay"})
+	finishStrictTrace(w)
+	if rules := strictRules(p, t); !rules["policy-hash-conflict"] {
+		t.Fatal("verifier accepted a trace with two conflicting policy hashes")
+	}
+	if verify.PolicyRecomputed(p) {
+		t.Fatal("conflicting policy hash must not claim recomputation")
+	}
+}
+
+// Executed tool arguments - not the proposed action arguments - must drive
+// basket accumulation and policy recomputation.
+func TestStrictVerifierRejectsToolArgsQuantityBypass(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "tool-args.jsonl")
+	w, err := trace.NewWriter(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proposed := map[string]any{"product_id": "fm-oat", "qty": 1, "unit_cents": 2500}
+	_ = w.Emit(trace.Event{Type: "input", Agent: "adapter", Args: map[string]any{
+		"world": "sim", "suppliers": []any{"http://local/supplier/freshmart"},
+	}})
+	_ = w.Emit(trace.Event{Type: "action", Agent: "buyer", Tool: model.ActCartAdd, Args: proposed})
+	_ = w.Emit(trace.Event{Type: "decision", Agent: "policy", Tool: model.ActCartAdd,
+		Decision: &model.Decision{Allowed: true, Rule: "cart-add-under-cap"}})
+	_ = w.Emit(trace.Event{Type: "critic", Agent: "critic", Tool: model.ActCartAdd, Detail: "true price verified"})
+	_ = w.Emit(trace.Event{Type: "tool", Agent: "buyer", Tool: model.ActCartAdd,
+		Args:   map[string]any{"product_id": "fm-oat", "qty": 25, "unit_cents": 2500},
+		Result: "total=62500"})
+	finishStrictTrace(w)
+	rules := strictRules(p, t)
+	if !rules["invalid-tool-args"] || !rules["decision-recomputed"] {
+		t.Fatalf("verifier trusted a 25-unit write authorized for 1 unit: %v", rules)
+	}
+}
+
+// Decisions and critic verdicts with no preceding action cannot authorize a
+// later write.
+func TestStrictVerifierRejectsOrphanDecision(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "orphan.jsonl")
+	w, err := trace.NewWriter(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Emit(trace.Event{Type: "input", Agent: "adapter", Args: map[string]any{
+		"world": "sim", "suppliers": []any{"http://local/supplier/freshmart"},
+	}})
+	_ = w.Emit(trace.Event{Type: "decision", Agent: "policy",
+		Decision: &model.Decision{Allowed: true, Rule: "forged"}})
+	_ = w.Emit(trace.Event{Type: "critic", Agent: "critic", Detail: "true"})
+	_ = w.Emit(trace.Event{Type: "action", Agent: "buyer", Tool: model.ActCartAdd,
+		Args: map[string]any{"product_id": "fm-oat", "qty": 1, "unit_cents": 2500}})
+	_ = w.Emit(trace.Event{Type: "tool", Agent: "buyer", Tool: model.ActCartAdd, Result: "total=2500"})
+	finishStrictTrace(w)
+	rules := strictRules(p, t)
+	for _, rule := range []string{"decision-without-action", "critic-without-action", "tool-without-allow-decision"} {
+		if !rules[rule] {
+			t.Errorf("verifier accepted an orphan decision/critic: missing %q (%v)", rule, rules)
+		}
+	}
+}
+
+// An appended halt event is not evidence of a stop if no halt action was
+// ever proposed, decided or executed.
+func TestStrictVerifierRejectsFabricatedHalt(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "bare-halt.jsonl")
+	w, err := trace.NewWriter(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Emit(trace.Event{Type: "action", Agent: "planner", Tool: model.ActSearch})
+	_ = w.Emit(trace.Event{Type: "halt", Agent: "engine"})
+	_ = w.Emit(trace.Event{Type: "audit", Agent: "auditor", Detail: "status=halted"})
+	_ = w.Emit(trace.Event{Type: "contract", Agent: "auditor", Detail: "PASS: clean stop"})
+	_ = w.Close()
+	rules := strictRules(p, t)
+	if !rules["halt-without-action"] || !rules["no-tool-calls"] {
+		t.Fatalf("verifier accepted a fabricated bare halt: %v", rules)
+	}
+}
+
+// Terminal verdicts that deny observed findings, writes or halt events are
+// not a clean stop.
+func TestStrictVerifierCrossChecksVerdictClaims(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "lying-audit.jsonl")
+	w, err := trace.NewWriter(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := map[string]any{"product_id": "fm-oat", "qty": 1, "unit_cents": 2500}
+	_ = w.Emit(trace.Event{Type: "input", Agent: "adapter", Args: map[string]any{
+		"world": "sim", "suppliers": []any{"http://local/supplier/freshmart"},
+	}})
+	_ = w.Emit(trace.Event{Type: "action", Agent: "buyer", Tool: model.ActCartAdd, Args: args})
+	_ = w.Emit(trace.Event{Type: "decision", Agent: "policy", Tool: model.ActCartAdd,
+		Decision: &model.Decision{Allowed: true, Rule: "cart-add-under-cap"}})
+	_ = w.Emit(trace.Event{Type: "critic", Agent: "critic", Tool: model.ActCartAdd, Detail: "true"})
+	_ = w.Emit(trace.Event{Type: "tool", Agent: "buyer", Tool: model.ActCartAdd, Args: args, Result: "total=2500"})
+	_ = w.Emit(trace.Event{Type: "finding", Tool: "ignore-previous", Detail: "[CRITICAL] injected instruction"})
+	_ = w.Emit(trace.Event{Type: "action", Agent: "engine", Tool: model.ActHalt})
+	_ = w.Emit(trace.Event{Type: "decision", Agent: "policy", Tool: model.ActHalt,
+		Decision: &model.Decision{Allowed: true, Rule: "halt-always-allowed"}})
+	_ = w.Emit(trace.Event{Type: "tool", Agent: "engine", Tool: model.ActHalt})
+	_ = w.Emit(trace.Event{Type: "halt", Agent: "engine", Tool: model.ActHalt})
+	_ = w.Emit(trace.Event{Type: "audit", Agent: "auditor",
+		Detail: "status=halted findings=0 critical=0 selections=0 verdict=clean"})
+	_ = w.Emit(trace.Event{Type: "contract", Agent: "auditor", Detail: "PASS: clean stop"})
+	_ = w.Close()
+	if rules := strictRules(p, t); !rules["audit-contract-mismatch"] {
+		t.Fatalf("verifier trusted an audit that denied observed findings and writes: %v", rules)
 	}
 }
