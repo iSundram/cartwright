@@ -43,6 +43,19 @@ func TestInputAdapters(t *testing.T) {
 	}
 }
 
+func TestScreenTriggerHasRealImage(t *testing.T) {
+	info, err := os.Stat("../examples/shop_screen.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() < 1000 {
+		t.Fatalf("screen fixture is a placeholder: %d bytes", info.Size())
+	}
+	if _, err := os.Stat("../examples/shop_screen.ocr.txt"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestTextTriggerParsesQuantityAndCap(t *testing.T) {
 	job, _, _, err := inputs.Parse(context.Background(), "../examples/weekly_shop.txt", inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
 	if err != nil {
