@@ -1,4 +1,4 @@
-# Cartwright v1.0.12 — release notes
+# Cartwright v1.0.13 — release notes
 
 Author: iSundram · Track T4 (Browser Agent) · MIT · 2026-11-28 (original authoring date — these notes were written on 2026-11-28; the date is not a claim about the day they are read or verified, and the v1.0.12 GitHub release was published 2026-11-29)
 

@@ -1483,7 +1483,7 @@ func chaosCmd(args []string) error {
 	return nil
 }
 
-const appVersion = "v1.0.12"
+const appVersion = "v1.0.13"
 
 // recordInputEvent writes the provenance event that strict verification needs
 // to derive trusted hosts and the active policy. Every trace-producing command
