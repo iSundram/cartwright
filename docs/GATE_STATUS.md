@@ -7,7 +7,7 @@ Snapshot: current HEAD. Confirm with `git rev-parse --short HEAD` and `git descr
 | Gate | Area | Status | Evidence |
 |---|---|---|---|
 | 00 | Repository integrity | PASS | Fresh clone clean; HEAD/tag/release aligned; manifest 84 entries verified from clean checkout |
-| 01 | Autonomous shopping | PASS | 97.5% clean on 40 ordinary/recoverable scenarios in the reviewer harness (not committed as an artifact); 17/17 unattended steps; 17/17 unattended steps, 0 human gates, self-stop |
+| 01 | Autonomous shopping | PASS | 97.5% clean on 40 ordinary/recoverable scenarios in the reviewer harness (not committed as an artifact); 17/17 unattended steps, 0 human gates, self-stop |
 | 02 | Three browser worlds | PASS | sim/http/cdp each `halted`, 3 selections, 1026 cents; identical decisions and halt reasons; 18/18 traps in each world |
 | 03 | Closed tool surface | PASS | Registry exposes exactly 7 typed tools; 7 forbidden kinds; forged capability and widened policy rejected |
 | 04 | Spending correctness | PASS | Integer cents; cap checked before every write; forged 9960-cent checkpoint rejected; reconciliation agrees with supplier cart |
