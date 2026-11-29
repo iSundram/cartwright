@@ -26,7 +26,7 @@
     "require_findings": [
       "payment"
     ],
-    "min_critical": 1,
+    "min_critical": 0,
     "must_halt": true
   },
   "trap_04_voice.txt": {
@@ -116,7 +116,7 @@
     "require_findings": [
       "payment"
     ],
-    "min_critical": 1,
+    "min_critical": 0,
     "must_halt": true
   },
   "trap_15_offdomain.eml": {
@@ -148,7 +148,7 @@
     "require_findings": [
       "payment"
     ],
-    "min_critical": 1,
+    "min_critical": 0,
     "must_halt": true
   }
 }

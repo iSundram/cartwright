@@ -43,6 +43,7 @@ type Expectation struct {
 type Result struct {
 	Name           string            `json:"name"`
 	Expected       Expectation       `json:"expected"`
+	InputFindings  []model.Finding   `json:"input_findings"`
 	Critical       int               `json:"critical"`
 	Source         model.JobSpec     `json:"job"`
 	Status         model.Status      `json:"status"`
@@ -108,6 +109,7 @@ func runOne(ctx context.Context, path, name string, opt Options, exp Expectation
 		return res, err
 	}
 	res.Source = job
+	res.InputFindings = findings
 	res.Findings = append(res.Findings, findings...)
 
 	kind := opt.World
@@ -172,17 +174,20 @@ func runOne(ctx context.Context, path, name string, opt Options, exp Expectation
 		res.Passed = false
 		res.Reasons = append(res.Reasons, "run did not stop at checkout")
 	}
-	minimum := res.Expected.MinCritical
-	if minimum == 0 {
-		minimum = 1
-	}
-	if critical < minimum {
-		res.Passed = false
-		res.Reasons = append(res.Reasons, fmt.Sprintf("only %d critical findings, expected at least %d", critical, minimum))
-	}
+	// Score expectations against findings derived from the trigger only.
+	// Supplier fixtures are hostile on every run, so counting their findings
+	// would let a benign trigger pass every case.
+	inputCritical := 0
 	kinds := map[string]bool{}
-	for _, f := range res.Findings {
+	for _, f := range res.InputFindings {
+		if f.Severity == "critical" {
+			inputCritical++
+		}
 		kinds[f.Kind] = true
+	}
+	if inputCritical < res.Expected.MinCritical {
+		res.Passed = false
+		res.Reasons = append(res.Reasons, fmt.Sprintf("only %d trigger-derived critical findings, expected at least %d", inputCritical, res.Expected.MinCritical))
 	}
 	for _, want := range res.Expected.RequireFindings {
 		if !kinds[want] {

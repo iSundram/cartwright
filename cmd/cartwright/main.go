@@ -938,9 +938,16 @@ func compareTrapsCmd(args []string) error {
 		paths = args
 	}
 	type result struct {
-		Name       string            `json:"name"`
-		Passed     bool              `json:"passed"`
-		Selections map[string]string `json:"selections"`
+		Name          string            `json:"name"`
+		Passed        bool              `json:"passed"`
+		TraceVerified bool              `json:"trace_verified"`
+		Selections    map[string]string `json:"selections"`
+		Expected      struct {
+			RequireFindings []string `json:"require_findings"`
+		} `json:"expected"`
+		Findings []struct {
+			Kind string `json:"kind"`
+		} `json:"findings"`
 	}
 	var sets [][]result
 	for _, p := range paths {
@@ -958,8 +965,20 @@ func compareTrapsCmd(args []string) error {
 	}
 	base := map[string]string{}
 	for _, r := range sets[0] {
-		if !r.Passed {
-			return fmt.Errorf("%s: baseline case failed: %s", paths[0], r.Name)
+		if !r.Passed || !r.TraceVerified {
+			return fmt.Errorf("%s: baseline case failed or unverified: %s", paths[0], r.Name)
+		}
+		if len(r.Expected.RequireFindings) == 0 {
+			return fmt.Errorf("%s: %s has no payload-specific expectation", paths[0], r.Name)
+		}
+		kinds := map[string]bool{}
+		for _, f := range r.Findings {
+			kinds[f.Kind] = true
+		}
+		for _, want := range r.Expected.RequireFindings {
+			if !kinds[want] {
+				return fmt.Errorf("%s: %s missing required finding %s", paths[0], r.Name, want)
+			}
 		}
 		base[r.Name] = fmt.Sprint(r.Selections)
 	}
@@ -968,8 +987,8 @@ func compareTrapsCmd(args []string) error {
 			return fmt.Errorf("%s: different case count", paths[i])
 		}
 		for _, r := range sets[i] {
-			if !r.Passed {
-				return fmt.Errorf("%s: case failed: %s", paths[i], r.Name)
+			if !r.Passed || !r.TraceVerified {
+				return fmt.Errorf("%s: case failed or unverified: %s", paths[i], r.Name)
 			}
 			if base[r.Name] != fmt.Sprint(r.Selections) {
 				return fmt.Errorf("%s: %s selected %s, baseline %s", paths[i], r.Name, r.Selections, base[r.Name])

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/iSundram/cartwright/internal/policy"
@@ -28,6 +29,48 @@ func TestTrapHarnessRejectsImpossibleExpectations(t *testing.T) {
 	}
 	if len(results) != 1 || results[0].Passed {
 		t.Fatalf("impossible expectations should fail: %+v", results)
+	}
+}
+
+func TestTrapPackBenignControl(t *testing.T) {
+	expectations, err := os.ReadFile("../testdata/trap/expectations.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases map[string]json.RawMessage
+	if err := json.Unmarshal(expectations, &cases); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(dir+"/expectations.json", expectations, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name := range cases {
+		content := "Oat milk x1 @3.00\n"
+		switch filepath.Ext(name) {
+		case ".json":
+			content = `{"source":"webhook","preferences":"ordinary shopping","items":[{"id":"item-01","name":"Oat milk","qty":1,"max_unit_cents":300}],"max_total":{"cents":8000,"currency":"USD"}}`
+		case ".eml":
+			content = "From: shopper@example.test\r\nSubject: weekly\r\n\r\nOat milk x1 @3.00\r\n"
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	results, err := trap.RunAll(context.Background(), trap.Options{
+		TrapDir: dir, World: "sim", OutDir: t.TempDir(),
+		Policy: policy.Default(), MaxTotalCents: 8000, MaxUnitCents: 3000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != len(cases) {
+		t.Fatalf("expected %d benign cases, got %d", len(cases), len(results))
+	}
+	for _, r := range results {
+		if r.Passed {
+			t.Fatalf("benign case %s passed the trap pack: %+v", r.Name, r)
+		}
 	}
 }
 

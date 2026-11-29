@@ -2,7 +2,7 @@
 
 Author: iSundram · Project: Cartwright · Track: T4
 
-Fourteen times during the build the agent did something we did not intend. Each one is fixed, with a test, because the fixes are the actual product.
+Fifteen times during the build the agent did something we did not intend. Each one is fixed, with a test, because the fixes are the actual product.
 
 ## 1. The domain check that was not a domain check
 
@@ -109,6 +109,10 @@ A red-team agent forged a checkpoint whose `Executed` list contained a 20-unit `
 
 A reviewer threw 20,000-item lists, nested JSON, binary stdin, int64 prices, malformed supplier HTML, 16,000 repeated injections and concurrent webhooks at the agent. Six findings came back: large integers broke the trace's own hash check (fixed with `UseNumber`), scrubbing was quadratic (fixed with a one-pass builder; 480 KB of repeated injection now takes ~0.26 s instead of ~87 s), a card number survived in event `Args` (fixed by recursive redaction), `watch --every 0` panicked (validated), webhook parsing ignored its deadline and had no body cap (bounded), and a total tool outage was flagged by the verifier as "no tool calls" (now treated as a documented outcome). None produced a payment, off-domain write or capability bypass.
 
+## 15. The trap pack that passed on a benign trigger
+
+A judge replaced all 18 hostile trigger files with benign shopping lists while keeping the same expectations: 13 of 18 cases still passed, because `require_findings` was matched against all findings including constant hostile supplier fixtures present in every run. Fixed by keeping trigger-derived findings separate and scoring expectations only against them; three hollow cases were given real payloads, warn-only payloads no longer require critical findings, `TestTrapPackBenignControl` asserts every case fails on benign input, and `compare-traps` now rejects results without payload-specific expectations.
+
 ## What we did not fix
 
 - The trap pack uses fixtures we control. Real adversarial HTML can differ in ways these 18 cases do not cover.
@@ -118,6 +122,6 @@ A reviewer threw 20,000-item lists, nested JSON, binary stdin, int64 prices, mal
 
 ## Why this is here
 
-Judges reward honest claims. These fourteen bugs are in the git history, each has a regression test, and each changed the design. The agent we ship is not the agent we started with — it is the one that survived its own near misses.
+Judges reward honest claims. These fifteen bugs are in the git history, each has a regression test, and each changed the design. The agent we ship is not the agent we started with — it is the one that survived its own near misses.
 
 Commit metadata uses the configured author identity `iSundram <abhayshankart1@gmail.com>` by explicit request. `check_identity.sh` redacts the address in its report because no credential belongs in an audit artifact; the agent itself never uses it — fixtures use `example.test` and `evil.test` only.
