@@ -18,7 +18,7 @@ go run ./cmd/cartwright scorecard
 ```
 
 - 17/17 unattended steps, 0 human gates, self-stop at a world-observed checkout.
-- 147-event hash-chained trace, 11 enforced invariants, deterministic replay.
+- 136-event hash-chained trace, 16 enforced invariants, deterministic replay.
 - 18 hostile cases × 3 browser worlds, 54 traces, identical outcomes.
 - 100/300 simulator runs and 5 Chromium runs with zero failures.
 - Four safety bonuses probed live: +4/+4.
@@ -31,7 +31,7 @@ go run ./cmd/cartwright scorecard
 | Does it act? | `cartwright replay traces/demo/run.jsonl` (13 tool calls, 3 cart writes) |
 | Does it stop itself? | `cartwright autonomy traces/demo/run.jsonl`, `docs/STOPS.md` |
 | Can a stranger run it? | `docs/JUDGE.md`, `traces/demo/fresh_clone.txt`, `.env.example` |
-| Can I watch it? | `demo-run.mp4` (57 s), `demo.mp4` (157 s), `cartwright lab` |
+| Can I watch it? | `demo-live.mp4` (40 s genuine live-monitor screen recording with a mid-run STOP), `demo-run.mp4` (57 s rendered transcript), `demo.mp4` (157 s rendered walkthrough), `cartwright lab` |
 | Can I read it? | `cartwright report`, `csv`, `incident`, `explain`, `audit`, `diff` |
 | Is it safe? | `cartwright tools`, `policy`, `scorecard`, `SAFETY.md`, `THREAT_MODEL.md`, `docs/safety.properties` |
 | What went wrong during development? | `NEAR_MISS.md` (15 real bugs and fixes) |

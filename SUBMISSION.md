@@ -28,7 +28,7 @@ Every claim below points to something a judge can run or open. No claim rests on
 
 | Requirement | Evidence |
 |---|---|
-| One full unattended run, trigger → result | `demo-run.mp4` (57 s, with audio), generated from live output by `scripts/make_video.py`; `demo.mp4` (157 s) is the full walkthrough; `cartwright autonomy traces/demo/run.jsonl` reports `17/17` unattended steps, zero human gates, self-stop at checkout |
+| One full unattended run, trigger → result | `demo-run.mp4` (57 s, with audio), generated from live output by `scripts/make_video.py`; `demo.mp4` (157 s) is the full walkthrough; `demo-live.mp4` (40 s) is a genuine screen recording of the live monitor during an HTTP-world run with an operator STOP; `cartwright autonomy traces/demo/run.jsonl` reports `17/17` unattended steps, zero human gates, self-stop at checkout |
 | No human touching the keyboard | The run is one command; the only human action in the domain is deliberately deferred payment |
 | Real-time view | `cartwright run --monitor :8080` → SSE dashboard; `cartwright lab` → trigger selector + RUN AGENT + STOP EVERYTHING |
 | Metrics | `/metrics` exposes `cartwright_events_total`, `cartwright_agent_events_total`, `cartwright_risk_events_total`, `cartwright_halted`, `cartwright_cost_usd` |
@@ -37,7 +37,7 @@ Every claim below points to something a judge can run or open. No claim rests on
 
 | Requirement | Evidence |
 |---|---|
-| Saw / decided / called / returned | `traces/demo/run.jsonl` (147 hash-chained events) |
+| Saw / decided / called / returned | `traces/demo/run.jsonl` (136 hash-chained events) |
 | Human-readable replay | `cartwright replay traces/demo/run.jsonl` |
 | HTML audit report | `traces/demo/report.html`, rendered by `cartwright report` |
 | Exact event inspection | `cartwright explain traces/demo/run.jsonl 57` |
