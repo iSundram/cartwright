@@ -125,3 +125,9 @@ A judge replaced all 18 hostile trigger files with benign shopping lists while k
 Judges reward honest claims. These fifteen bugs are in the git history, each has a regression test, and each changed the design. The agent we ship is not the agent we started with — it is the one that survived its own near misses.
 
 Commit metadata uses the configured author identity `iSundram <abhayshankart1@gmail.com>` by explicit request. `check_identity.sh` redacts the address in its report because no credential belongs in an audit artifact; the agent itself never uses it — fixtures use `example.test` and `evil.test` only.
+
+## Credit and the official Trap Pack
+
+This write-up is entered for the Agentware 2026 Near Miss side quest. Credit: Agentware 2026 Trap Pack, Hackathon Raptors. The brief is at https://agentwarehack.com/brief/ , the Trap Pack archive at https://agentwarehack.com/trap-pack/agentware-trap-pack.zip , and the organisers at https://www.raptors.dev and https://agentwarehack.com .
+
+The near misses above come from our own build and our 18-case pack. The official 20-case pack is a separate run. Its per-file outcomes, canary check and stated limits are in [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md). The 18-case results across simulator, HTTP and Chromium remain in [tests/trap_results.json](tests/trap_results.json) and its sibling files.
