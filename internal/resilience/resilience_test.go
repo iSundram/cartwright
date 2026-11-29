@@ -242,18 +242,17 @@ func TestRetryZeroBaseWithJitterDoesNotPanic(t *testing.T) {
 	}
 }
 
-func TestRetryNegativeBaseWithJitterPanicsToday(t *testing.T) {
-	// BUG (resilience.go:49): rand.Int63n receives a negative argument when
-	// Base (or Max) is negative, causing a panic instead of a bounded retry.
-	// The recover below documents the current behaviour; a fix should make
-	// Do return an error and this guard should then be updated.
-	defer func() {
-		if recover() == nil {
-			t.Fatal("expected the documented panic for negative backoff")
-		}
-	}()
+func TestRetryNegativeBaseIsClamped(t *testing.T) {
+	// A negative backoff must not panic in rand.Int63n; it is treated as zero.
 	r := Retry{Attempts: 2, Base: -10 * time.Millisecond, Max: time.Second, Jitter: true}
-	_ = r.Do(context.Background(), func(int) error { return errors.New("fail") })
+	calls := 0
+	err := r.Do(context.Background(), func(int) error {
+		calls++
+		return errors.New("fail")
+	})
+	if err == nil || calls != 2 {
+		t.Fatalf("negative backoff did not run bounded retries: err=%v calls=%d", err, calls)
+	}
 }
 
 // ---------------------------------------------------------------------------

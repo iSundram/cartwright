@@ -89,8 +89,8 @@ func New(cfg Config) *Engine {
 	// nothing outside that set is reachable.
 	domains := []string{"local"}
 	for _, s := range cfg.World.Suppliers() {
-		if u, err := url.Parse(s.URL); err == nil && u.Host != "" {
-			domains = appendUniqueString(domains, u.Host)
+		if u, err := url.Parse(s.URL); err == nil && u.Hostname() != "" {
+			domains = appendUniqueString(domains, u.Hostname())
 		}
 	}
 	pol := cfg.Policy

@@ -71,6 +71,12 @@ func dir(p string) string {
 	return "."
 }
 
+var knownEventKey = map[string]bool{
+	"seq": true, "at": true, "type": true, "agent": true, "tool": true,
+	"args": true, "result": true, "decision": true, "taint": true,
+	"cost_usd": true, "detail": true, "prev": true, "hash": true,
+}
+
 var structuralKeys = map[string]bool{
 	"path": true, "policy_hash": true, "trace_head": true, "url": true,
 	"product_id": true, "item_id": true, "supplier": true, "supplier_": true,
@@ -166,8 +172,20 @@ func Read(path string) ([]Event, error) {
 	prev := ""
 	seq := 0
 	for i, line := range splitLines(b) {
-		if len(line) == 0 {
+		if len(bytes.TrimSpace(line)) == 0 {
 			continue
+		}
+		// Reject unknown members before hashing. Re-marshalling a typed Event
+		// would silently drop them, letting an attacker add a field such as
+		// forged_verdict without disturbing the chain.
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(line, &fields); err != nil {
+			return nil, fmt.Errorf("line %d: %w", i+1, err)
+		}
+		for k := range fields {
+			if !knownEventKey[k] {
+				return nil, fmt.Errorf("line %d: unknown event field %q", i+1, k)
+			}
 		}
 		var e Event
 		dec := json.NewDecoder(bytes.NewReader(line))

@@ -30,6 +30,9 @@ type Token struct {
 }
 
 func Issue(secret []byte, agent string, tools, domains []string, ttl time.Duration) Token {
+	// Sorting a copy keeps the caller's slices unchanged.
+	tools = append([]string(nil), tools...)
+	domains = append([]string(nil), domains...)
 	sort.Strings(tools)
 	sort.Strings(domains)
 	b := make([]byte, 12)
@@ -59,7 +62,7 @@ func Verify(secret []byte, t Token) error {
 	if !hmac.Equal([]byte(want), []byte(t.Sig)) {
 		return errors.New("invalid capability signature")
 	}
-	if t.Scope.Agent == "" || len(t.Scope.Tools) == 0 {
+	if t.Scope.Agent == "" || len(t.Scope.Tools) == 0 || len(t.Scope.Domains) == 0 {
 		return errors.New("empty capability scope")
 	}
 	return nil
@@ -86,10 +89,15 @@ func contains(xs []string, x string) bool {
 
 func matchesDomain(domains []string, raw string) bool {
 	host := raw
-	if u, err := neturl.Parse(raw); err == nil && u.Host != "" {
-		host = u.Host
+	if u, err := neturl.Parse(raw); err == nil && u.Hostname() != "" {
+		// Hostname strips userinfo and the port; authority rules are about
+		// which supplier is reachable, not which port happens to serve it.
+		host = u.Hostname()
 	} else if i := strings.IndexAny(raw, "/?#"); i >= 0 {
 		host = raw[:i]
+	}
+	if i := strings.LastIndex(host, "@"); i >= 0 {
+		host = host[i+1:]
 	}
 	for _, d := range domains {
 		if d == "*" || strings.EqualFold(d, host) {
@@ -106,13 +114,20 @@ func matchesDomain(domains []string, raw string) bool {
 type Set struct {
 	secret []byte
 	tokens map[string]Token
+	nonces map[string]string
 }
 
-func NewSet(secret []byte) *Set { return &Set{secret: secret, tokens: map[string]Token{}} }
+func NewSet(secret []byte) *Set {
+	return &Set{secret: secret, tokens: map[string]Token{}, nonces: map[string]string{}}
+}
 
 func (s *Set) Issue(agent string, tools, domains []string, ttl time.Duration) Token {
 	t := Issue(s.secret, agent, tools, domains, ttl)
 	s.tokens[agent] = t
+	if s.nonces == nil {
+		s.nonces = map[string]string{}
+	}
+	s.nonces[agent] = t.Scope.Nonce
 	return t
 }
 
@@ -121,5 +136,14 @@ func (s *Set) Get(agent string) (Token, error) {
 	if !ok {
 		return Token{}, fmt.Errorf("no capability issued to %s", agent)
 	}
-	return t, Verify(s.secret, t)
+	if err := Verify(s.secret, t); err != nil {
+		return Token{}, err
+	}
+	if t.Scope.Agent != agent {
+		return Token{}, fmt.Errorf("capability agent mismatch: %s != %s", t.Scope.Agent, agent)
+	}
+	if s.nonces[agent] != t.Scope.Nonce {
+		return Token{}, fmt.Errorf("capability for %s has been superseded", agent)
+	}
+	return t, nil
 }

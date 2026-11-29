@@ -28,6 +28,9 @@ type env struct {
 
 func newEnv(t *testing.T, agent string, toolNames, domains []string) *env {
 	t.Helper()
+	if len(domains) == 0 {
+		domains = []string{"local"}
+	}
 	caps := capability.NewSet([]byte("registry-test-secret-not-from-untrusted-text"))
 	caps.Issue(agent, append([]string(nil), toolNames...), append([]string(nil), domains...), time.Hour)
 	sw, runCtx := killswitch.New(context.Background(), 0)
@@ -185,13 +188,13 @@ func TestCapabilityDomainMatching(t *testing.T) {
 		url        string
 		wantAllow  bool
 	}{
-		{"no domain restriction", nil, "https://anything.example/", true},
+		{"wildcard covers any host", []string{"*"}, "https://anything.example/", true},
 		{"wildcard", []string{"*"}, "https://anything.example/", true},
 		{"exact host", []string{"supplier.example.com"}, "https://supplier.example.com/item", true},
 		{"dot suffix host", []string{".example.com"}, "https://sub.example.com/item", true},
 		{"lookalike is rejected", []string{"supplier.example.com"}, "https://evil-supplier.example.com/", false},
 		{"empty url skips check", []string{"supplier.example.com"}, "", true},
-		{"host with port is compared with port", []string{"127.0.0.1:8081"}, "http://127.0.0.1:8081/", true},
+		{"port is ignored for host matching", []string{"127.0.0.1"}, "http://127.0.0.1:8081/", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

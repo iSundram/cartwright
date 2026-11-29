@@ -160,7 +160,7 @@ func TestFindSlot(t *testing.T) {
 		{"one minute overlap shifts slot", []Slot{
 			{Start: parseTime(t, "2026-12-01T08:30:00Z"), End: parseTime(t, "2026-12-01T09:29:00Z")},
 		}, "2026-12-01T09:00:00Z", "09:30"},
-		{"minutes in request are truncated to the hour", nil, "2026-12-01T09:20:00Z", "09:00"},
+		{"minutes in request are rounded up to the next slot", nil, "2026-12-01T09:20:00Z", "09:30"},
 		{"busy outside 72h window is ignored", []Slot{
 			{Start: parseTime(t, "2026-12-04T09:00:00Z"), End: parseTime(t, "2026-12-04T10:00:00Z")},
 		}, "2026-12-01T09:00:00Z", "09:00"},

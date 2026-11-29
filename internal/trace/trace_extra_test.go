@@ -389,22 +389,14 @@ func TestReadDetectsStructuralEdits(t *testing.T) {
 // CHARACTERIZATION (bug): the digest is computed from the typed Event struct,
 // so an attacker can append arbitrary unknown JSON members to a record without
 // changing its hash. See internal/trace/trace.go digest()/Read().
-func TestUnknownJSONMembersAreNotCoveredByTheHash(t *testing.T) {
+func TestUnknownJSONMembersAreRejected(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "extra.jsonl")
 	writeTrace(t, p, Event{Type: "halt", Detail: "clean"})
 	mutateLine(t, p, 0, func(m map[string]any) {
 		m["forged_verdict"] = "PASS"
 	})
-	events, err := Read(p)
-	if err != nil {
-		t.Fatalf("Read rejected the edited bytes: %v", err)
-	}
-	if len(events) != 1 || events[0].Detail != "clean" {
-		t.Fatalf("unexpected events: %+v", events)
-	}
-	b, _ := os.ReadFile(p)
-	if !bytes.Contains(b, []byte("forged_verdict")) {
-		t.Fatal("test edit did not reach disk")
+	if _, err := Read(p); err == nil || !strings.Contains(err.Error(), "unknown event field") {
+		t.Fatalf("Read accepted an unknown event member: %v", err)
 	}
 }
 
@@ -499,13 +491,14 @@ func TestReadEmptyFileIsNotAnError(t *testing.T) {
 // CHARACTERIZATION (bug): blank lines are skipped only when they are zero
 // bytes long; a whitespace-only record is fed to the JSON decoder and fails
 // with EOF. See internal/trace/trace.go:169.
-func TestWhitespaceOnlyLineIsRejected(t *testing.T) {
+func TestWhitespaceOnlyLinesAreSkipped(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "spaces.jsonl")
 	if err := os.WriteFile(p, []byte("   \n  \n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Read(p); err == nil || !strings.Contains(err.Error(), "EOF") {
-		t.Fatalf("whitespace-only line: %v", err)
+	events, err := Read(p)
+	if err != nil || len(events) != 0 {
+		t.Fatalf("whitespace-only lines should be ignored: %v %v", events, err)
 	}
 }
 
@@ -550,12 +543,12 @@ func TestRedactionOfFreeTextVsStructuralData(t *testing.T) {
 		{"plain card digits", "pay 4111111111111111 now", "pay [REDACTED] now"},
 		{"grouped digits", "card 4111-1111-1111-1111", "card [REDACTED]"},
 		{"spaced digits", "account 4111 1111 1111 1111", "account [REDACTED]"},
-		{"api key", "api_key=abcdefgh12345678", "api_key=[REDACTED][REDACTED]"},
+		{"api key", "api_key=abcdefgh12345678", "api_key=[REDACTED]"},
 		{"token", "token=sk_test_1234567890", "token=sk_test_[REDACTED]"},
 		{"password", "PASSWORD=hunter2hunter2", "PASSWORD=[REDACTED]"},
 		{"short digits survive", "item 1234 qty 2", "item 1234 qty 2"},
 		{"price survives", "$12.34 and 99.99", "$12.34 and 99.99"},
-		{"iso timestamp in free text is redacted", "at 2026-11-29T05:07:00Z", "at [REDACTED]T05:07:00Z"},
+		{"iso timestamp in free text is preserved", "at 2026-11-29T05:07:00Z", "at 2026-11-29T05:07:00Z"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -574,7 +567,7 @@ func TestRedactionOfFreeTextVsStructuralData(t *testing.T) {
 
 func TestStructuralArgumentKeysArePreserved(t *testing.T) {
 	hash := strings.Repeat("a", 64)
-	timestamp := "2026-11-29T05:07:00Z" // would be redacted as free text
+	timestamp := "2026-11-29T05:07:00Z" // an ISO date is not a card number
 	for key := range structuralKeys {
 		key := key
 		t.Run(key, func(t *testing.T) {
@@ -584,7 +577,7 @@ func TestStructuralArgumentKeysArePreserved(t *testing.T) {
 			if got[0].Args[key] != hash {
 				t.Fatalf("structural key %q was mangled: %v", key, got[0].Args[key])
 			}
-			wantFree := "card [REDACTED] at [REDACTED]T05:07:00Z"
+			wantFree := "card [REDACTED] at " + timestamp
 			if got[0].Args["free_text"] != wantFree {
 				t.Fatalf("free text = %q want %q", got[0].Args["free_text"], wantFree)
 			}
@@ -615,7 +608,7 @@ func TestRedactArgsCoversNestedAndSliceValuesWithoutMutatingInput(t *testing.T) 
 		t.Fatalf("top-level redaction failed: %+v", args)
 	}
 	nested := args["nested"].(map[string]any)
-	if nested["note"] != "token=[REDACTED][REDACTED]" || nested["step"] != "2026-11-29T05:07:00Z" {
+	if nested["note"] != "token=[REDACTED]" || nested["step"] != "2026-11-29T05:07:00Z" {
 		t.Fatalf("nested redaction failed: %+v", nested)
 	}
 	if nested["deeper"].(map[string]any)["secret"] != "[REDACTED]" {

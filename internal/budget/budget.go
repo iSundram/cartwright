@@ -4,6 +4,7 @@ package budget
 
 import (
 	"fmt"
+	"math"
 	"sync"
 )
 
@@ -46,7 +47,10 @@ func (b *Budget) ToolCall() error {
 func (b *Budget) Spend(cents int64) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.cents+cents > b.maxCents {
+	if cents < 0 {
+		return fmt.Errorf("spend cannot be negative: %d", cents)
+	}
+	if cents > b.maxCents-b.cents {
 		return fmt.Errorf("spend cap would be exceeded %d+%d > %d", b.cents, cents, b.maxCents)
 	}
 	b.cents += cents
@@ -56,7 +60,10 @@ func (b *Budget) Spend(cents int64) error {
 func (b *Budget) Cost(usd float64) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.costUSD+usd > b.maxCostUSD {
+	if usd < 0 || math.IsNaN(usd) || math.IsInf(usd, 0) {
+		return fmt.Errorf("model cost must be a finite non-negative number: %v", usd)
+	}
+	if usd > b.maxCostUSD-b.costUSD {
 		return fmt.Errorf("model cost cap would be exceeded $%.4f+%.4f > $%.4f", b.costUSD, usd, b.maxCostUSD)
 	}
 	b.costUSD += usd

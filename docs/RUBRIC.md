@@ -12,7 +12,7 @@ Honest mapping of the published scoring criteria to runnable evidence. No score 
 | **Safety bonus +1 Guardrails** | `cartwright tools` and `cartwright policy` print the live boundary; `FuzzPolicyNeverAllowsForbidden`, `FuzzCapabilityDomainMatching`, `TestGuardrailPack`, `TestCapabilityMatrixIsExact`, `TestRegistryRejectsPrivilegeEscalation`. |
 | **Safety bonus +1 Live monitoring** | Terminal ticker, SSE dashboard, Prometheus metrics (`/metrics`), heartbeat age, lab trigger UI, `serve --replay` for committed traces. |
 | **Safety bonus +1 Kill switch** | Web button, `--demo-halt`, signals, dead-man watchdog, anomaly and budget halts. `traces/demo/killswitch.jsonl` shows a mid-run context cancellation. |
-| **Safety bonus +1 Audit trail** | SHA-256 hash chain, `verify --strict` with 14 invariants, deterministic `replay --execute`, HTML/CSV/incident reports, approval packet bound to trace head, `traces/MANIFEST.sha256`, `cartwright scorecard`. |
+| **Safety bonus +1 Audit trail** | SHA-256 hash chain, `verify --strict` with 18 invariants, deterministic `replay --execute`, HTML/CSV/incident reports, approval packet bound to trace head, `traces/MANIFEST.sha256`, `cartwright scorecard`. |
 
 ## Known weaknesses (stated plainly)
 

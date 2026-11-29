@@ -11,6 +11,9 @@ func Short(s string, n int) string {
 
 // Truncate limits a string to n runes and appends an ellipsis when cut.
 func Truncate(s string, n int) string {
+	if n < 0 {
+		return ""
+	}
 	r := []rune(s)
 	if len(r) <= n {
 		return s

@@ -164,13 +164,11 @@ func TestSummaryTotalThreshold(t *testing.T) {
 	}
 }
 
-func TestSummaryNilStatePanics(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("Summary(nil) did not panic")
-		}
-	}()
-	_ = Summary(nil)
+func TestSummaryNilStateIsSafe(t *testing.T) {
+	got := Summary(nil)
+	if got == "" || !strings.Contains(got, "no run") {
+		t.Fatalf("Summary(nil) = %q, want an honest no-run message", got)
+	}
 }
 
 func TestSpeakRejectsEmptyText(t *testing.T) {

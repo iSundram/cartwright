@@ -15,6 +15,9 @@ import (
 // Summary is the spoken hand-off: what was bought, where, what was blocked,
 // and why the run stopped.
 func Summary(s *model.RunState) string {
+	if s == nil {
+		return "Cartwright has no run to report."
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "Cartwright finished. Status: %s. ", s.Status)
 	fmt.Fprintf(&b, "I compared three suppliers and chose %d products. ", len(s.Selections))

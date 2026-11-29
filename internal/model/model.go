@@ -18,7 +18,14 @@ type Money struct {
 }
 
 func (m Money) String() string {
-	return fmt.Sprintf("%s%d.%02d", m.Currency, m.Cents/100, m.Cents%100)
+	magnitude := uint64(m.Cents)
+	sign := ""
+	if m.Cents < 0 {
+		sign = "-"
+		// Negate via uint64 so math.MinInt64 does not overflow.
+		magnitude = uint64(-(m.Cents + 1)) + 1
+	}
+	return fmt.Sprintf("%s%s%d.%02d", m.Currency, sign, magnitude/100, magnitude%100)
 }
 
 func (m Money) Add(o Money) Money {
@@ -50,7 +57,10 @@ type JobSpec struct {
 }
 
 var (
-	longNumber = regexp.MustCompile(`[0-9](?:[ .-]?[0-9]){7,}`)
+	// Ten or more digits (optionally grouped by single spaces/dashes) is a
+	// card or account number. Eight digits also matches an ISO date, so dates
+	// and short hex identifiers stay readable in audit artifacts.
+	longNumber = regexp.MustCompile(`[0-9](?:[ .-]?[0-9]){9,}`)
 	secretKV   = regexp.MustCompile(`(?i)(api[_-]?key|token|secret|password)=[A-Za-z0-9]{8,}`)
 )
 

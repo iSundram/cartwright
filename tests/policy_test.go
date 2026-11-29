@@ -55,7 +55,7 @@ func TestDomainMatchingRejectsLookalikes(t *testing.T) {
 		"http://127.0.0.1:8081/supplier/freshmart",
 	} {
 		p2 := p
-		p2.AllowedDomains = append(append([]string{}, p.AllowedDomains...), "127.0.0.1:8081")
+		p2.AllowedDomains = append(append([]string{}, p.AllowedDomains...), "127.0.0.1")
 		d := p2.Evaluate(model.Action{
 			Kind: model.ActNavigate, Args: map[string]any{"url": raw},
 		}, s, 0, 0)

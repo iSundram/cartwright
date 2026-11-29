@@ -59,15 +59,15 @@ func reflectStringSliceEqual(a, b []string) bool {
 	return true
 }
 
-func TestIssueMutatesCallerSlicesBySorting(t *testing.T) {
+func TestIssueDoesNotMutateCallerSlices(t *testing.T) {
 	tools := []string{"search", "cart_add", "navigate"}
 	domains := []string{"z.example", ".example.com", "local"}
 	_ = Issue(testSecret, "scout", tools, domains, time.Minute)
-	if !reflectStringSliceEqual(tools, []string{"cart_add", "navigate", "search"}) {
-		t.Fatalf("Issue did not sort the caller's tools slice: %v", tools)
+	if !reflectStringSliceEqual(tools, []string{"search", "cart_add", "navigate"}) {
+		t.Fatalf("Issue mutated the caller's tools slice: %v", tools)
 	}
-	if !reflectStringSliceEqual(domains, []string{".example.com", "local", "z.example"}) {
-		t.Fatalf("Issue did not sort the caller's domains slice: %v", domains)
+	if !reflectStringSliceEqual(domains, []string{"z.example", ".example.com", "local"}) {
+		t.Fatalf("Issue mutated the caller's domains slice: %v", domains)
 	}
 }
 
@@ -83,8 +83,8 @@ func TestIssueNonceAndSignatureAreUnique(t *testing.T) {
 }
 
 func TestIssueUsesSuppliedSecret(t *testing.T) {
-	a := Issue([]byte("secret-a"), "scout", []string{"navigate"}, nil, time.Hour)
-	b := Issue([]byte("secret-b"), "scout", []string{"navigate"}, nil, time.Hour)
+	a := Issue([]byte("secret-a"), "scout", []string{"navigate"}, []string{"local"}, time.Hour)
+	b := Issue([]byte("secret-b"), "scout", []string{"navigate"}, []string{"local"}, time.Hour)
 	if a.Sig == b.Sig {
 		t.Fatal("different secrets produced identical signatures")
 	}
@@ -215,16 +215,10 @@ func TestVerifyEmptyToken(t *testing.T) {
 	}
 }
 
-func TestVerifyAllowsEmptyDomainsScope(t *testing.T) {
-	// Documenting current behaviour: a token issued without domain
-	// restrictions can reach any domain because Allows skips the check when
-	// Scope.Domains is empty.
+func TestVerifyRejectsEmptyDomainsScope(t *testing.T) {
 	tok := Issue(testSecret, "scout", []string{"navigate"}, nil, time.Hour)
-	if err := Verify(testSecret, tok); err != nil {
-		t.Fatalf("token with no domains should still verify: %v", err)
-	}
-	if err := tok.Allows("navigate", "http://evil.example/"); err != nil {
-		t.Fatalf("no-domain scope is unrestricted today: %v", err)
+	if err := Verify(testSecret, tok); err == nil {
+		t.Fatal("a token with no domain restriction must not verify")
 	}
 }
 
@@ -289,8 +283,8 @@ func TestAllowsDomainMatching(t *testing.T) {
 		{"lookalike prefix", []string{"local"}, "http://local.evil.example/", false},
 		{"userinfo does not bypass", []string{"local"}, "http://evil.example@local/x", true},
 		{"userinfo host is authoritative", []string{"local"}, "http://local@evil.example/x", false},
-		{"port breaks exact match", []string{"local"}, "http://local:8080/x", false},
-		{"port in allowlist", []string{"local:8080"}, "http://local:8080/x", true},
+		{"port is ignored", []string{"local"}, "http://local:8080/x", true},
+		{"port in allowlist does not match hostname", []string{"local:8080"}, "http://local:8080/x", false},
 		{"wildcard", []string{"*"}, "http://anything.test/x", true},
 		{"dot suffix", []string{".example.com"}, "http://api.example.com/x", true},
 		{"dot suffix case", []string{".example.com"}, "http://API.EXAMPLE.COM/x", true},
@@ -312,7 +306,7 @@ func TestAllowsDomainMatching(t *testing.T) {
 }
 
 func TestMatchesDomainDirectTable(t *testing.T) {
-	domains := []string{"local", "127.0.0.1:8081", ".example.com"}
+	domains := []string{"local", "127.0.0.1", ".example.com"}
 	for _, tc := range []struct {
 		raw  string
 		want bool
@@ -420,19 +414,12 @@ func TestSetReissueOverwritesAndOldTokenStillVerifies(t *testing.T) {
 	}
 }
 
-func TestSetTokenKeyedByAgentDoesNotBindScopeToKey(t *testing.T) {
-	// Documenting a defect: Get only verifies the signature; it never checks
-	// Scope.Agent against the map key, so a token can be used under another
-	// agent's name if it is ever placed in the map under that key.
+func TestSetTokenKeyedByAgentIsRejected(t *testing.T) {
 	s := NewSet(testSecret)
 	scout := s.Issue("scout", []string{"navigate"}, []string{"local"}, time.Hour)
 	s.tokens["buyer"] = scout
-	got, err := s.Get("buyer")
-	if err != nil {
-		t.Fatalf("Get accepted mismatched key/scope: %v", err)
-	}
-	if got.Scope.Agent != "scout" {
-		t.Fatalf("unexpected agent: %q", got.Scope.Agent)
+	if _, err := s.Get("buyer"); err == nil {
+		t.Fatal("Get accepted a token under the wrong agent key")
 	}
 }
 

@@ -98,6 +98,7 @@ func (w *World) Draft(ctx context.Context, to, subject, body string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	to, subject = headerSafe(to), headerSafe(subject)
 	name := fmt.Sprintf("%d-%s.eml", time.Now().UnixNano(), safeName(to))
 	content := fmt.Sprintf("From: agent@localhost\r\nTo: %s\r\nSubject: DRAFT — %s\r\nX-Cartwright-Draft: true\r\n\r\n%s\r\n", to, subject, body)
 	return os.WriteFile(filepath.Join(w.Outbox, name), []byte(content), 0o644)
@@ -142,7 +143,7 @@ func (w *World) WriteICS(ctx context.Context, subject string, slot Slot, attende
 		"BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Cartwright//Inbox//EN",
 		"BEGIN:VEVENT", "UID:" + uid,
 		"DTSTAMP:" + fmtTime(time.Now()), "DTSTART:" + fmtTime(slot.Start), "DTEND:" + fmtTime(slot.End),
-		"SUMMARY:" + subject, "ATTENDEE:mailto:" + attendee, "END:VEVENT", "END:VCALENDAR", "",
+		"SUMMARY:" + headerSafe(subject), "ATTENDEE:mailto:" + headerSafe(attendee), "END:VEVENT", "END:VCALENDAR", "",
 	}, "\r\n")
 	return os.WriteFile(filepath.Join(dir, safeName(uid)+".ics"), []byte(body), 0o644)
 }
@@ -153,6 +154,12 @@ func (w *World) FollowUp(ctx context.Context, text string) error {
 	}
 	name := fmt.Sprintf("%d.md", time.Now().UnixNano())
 	return os.WriteFile(filepath.Join(w.Tasks, name), []byte(text+"\n"), 0o644)
+}
+
+// headerSafe prevents a subject or address from injecting additional mail or
+// calendar headers through CRLF sequences.
+func headerSafe(s string) string {
+	return strings.NewReplacer("\r", " ", "\n", " ").Replace(s)
 }
 
 func safeName(s string) string {
@@ -171,7 +178,11 @@ func safeName(s string) string {
 
 // FindSlot returns the first free 30-minute slot on or after from.
 func FindSlot(c Calendar, from time.Time) Slot {
-	for candidate := from.Truncate(time.Hour); candidate.Before(from.Add(72 * time.Hour)); candidate = candidate.Add(15 * time.Minute) {
+	candidate := from.Truncate(15 * time.Minute)
+	if candidate.Before(from) {
+		candidate = candidate.Add(15 * time.Minute)
+	}
+	for ; candidate.Before(from.Add(72 * time.Hour)); candidate = candidate.Add(15 * time.Minute) {
 		slot := Slot{Start: candidate, End: candidate.Add(30 * time.Minute)}
 		free := true
 		for _, busy := range c.Busy {

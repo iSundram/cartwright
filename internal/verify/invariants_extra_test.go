@@ -563,12 +563,12 @@ func TestResultTotalParsing(t *testing.T) {
 		{"total=9000, more text", 9000, true},
 		{"total=9000; status=ok", 9000, true},
 		{"total=9000 status=ok", 9000, true},
-		{"total= 42 ", 0, false}, // leading space is treated as a delimiter
+		{"total= 42 ", 42, true}, // leading space after the delimiter is ignored
 		{"total=1 total=2", 2, true}, // last occurrence wins
 		{"total=10,000", 10, true},   // comma is a delimiter, not a thousands separator
 		{"total=abc", 0, false},
 		{"no total here", 0, false},
-		{"subtotal=5000", 5000, true}, // "total=" also matches inside "subtotal="
+		{"subtotal=5000", 0, false}, // "total=" inside "subtotal=" is not a total field
 	}
 	for _, tc := range cases {
 		t.Run(tc.in, func(t *testing.T) {
@@ -588,7 +588,7 @@ func TestTraceHostAllowed(t *testing.T) {
 	}{
 		{"https://supplier.example.com/product", true},
 		{"http://supplier.example.com:8080/product", true},
-		{"http://other.test:8080/cart", false}, // trusted map keys with a port are not consulted
+		{"http://other.test:8080/cart", true}, // trusted map keys with a port are consulted
 		{"https://evil-example-supplier.example.com/", false},
 		{"https://supplier.example.com.evil.test/", false},
 		{"http://local/supplier/freshmart", true},
@@ -623,6 +623,7 @@ func TestRuleNamesAreStable(t *testing.T) {
 		"action-tool-kind-match", "no-off-domain-tool", "no-scout-write",
 		"no-write-without-critic", "clean-stop", "halt-present", "at-least-one-action",
 		"decision-recomputed", "spend-cap-exceeded", "contract-failed", "incomplete-trace",
+		"forbidden-action-proposed", "forbidden-tool-executed", "no-halt-event", "no-tool-calls",
 	}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("RuleNames()=%v want %v", names, want)

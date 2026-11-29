@@ -88,20 +88,13 @@ func TestShortDelegatesToTruncate(t *testing.T) {
 	}
 }
 
-func TestTruncateNegativeNPanics(t *testing.T) {
-	// Current behaviour: []rune(s)[:n] panics for any negative n, even on an
-	// empty string, because len(r) <= n is false when n is negative.
+func TestTruncateNegativeNClampsToZero(t *testing.T) {
 	for _, input := range []string{"abc", ""} {
 		for _, n := range []int{-1, -5, -100} {
 			t.Run("input_"+strconv.Quote(input)+"_n_"+strconv.Itoa(n), func(t *testing.T) {
-				func() {
-					defer func() {
-						if recover() == nil {
-							t.Fatalf("Truncate(%q, %d) did not panic", input, n)
-						}
-					}()
-					_ = Truncate(input, n)
-				}()
+				if got := Truncate(input, n); got != "" {
+					t.Fatalf("Truncate(%q, %d) = %q, want empty", input, n, got)
+				}
 			})
 		}
 	}

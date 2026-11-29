@@ -218,54 +218,51 @@ func TestZeroCapsAllowZeroOperationsOnly(t *testing.T) {
 // documented defects (tests assert current behaviour so the suite stays green)
 // ---------------------------------------------------------------------------
 
-func TestNegativeSpendCurrentlyGrantsBudget(t *testing.T) {
-	// BUG (budget.go:49): Spend does not reject negative values. A caller can
-	// "refund" to manufacture headroom and then spend more than maxCents in
-	// total. See the report for a reproduction.
+func TestNegativeSpendIsRejected(t *testing.T) {
 	b := New(100, 100, 100, 1)
 	if err := b.Spend(100); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Spend(-100); err != nil {
-		t.Fatalf("negative spend was rejected: %v", err)
+	if err := b.Spend(-100); err == nil {
+		t.Fatal("negative spend was accepted")
 	}
-	if got := b.Snapshot().Cents; got != 0 {
-		t.Fatalf("expected manufactured headroom, got %d", got)
+	if got := b.Snapshot().Cents; got != 100 {
+		t.Fatalf("negative spend changed the total: %d", got)
 	}
-	if err := b.Spend(100); err != nil {
-		t.Fatalf("second full spend denied: %v", err)
+	if err := b.Spend(1); err == nil {
+		t.Fatal("spend past the cap was accepted")
 	}
 	if got := b.Snapshot().Cents; got != 100 {
 		t.Fatalf("expected 100, got %d", got)
 	}
 }
 
-func TestNegativeCostCurrentlyGrantsBudget(t *testing.T) {
-	// BUG (budget.go:59): same problem for Cost.
+func TestNegativeCostIsRejected(t *testing.T) {
 	b := New(100, 100, 100, 0.5)
 	if err := b.Cost(0.5); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Cost(-0.5); err != nil {
-		t.Fatalf("negative cost was rejected: %v", err)
+	if err := b.Cost(-0.5); err == nil {
+		t.Fatal("negative cost was accepted")
 	}
-	if err := b.Cost(0.5); err != nil {
-		t.Fatalf("second full cost denied: %v", err)
+	if err := b.Cost(math.NaN()); err == nil {
+		t.Fatal("NaN cost was accepted")
+	}
+	if err := b.Cost(0.5); err == nil {
+		t.Fatal("cost past the cap was accepted")
 	}
 }
 
-func TestSpendInt64OverflowCurrentlyWraps(t *testing.T) {
-	// BUG (budget.go:49): b.cents+cents is unchecked. At very large caps the
-	// sum wraps negative and the spend is accepted.
+func TestSpendInt64OverflowIsRejected(t *testing.T) {
 	b := New(1, 1, math.MaxInt64, 1)
 	if err := b.Spend(math.MaxInt64 - 1); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Spend(math.MaxInt64); err != nil {
-		t.Fatalf("overflow spend should currently be accepted: %v", err)
+	if err := b.Spend(math.MaxInt64); err == nil {
+		t.Fatal("overflowing spend was accepted")
 	}
-	if got := b.Snapshot().Cents; got >= 0 {
-		t.Fatalf("expected wrapped negative total, got %d", got)
+	if got := b.Snapshot().Cents; got != math.MaxInt64-1 {
+		t.Fatalf("total changed after rejected spend: %d", got)
 	}
 }
 

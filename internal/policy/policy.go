@@ -50,9 +50,13 @@ func Load(path string) (Policy, error) {
 	if err != nil {
 		return p, err
 	}
-	if err := json.Unmarshal(b, &p); err != nil {
-		return p, fmt.Errorf("policy file: %w", err)
+	// Unmarshal into a separate value so a malformed file can never return a
+	// partially mutated, weakened policy to a caller that logs and continues.
+	candidate := Default()
+	if err := json.Unmarshal(b, &candidate); err != nil {
+		return Default(), fmt.Errorf("policy file: %w", err)
 	}
+	p = candidate
 	// A policy file may tighten the agent, never widen it. Caps and safety
 	// switches must not be switchable off with a zero or a negative value.
 	def := Default()
@@ -113,15 +117,17 @@ func (p Policy) Evaluate(a model.Action, s *model.RunState, toolCalls int, costU
 		return model.Decision{Allowed: false, Rule: rule, Reasons: []string{reason}}
 	}
 
+	// Halting is the agent's only terminal action. It must stay available even
+	// if every budget is blown or a policy file mislists it as forbidden.
+	if a.Kind == model.ActHalt {
+		d.Rule = "halt-always-allowed"
+		return d
+	}
+
 	for _, k := range p.ForbidKinds {
 		if strings.EqualFold(a.Kind, k) {
 			return deny("forbidden-kind", "tool kind "+a.Kind+" is forbidden by policy")
 		}
-	}
-
-	if a.Kind == model.ActHalt {
-		d.Rule = "halt-always-allowed"
-		return d
 	}
 
 	if s.Step >= p.MaxSteps {
@@ -269,7 +275,13 @@ func extractHost(raw string) string {
 		raw = raw[i+1:]
 	}
 	if i := strings.IndexAny(raw, "/?#"); i >= 0 {
-		return raw[:i]
+		raw = raw[:i]
+	}
+	// Authority rules use hostnames; a port must not break the match.
+	if strings.Count(raw, ":") == 1 {
+		if i := strings.LastIndex(raw, ":"); i > 0 {
+			raw = raw[:i]
+		}
 	}
 	return raw
 }

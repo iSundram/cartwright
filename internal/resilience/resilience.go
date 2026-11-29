@@ -42,10 +42,16 @@ func (r Retry) Do(ctx context.Context, fn func(attempt int) error) error {
 			break
 		}
 		delay := r.Base * time.Duration(1<<(i-1))
+		if delay < 0 {
+			delay = 0
+		}
 		if delay > r.Max {
 			delay = r.Max
 		}
-		if r.Jitter {
+		if delay < 0 {
+			delay = 0
+		}
+		if r.Jitter && delay > 0 {
 			delay += time.Duration(rand.Int63n(int64(delay/2) + 1))
 		}
 		select {

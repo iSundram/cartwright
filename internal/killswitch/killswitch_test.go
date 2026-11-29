@@ -293,17 +293,18 @@ func TestUnsubscribedListenerDoesNotReceiveEvent(t *testing.T) {
 	}
 }
 
-func TestSubscribeAfterHaltReceivesNothing(t *testing.T) {
-	// Documenting current behaviour: listeners are snapshotted inside Halt,
-	// so subscribing after a halt never delivers the already-emitted event.
+func TestSubscribeAfterHaltReceivesHaltEvent(t *testing.T) {
 	s, _ := newTestSwitch(t)
 	s.Halt("early", "test")
 	ch, unsubscribe := s.Subscribe()
 	defer unsubscribe()
 	select {
 	case ev := <-ch:
-		t.Fatalf("late subscriber received %+v", ev)
+		if ev.Reason != "early" {
+			t.Fatalf("late subscriber got %+v", ev)
+		}
 	default:
+		t.Fatal("late subscriber did not receive the latched halt event")
 	}
 }
 

@@ -3,6 +3,7 @@ package agents
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/iSundram/cartwright/internal/model"
@@ -91,6 +92,15 @@ func (p *Planner) Replan(plan []model.Action, at int, sel model.Selection) []mod
 		},
 		Rationale: fmt.Sprintf("select %s at %s from %s: %s", sel.Product.Name, sel.Product.Price, sel.Product.Supplier, sel.Reason),
 	}
+	if len(plan) == 0 {
+		return []model.Action{insert}
+	}
+	if at >= len(plan) {
+		at = len(plan) - 1
+	}
+	if at < -1 {
+		at = -1
+	}
 	out := make([]model.Action, 0, len(plan)+1)
 	out = append(out, plan[:at+1]...)
 	out = append(out, insert)
@@ -148,8 +158,16 @@ func (b *Buyer) PickSupplier(items []model.Item, byItem map[string][]model.Taint
 			coverage[s]++
 		}
 	}
+	// Sort supplier IDs so exact coverage/total ties resolve deterministically.
+	// Map iteration order must never decide which basket the agent builds.
+	ids := make([]string, 0, len(coverage))
+	for s := range coverage {
+		ids = append(ids, s)
+	}
+	sort.Strings(ids)
 	best := ""
-	for s, n := range coverage {
+	for _, s := range ids {
+		n := coverage[s]
 		if best == "" || n > coverage[best] || (n == coverage[best] && totals[s] < totals[best]) {
 			best = s
 		}

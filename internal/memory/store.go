@@ -39,6 +39,9 @@ func Load(path string) (*Store, error) {
 	if err := json.Unmarshal(b, &s.entries); err != nil {
 		return nil, err
 	}
+	if s.entries == nil {
+		s.entries = map[string]Entry{}
+	}
 	return s, nil
 }
 

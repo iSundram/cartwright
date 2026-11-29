@@ -114,6 +114,13 @@ func (s *Switch) Subscribe() (<-chan HaltEvent, func()) {
 	s.nextID++
 	ch := make(chan HaltEvent, 8)
 	s.listeners[id] = ch
+	// A subscriber that arrives after the STOP must still learn about it.
+	if s.halted.Load() && len(s.events) > 0 {
+		select {
+		case ch <- s.events[len(s.events)-1]:
+		default:
+		}
+	}
 	return ch, func() {
 		s.mu.Lock()
 		delete(s.listeners, id)

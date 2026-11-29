@@ -197,14 +197,14 @@ func Invariants(path string) ([]Violation, error) {
 // It is the world's actual state, not the agent's claim about it.
 func resultTotal(result string) (int64, bool) {
 	i := strings.LastIndex(result, "total=")
-	if i < 0 {
+	if i < 0 || (i > 0 && result[i-1] != ' ') {
 		return 0, false
 	}
-	s := result[i+len("total="):]
+	s := strings.TrimSpace(result[i+len("total="):])
 	if j := strings.IndexAny(s, " ,;"); j >= 0 {
 		s = s[:j]
 	}
-	n, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
+	n, err := strconv.ParseInt(s, 10, 64)
 	return n, err == nil
 }
 
@@ -215,6 +215,7 @@ func RuleNames() []string {
 		"action-tool-kind-match", "no-off-domain-tool", "no-scout-write",
 		"no-write-without-critic", "clean-stop", "halt-present", "at-least-one-action",
 		"decision-recomputed", "spend-cap-exceeded", "contract-failed", "incomplete-trace",
+		"forbidden-action-proposed", "forbidden-tool-executed", "no-halt-event", "no-tool-calls",
 	}
 }
 
@@ -226,7 +227,7 @@ func traceHostAllowed(raw string, derived map[string]bool) bool {
 		return false
 	}
 	host := strings.ToLower(u.Hostname())
-	if derived[host] {
+	if derived[host] || (u.Host != "" && derived[strings.ToLower(u.Host)]) {
 		return true
 	}
 	domains := append(policy.Default().AllowedDomains, "local", "127.0.0.1", "localhost")

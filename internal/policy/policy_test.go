@@ -119,20 +119,16 @@ func TestLoadMalformedJSONAlwaysErrors(t *testing.T) {
 	}
 }
 
-func TestLoadMalformedFileLeaksWeakenedSafetyFlags(t *testing.T) {
-	// Regression guard documenting a defect: json.Unmarshal mutates the
-	// destination before returning a type error, and Load returns that
-	// partially mutated policy alongside the error. Callers that ignore the
-	// error (or log-and-continue) inherit forbid_payment=false.
+func TestLoadMalformedFileKeepsSafeDefaults(t *testing.T) {
 	path := writePolicyFile(t, `{"forbid_payment":false,"stop_at_checkout":false,"max_total_cents":1,"max_unit_cents":"bad"}`)
 	p, err := Load(path)
 	if err == nil {
 		t.Fatal("expected a type error")
 	}
-	if p.ForbidPayment || p.StopAtCheckout || p.MaxTotalCents != 1 {
-		t.Fatalf("expected the documented partial mutation, got %+v", p)
+	def := Default()
+	if p.ForbidPayment != def.ForbidPayment || p.StopAtCheckout != def.StopAtCheckout || p.MaxTotalCents != def.MaxTotalCents {
+		t.Fatalf("malformed file returned a weakened policy: %+v", p)
 	}
-	// The correct behaviour would be to return Default() here. See report.
 }
 
 func TestLoadPartialFileKeepsUnspecifiedDefaults(t *testing.T) {
@@ -375,14 +371,12 @@ func TestEvaluateHaltAlwaysAllowedDespiteBudgetsAndCheckout(t *testing.T) {
 	}
 }
 
-func TestEvaluateForbiddenKindBeatsHalt(t *testing.T) {
-	// Regression guard for rule ordering: a config-supplied "halt" entry in
-	// ForbidKinds makes halt unreachable, contradicting halt-always-allowed.
+func TestEvaluateHaltBeatsForbiddenKind(t *testing.T) {
 	p := Default()
 	p.ForbidKinds = append(p.ForbidKinds, "halt")
 	d := p.Evaluate(blankAction(model.ActHalt), freshState(), 0, 0)
-	if d.Allowed || d.Rule != "forbidden-kind" {
-		t.Fatalf("unexpected precedence: %+v", d)
+	if !d.Allowed || d.Rule != "halt-always-allowed" {
+		t.Fatalf("halt must remain reachable: %+v", d)
 	}
 }
 
@@ -464,7 +458,7 @@ func TestEvaluateBudgetRulesPrecedeDomainCheck(t *testing.T) {
 
 func TestEvaluateDomainAllowlistAcceptsRealHosts(t *testing.T) {
 	p := Default()
-	p.AllowedDomains = append(p.AllowedDomains, "127.0.0.1:8081", ".example.com")
+	p.AllowedDomains = append(p.AllowedDomains, "127.0.0.1", ".example.com")
 	cases := []string{
 		"http://local/",
 		"http://local/supplier/freshmart",
@@ -852,7 +846,7 @@ func TestExtractHostTable(t *testing.T) {
 		{"http://local/x", "local"},
 		{"HTTPS://LOCAL/x", "LOCAL"},
 		{"https://user:pw@local/x", "local"},
-		{"http://local:8080/x", "local:8080"},
+		{"http://local:8080/x", "local"},
 		{"http://local?x=1", "local"},
 		{"http://local#frag", "local"},
 		{"http://local", "local"},
@@ -860,7 +854,7 @@ func TestExtractHostTable(t *testing.T) {
 		{"local/x", "local"},
 		{"", ""},
 		{"http://a@b@local/x", "local"},
-		{"ftp://local/x", "ftp:"}, // only http/https schemes are stripped
+		{"ftp://local/x", "ftp"}, // only http/https schemes are stripped; port rule then trims ":"
 	}
 	for _, tc := range cases {
 		t.Run(tc.raw, func(t *testing.T) {
