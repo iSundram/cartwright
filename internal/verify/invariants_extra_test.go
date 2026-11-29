@@ -622,7 +622,7 @@ func TestRuleNamesAreStable(t *testing.T) {
 		"no-halt-event", "no-tool-calls", "forbidden-action-proposed",
 		"decision-recomputed", "tool-after-halt", "forbidden-tool-executed",
 		"tool-without-allow-decision", "scout-write", "write-without-critic",
-		"off-domain-tool", "spend-cap-exceeded", "no-clean-stop",
+		"off-domain-tool", "spend-cap-exceeded", "basket-total-mismatch", "no-clean-stop",
 		"contract-failed", "incomplete-trace", "action-tool-kind-match",
 	}
 	if !reflect.DeepEqual(names, want) {

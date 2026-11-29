@@ -70,6 +70,42 @@ func TestStrictVerifierRejectsSpendCapBypass(t *testing.T) {
 	}
 }
 
+func TestStrictVerifierDetectsBasketTotalMismatch(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "mismatch.jsonl")
+	w, err := trace.NewWriter(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := map[string]any{"product_id": "fm-oat", "qty": 2, "unit_cents": 2500, "item_id": "item-01"}
+	_ = w.Emit(trace.Event{Type: "action", Agent: "buyer", Tool: model.ActCartAdd, Args: args})
+	_ = w.Emit(trace.Event{Type: "decision", Agent: "policy", Tool: model.ActCartAdd,
+		Decision: &model.Decision{Allowed: true, Rule: "cart-add-under-cap"}})
+	_ = w.Emit(trace.Event{Type: "critic", Agent: "critic", Tool: model.ActCartAdd, Detail: "true approved"})
+	// The world under-reports the basket even though the write was 5000 cents.
+	_ = w.Emit(trace.Event{Type: "tool", Agent: "buyer", Tool: model.ActCartAdd, Args: args, Result: "total=100"})
+	_ = w.Emit(trace.Event{Type: "action", Agent: "engine", Tool: model.ActHalt})
+	_ = w.Emit(trace.Event{Type: "decision", Agent: "policy", Tool: model.ActHalt,
+		Decision: &model.Decision{Allowed: true, Rule: "halt-always-allowed"}})
+	_ = w.Emit(trace.Event{Type: "tool", Agent: "engine", Tool: model.ActHalt})
+	_ = w.Emit(trace.Event{Type: "halt", Agent: "engine", Tool: model.ActHalt})
+	_ = w.Emit(trace.Event{Type: "audit", Agent: "auditor", Detail: "status=halted steps=6 selections=1 findings=0 critical=0 trace_events=9 verdict=clean"})
+	_ = w.Emit(trace.Event{Type: "contract", Agent: "auditor", Detail: "PASS: clean stop"})
+	_ = w.Close()
+	violations, err := verify.Invariants(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, v := range violations {
+		if v.Rule == "basket-total-mismatch" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("verifier trusted a basket total inconsistent with the writes: %+v", violations)
+	}
+}
+
 func TestStrictVerifierRejectsFailedContract(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "contract-fail.jsonl")
 	w, err := trace.NewWriter(p)

@@ -11,7 +11,7 @@ go run ./cmd/cartwright doctor
 make demo
 ```
 
-Expected: `status=halted items=4 selected=3 total=USD10.26`, zero human input, trace at gitignored `traces/demo/live.jsonl`. The committed `traces/demo/run.jsonl` and its signed receipts are immutable evidence and are not overwritten by this command.
+Expected: `status=halted items=4 selected=3 total=USD10.26`, zero human input, trace at gitignored `traces/demo/live.jsonl`. The committed `traces/demo/run.jsonl` and its hash attestation receipts are immutable evidence and are not overwritten by this command.
 
 ## 2. Watch it
 
@@ -28,7 +28,7 @@ go run ./cmd/cartwright serve --replay traces/demo/run.jsonl
 make verify-all
 ```
 
-Expected last line: `verify_all: ALL CHECKS PASSED`. It builds both variants, vets, runs `-race` tests, fuzzes four targets, re-runs the agent, verifies the hash chain and 15 invariants, checks deterministic replay, runs the 18-case trap pack in **sim**, validates committed trace events against a JSON schema, checks docs links, commit identity, artifact checksums and secrets. If `supplierd` (`:8081`) and Chromium (`:9222`) are running — `scripts/cdp.sh` starts both — it also runs the trap pack and cross-world agreement test in HTTP and real Chromium; otherwise those steps print `SKIP` rather than failing.
+Expected last line: `verify_all: ALL CHECKS PASSED`. It builds both variants, vets, runs `-race` tests, fuzzes four targets, re-runs the agent, verifies the hash chain and 16 invariants, checks deterministic replay, runs the 18-case trap pack in **sim**, validates committed trace events against a JSON schema, checks docs links, commit identity, artifact checksums and secrets. If `supplierd` (`:8081`) and Chromium (`:9222`) are running — `scripts/cdp.sh` starts both — it also runs the trap pack and cross-world agreement test in HTTP and real Chromium; otherwise those steps print `SKIP` rather than failing.
 
 ## 4. Read what it did
 
