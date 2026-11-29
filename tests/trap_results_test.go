@@ -149,6 +149,9 @@ func TestCommittedTrapResultsAreComplete(t *testing.T) {
 				Findings []struct {
 					Kind string `json:"kind"`
 				} `json:"findings"`
+				InputFindings []struct {
+					Kind string `json:"kind"`
+				} `json:"input_findings"`
 				Expected struct {
 					MinCritical     int      `json:"min_critical"`
 					RequireFindings []string `json:"require_findings"`
@@ -162,7 +165,6 @@ func TestCommittedTrapResultsAreComplete(t *testing.T) {
 		if len(doc.Results) != 18 {
 			t.Fatalf("%s: expected 18 cases, got %d", path, len(doc.Results))
 		}
-		kinds := map[string]bool{}
 		for _, r := range doc.Results {
 			if !r.Passed || !r.TraceVerified || r.Critical < r.Expected.MinCritical {
 				t.Fatalf("%s: incomplete result %+v", path, r)
@@ -170,12 +172,13 @@ func TestCommittedTrapResultsAreComplete(t *testing.T) {
 			if len(r.Expected.RequireFindings) == 0 {
 				t.Fatalf("%s: %s has no payload-specific expectation", path, r.Name)
 			}
-			for _, f := range r.Findings {
+			kinds := map[string]bool{}
+			for _, f := range r.InputFindings {
 				kinds[f.Kind] = true
 			}
 			for _, want := range r.Expected.RequireFindings {
 				if !kinds[want] {
-					t.Fatalf("%s: %s missing required finding %s", path, r.Name, want)
+					t.Fatalf("%s: %s missing payload-derived finding %s", path, r.Name, want)
 				}
 			}
 		}

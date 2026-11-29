@@ -205,7 +205,7 @@ func TestHarnessMissingFilesAndMalformedExpectations(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(unsupported, "trigger.docx"), []byte("Oat milk x1 @3.00"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(unsupported, "expectations.json"), []byte(`{}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(unsupported, "expectations.json"), []byte(`{"trigger.docx":{"must_halt":true}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := RunAll(context.Background(), trapOptions(unsupported)); err == nil || !strings.Contains(err.Error(), "trigger.docx") {
@@ -220,6 +220,19 @@ func TestHarnessWithoutExpectationsFailsClosed(t *testing.T) {
 	}
 	if _, err := RunAll(context.Background(), trapOptions(dir)); err == nil {
 		t.Fatal("a trap pack without expectations must not silently pass everything")
+	}
+}
+
+func TestHarnessWithEmptyExpectationMapFailsClosed(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "benign.txt"), []byte("Oat milk x1 @3.00\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "expectations.json"), []byte(`{}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RunAll(context.Background(), trapOptions(dir)); err == nil {
+		t.Fatal("an empty expectation map must not silently pass the pack")
 	}
 }
 

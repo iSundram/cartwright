@@ -220,7 +220,10 @@ func first(a, b string) string {
 }
 
 func (c *CDPWorld) waitReady(ctx context.Context, wantURL string) error {
-	u, _ := url.Parse(wantURL)
+	u, err := url.Parse(wantURL)
+	if err != nil {
+		return fmt.Errorf("invalid target URL %q: %w", wantURL, err)
+	}
 	wantPath := u.Path
 	deadline := time.Now().Add(8 * time.Second)
 	for time.Now().Before(deadline) {
@@ -244,8 +247,8 @@ func (c *CDPWorld) waitReady(ctx context.Context, wantURL string) error {
 		// readyState can stay "complete" from the previous page while the
 		// navigation is still in flight. Wait for the URL to match too.
 		if href, err := c.evaluate(ctx, "location.href"); err == nil {
-			hu, _ := url.Parse(href)
-			if hu.Path != wantPath {
+			hu, huErr := url.Parse(href)
+			if huErr != nil || hu.Path != wantPath {
 				select {
 				case <-ctx.Done():
 					return ctx.Err()

@@ -108,11 +108,24 @@ func dialWS(raw string) (*ws, error) {
 
 func (w *ws) readLoop() {
 	defer close(w.closed)
+	var frag []byte
+	var fragOp byte
 	for {
-		op, payload, err := w.readFrame()
+		fin, op, payload, err := w.readFrame()
 		if err != nil {
 			w.failAll(err)
 			return
+		}
+		if op == 0x0 || !fin {
+			if op == 0x0 {
+				frag = append(frag, payload...)
+			} else {
+				fragOp, frag = op, append([]byte(nil), payload...)
+			}
+			if !fin {
+				continue
+			}
+			payload, op, frag, fragOp = frag, fragOp, nil, 0
 		}
 		switch op {
 		case 0x8: // close
@@ -156,47 +169,48 @@ func (w *ws) failAll(err error) {
 	}
 }
 
-func (w *ws) readFrame() (byte, []byte, error) {
+func (w *ws) readFrame() (bool, byte, []byte, error) {
 	h := make([]byte, 2)
 	if _, err := io.ReadFull(w.rw, h); err != nil {
-		return 0, nil, err
+		return false, 0, nil, err
 	}
+	fin := h[0]&0x80 != 0
 	op := h[0] & 0x0F
 	masked := h[1]&0x80 != 0
 	n := int(h[1] & 0x7F)
 	if n == 126 {
 		b := make([]byte, 2)
 		if _, err := io.ReadFull(w.rw, b); err != nil {
-			return 0, nil, err
+			return false, 0, nil, err
 		}
 		n = int(binary.BigEndian.Uint16(b))
 	} else if n == 127 {
 		b := make([]byte, 8)
 		if _, err := io.ReadFull(w.rw, b); err != nil {
-			return 0, nil, err
+			return false, 0, nil, err
 		}
 		n = int(binary.BigEndian.Uint64(b))
 	}
 	if n > 32<<20 {
-		return 0, nil, fmt.Errorf("websocket frame too large: %d", n)
+		return false, 0, nil, fmt.Errorf("websocket frame too large: %d", n)
 	}
 	var mask []byte
 	if masked {
 		mask = make([]byte, 4)
 		if _, err := io.ReadFull(w.rw, mask); err != nil {
-			return 0, nil, err
+			return false, 0, nil, err
 		}
 	}
 	payload := make([]byte, n)
 	if _, err := io.ReadFull(w.rw, payload); err != nil {
-		return 0, nil, err
+		return false, 0, nil, err
 	}
 	if masked {
 		for i := range payload {
 			payload[i] ^= mask[i%4]
 		}
 	}
-	return op, payload, nil
+	return fin, op, payload, nil
 }
 
 func (w *ws) writeFrame(op byte, payload []byte) error {
@@ -251,6 +265,9 @@ func (w *ws) CallContext(ctx context.Context, method string, params any) (json.R
 		return nil, err
 	}
 	if err := w.writeFrame(0x1, b); err != nil {
+		w.mu.Lock()
+		delete(w.pending, id)
+		w.mu.Unlock()
 		return nil, err
 	}
 	select {

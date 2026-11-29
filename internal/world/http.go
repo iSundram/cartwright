@@ -210,11 +210,11 @@ func (w *HTTPWorld) AddToCart(ctx context.Context, productID string, qty int) (m
 		return model.PageSnapshot{}, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	client := &http.Client{
-		Timeout: 10 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
+	// Copy the session client so POST /add carries the login cookie while the
+	// redirect stays visible to the caller for basket verification.
+	client := *w.client
+	client.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
 	}
 	resp, err := client.Do(req)
 	if err != nil {

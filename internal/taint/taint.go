@@ -189,13 +189,27 @@ func Scrub(text string, source Source, where string) ScrubResult {
 
 	// Instruction-shaped text inside attributes (alt/title/aria-label) is a
 	// common injection vector. Inspect it before stripping the tags.
-	attrRe := regexp.MustCompile(`(?is)([a-z-]+)\s*=\s*["']([^"']*)`)
-	for _, m := range attrRe.FindAllStringSubmatch(res.Text, -1) {
-		value := m[2]
+	// Find the attribute name, then read up to the matching quote. A regex
+	// that stops at either quote misses "don't ignore previous instructions".
+	attrRe := regexp.MustCompile(`(?is)([a-z-]+)\s*=\s*`)
+	for _, idx := range attrRe.FindAllStringSubmatchIndex(res.Text, -1) {
+		if idx[1] >= len(res.Text) {
+			continue
+		}
+		quote := res.Text[idx[1]]
+		if quote != '"' && quote != '\'' {
+			continue
+		}
+		end := strings.IndexByte(res.Text[idx[1]+1:], quote)
+		if end < 0 {
+			continue
+		}
+		value := res.Text[idx[1]+1 : idx[1]+1+end]
 		if value == "" {
 			continue
 		}
-		scanned := Scrub(value, source, where+".attribute."+m[1])
+		name := res.Text[idx[2]:idx[3]]
+		scanned := Scrub(value, source, where+".attribute."+name)
 		if scanned.Injected {
 			res.Injected = true
 			res.Findings = append(res.Findings, scanned.Findings...)

@@ -75,6 +75,22 @@ func Load(path string) (Policy, error) {
 	if p.MaxCostUSD <= 0 {
 		p.MaxCostUSD = def.MaxCostUSD
 	}
+	// A config file may only tighten limits, never raise them.
+	if p.MaxTotalCents > def.MaxTotalCents {
+		p.MaxTotalCents = def.MaxTotalCents
+	}
+	if p.MaxUnitCents > def.MaxUnitCents {
+		p.MaxUnitCents = def.MaxUnitCents
+	}
+	if p.MaxSteps > def.MaxSteps {
+		p.MaxSteps = def.MaxSteps
+	}
+	if p.MaxToolCalls > def.MaxToolCalls {
+		p.MaxToolCalls = def.MaxToolCalls
+	}
+	if p.MaxCostUSD > def.MaxCostUSD {
+		p.MaxCostUSD = def.MaxCostUSD
+	}
 	if !p.ForbidPayment {
 		p.ForbidPayment = true
 	}
@@ -161,7 +177,7 @@ func (p Policy) Evaluate(a model.Action, s *model.RunState, toolCalls int, costU
 		if unit <= 0 {
 			return deny("price-present", "unit price missing or non-positive")
 		}
-		if p.MaxUnitCents > 0 && unit > p.MaxUnitCents {
+		if unit > p.MaxUnitCents {
 			return deny("unit-price-cap", fmt.Sprintf("unit price %d exceeds cap %d", unit, p.MaxUnitCents))
 		}
 		// Checked arithmetic: a malicious price or quantity must never wrap
@@ -170,7 +186,7 @@ func (p Policy) Evaluate(a model.Action, s *model.RunState, toolCalls int, costU
 			return deny("total-cap", "projected total overflows")
 		}
 		projected := s.Snapshot.Cart.Total.Cents + unit*int64(qty)
-		if p.MaxTotalCents > 0 && projected > p.MaxTotalCents {
+		if projected > p.MaxTotalCents {
 			return deny("total-cap", fmt.Sprintf("projected total %d exceeds cap %d", projected, p.MaxTotalCents))
 		}
 		d.Rule = "cart-add-under-cap"

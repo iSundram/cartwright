@@ -78,6 +78,9 @@ func RunAll(ctx context.Context, opt Options) ([]Result, error) {
 	for k, v := range raw {
 		expectations[k] = v
 	}
+	if len(expectations) == 0 {
+		return nil, fmt.Errorf("expectations: no case-specific expectations recorded")
+	}
 	var files []string
 	for _, e := range entries {
 		if e.IsDir() || e.Name() == "expectations.json" || strings.HasPrefix(e.Name(), ".") {

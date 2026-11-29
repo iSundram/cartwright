@@ -17,6 +17,7 @@ type fakeSupplier struct {
 	cart           map[string]map[string]int
 	searchCalls    int
 	searchCookies  []string
+	addCookies     []string
 	cartCalls      int
 	addCalls       int
 	addForm        map[string]string
@@ -115,6 +116,7 @@ func newFakeSupplier(t *testing.T) (*fakeSupplier, *httptest.Server) {
 			_, total := f.totals(id)
 			fmt.Fprintf(w, `<html><head><title>Basket</title></head><body><h1>Basket %s</h1><p class="total" data-total="%d"></p></body></html>`, id, total)
 		case path == "add":
+			f.addCookies = append(f.addCookies, r.Header.Get("Cookie"))
 			f.addCalls++
 			if err := r.ParseForm(); err != nil {
 				http.Error(w, "bad form", 400)
@@ -390,6 +392,17 @@ func TestHTTPWorldPersistsLoginCookie(t *testing.T) {
 		if !strings.Contains(c, "cartwright_session=demo") {
 			t.Fatalf("session cookie was not persisted: %q", c)
 		}
+	}
+}
+
+func TestHTTPWorldAddToCartCarriesSessionCookie(t *testing.T) {
+	f, srv := newFakeSupplier(t)
+	w := newHTTPTestWorld(t, srv.URL)
+	if _, err := w.AddToCart(context.Background(), "fm-oat", 1); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.addCookies) == 0 || !strings.Contains(f.addCookies[0], "cartwright_session=demo") {
+		t.Fatalf("POST /add dropped the login cookie: %v", f.addCookies)
 	}
 }
 

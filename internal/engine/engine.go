@@ -192,7 +192,15 @@ func (e *Engine) Resume(ctx context.Context, path string) (*model.RunState, erro
 			break
 		}
 	}
-	terminal := naturalHalt && (s.Step >= len(s.Plan) || s.Status == model.StatusHalted)
+	haltedBySwitch := false
+	for _, f := range s.Findings {
+		if strings.EqualFold(f.Kind, "kill-switch") && strings.EqualFold(f.Severity, "critical") &&
+			!strings.Contains(strings.ToLower(f.Detail), "budget") {
+			haltedBySwitch = true
+			break
+		}
+	}
+	terminal := (naturalHalt && (s.Step >= len(s.Plan) || s.Status == model.StatusHalted)) || haltedBySwitch
 	e.state = s
 	e.state.Status = model.StatusRunning
 
@@ -239,7 +247,8 @@ func (e *Engine) Resume(ctx context.Context, path string) (*model.RunState, erro
 				fmt.Sprintf("checkpoint price %d for %s does not match catalogue %d", unit, id, cataloguePrice), "", "critical")
 			continue
 		}
-		d := e.cfg.Policy.Evaluate(model.Action{Kind: a.Kind, Args: a.Args}, e.state, 0, 0)
+		d := e.cfg.Policy.Evaluate(model.Action{Kind: a.Kind, Args: a.Args}, e.state,
+			e.registry.Calls(), e.cfg.Budget.Snapshot().CostUSD)
 		if !d.Allowed {
 			e.replayRejected = true
 			_ = e.emit("finding", "engine", "resume-replay-rejected", nil,
@@ -277,15 +286,15 @@ func (e *Engine) Resume(ctx context.Context, path string) (*model.RunState, erro
 				"checkpoint replay exhausted the tool budget: "+err.Error(), "", "critical")
 			continue
 		}
-		snap, err := e.cfg.World.AddToCart(ctx, id, qty)
-		if err != nil {
-			return nil, fmt.Errorf("resume replay of %s: %w", id, err)
-		}
 		if err := e.cfg.Budget.Spend(cost); err != nil {
 			e.replayRejected = true
 			_ = e.emit("finding", "engine", "resume-replay-rejected", nil,
 				"checkpoint replay broke the spend budget: "+err.Error(), "", "critical")
 			continue
+		}
+		snap, err := e.cfg.World.AddToCart(ctx, id, qty)
+		if err != nil {
+			return nil, fmt.Errorf("resume replay of %s: %w", id, err)
 		}
 		// Observe the world's real cart after the write. A checkpoint may lie
 		// about its running total; the basket in the world cannot.
@@ -899,7 +908,8 @@ func (e *Engine) updateSnapshot(raw model.PageSnapshot) {
 			}
 		}
 	}
-	// A hostile page title/body taints every product advertised on it.
+	// A hostile page title taints every product advertised on it. Product
+	// prose is handled per product above.
 	if pageLevel {
 		for _, p := range clean.Products {
 			e.injected[p.ID] = true

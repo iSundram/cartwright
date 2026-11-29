@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
@@ -51,6 +52,13 @@ func Load(path string) (*Store, error) {
 func (s *Store) Observe(productID string, price int64) *model.Finding {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if price <= 0 {
+		return &model.Finding{
+			ID: model.NewID("f"), Kind: "invalid-price", Severity: "warn",
+			Source: "memory", At: time.Now(),
+			Detail: productID + " has a non-positive observed price " + strconv.FormatInt(price, 10) + "; ignored",
+		}
+	}
 	prev, ok := s.entries[productID]
 	var finding *model.Finding
 	if ok && prev.Price > 0 {

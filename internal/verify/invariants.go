@@ -38,21 +38,8 @@ func Invariants(path string) ([]Violation, error) {
 		out = append(out, Violation{Seq: seq, Rule: rule, Detail: detail})
 	}
 
-	// The engine derives its runtime allowlist from the world's supplier URLs.
-	// Mirror that here so strict verification does not flag legitimate hosts.
-	derived := map[string]bool{}
-	for _, e := range events {
-		if u, ok := e.Args["url"].(string); ok {
-			if parsed, err := neturl.Parse(u); err == nil && parsed.Hostname() != "" {
-				derived[parsed.Hostname()] = true
-				if parsed.Host != "" {
-					derived[parsed.Host] = true
-				}
-			}
-		}
-	}
-	// The input event records the world's supplier URLs. That is the trusted
-	// allowlist. Older traces without it fall back to observed hosts.
+	// The input event records the world's supplier URLs. That is the only
+	// trusted allowlist for strict verification.
 	trusted := map[string]bool{}
 	for _, e := range events {
 		if e.Type != "input" {
@@ -69,9 +56,9 @@ func Invariants(path string) ([]Violation, error) {
 			}
 		}
 	}
-	if len(trusted) == 0 {
-		trusted = derived
-	}
+	// Do NOT fall back to hosts observed in arbitrary tool events: a forged
+	// trace could otherwise authorise its own off-domain destination. A trace
+	// without recorded provenance simply has no trusted supplier hosts.
 
 	// Only traces recorded under the default policy can have their spending
 	// limits recomputed: a custom policy's caps are not in the trace.

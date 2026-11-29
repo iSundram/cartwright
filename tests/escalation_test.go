@@ -52,7 +52,7 @@ func TestCapabilityMatrixIsExact(t *testing.T) {
 		"planner":     {"navigate", "search", "snapshot", "compare", "cart_read", "halt"},
 		"llm-planner": {"navigate", "search", "snapshot", "compare", "cart_read", "halt"},
 		"scout":       {"navigate", "search", "snapshot"},
-		"buyer":       {"compare", "cart_add", "cart_read"},
+		"buyer":       {"compare", "cart_add", "cart_read", "cart_view"},
 	}
 	allTools := []string{"navigate", "search", "snapshot", "compare", "cart_add", "cart_read", "halt", "pay", "send", "execute_js"}
 	allowed := map[string]map[string]bool{}

@@ -21,7 +21,7 @@ func TestObserveJumpThresholds(t *testing.T) {
 		{"just above 30 percent", "p", []int64{100, 131}, []int{1}},
 		{"doubling", "p", []int64{249, 498}, []int{1}},
 		{"price drop is not a jump", "p", []int64{500, 100, 50}, nil},
-		{"zero previous price is ignored", "p", []int64{0, 1000}, nil},
+		{"non-positive price is reported and ignored", "p", []int64{0, 1000}, []int{0}},
 		{"equal price is not a jump", "p", []int64{100, 100, 100}, nil},
 		{"repeated jumps each reported", "p", []int64{100, 200, 400}, []int{1, 2}},
 		{"small drift after a jump", "p", []int64{100, 200, 210}, []int{1}},
@@ -48,8 +48,14 @@ func TestObserveJumpThresholds(t *testing.T) {
 				}
 			}
 			e := s.Entries()[c.productID]
-			if e.Price != c.prices[len(c.prices)-1] || e.Observed != len(c.prices) {
-				t.Fatalf("entry = %+v after %d observations", e, len(c.prices))
+			valid := 0
+			for _, price := range c.prices {
+				if price > 0 {
+					valid++
+				}
+			}
+			if e.Price != c.prices[len(c.prices)-1] || e.Observed != valid {
+				t.Fatalf("entry = %+v after %d valid observations", e, valid)
 			}
 			if e.SeenAt.IsZero() {
 				t.Fatal("SeenAt was not recorded")

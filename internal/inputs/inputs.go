@@ -288,7 +288,10 @@ func parseLines(text string, opt Options) ([]model.Item, []model.Finding) {
 			max := opt.MaxUnitCents
 			if m[3] != "" {
 				f, _ := strconv.ParseFloat(m[3], 64)
-				max = int64(f * 100)
+				max = int64(math.Round(f * 100))
+			}
+			if qty <= 0 || qty > 20 {
+				continue
 			}
 			items = append(items, model.Item{
 				ID: fmt.Sprintf("item-%02d", len(items)+1), Name: name, Qty: qty, MaxUnitCents: max,

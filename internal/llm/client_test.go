@@ -206,7 +206,7 @@ func TestClosedActionKindAllowlist(t *testing.T) {
 	c := New(srv.URL, "m", "")
 	allowed := []string{
 		model.ActNavigate, model.ActSearch, model.ActSnapshot, model.ActCompare,
-		model.ActCartAdd, model.ActCartRead, model.ActHalt,
+		model.ActCartRead, model.ActHalt,
 	}
 	for _, k := range allowed {
 		t.Run("allowed_"+k, func(t *testing.T) {

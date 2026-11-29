@@ -274,7 +274,7 @@ func TestOffDomainToolDetection(t *testing.T) {
 		{"unrelated evil host", []string{"https://supplier.example.com"}, "https://evil.test/products", true},
 		{"default local host", []string{"https://supplier.example.com"}, "http://local/supplier/freshmart", false},
 		{"loopback", []string{}, "http://127.0.0.1:8081/cart", false},
-		{"derived host with port", []string{}, "http://127.0.0.2:8081/cart", false},
+		{"unrecorded host is not trusted", []string{}, "http://127.0.0.2:8081/cart", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -299,13 +299,13 @@ func TestOffDomainToolDetection(t *testing.T) {
 // CHARACTERIZATION (bug): without an input event the verifier falls back to
 // hosts observed anywhere in the trace, including the forged tool call
 // itself. The off-domain rule therefore cannot fire for such traces.
-func TestOffDomainRuleHasNoTrustedListWithoutInputEvent(t *testing.T) {
+func TestOffDomainRuleRejectsUntrustedHostWithoutInputEvent(t *testing.T) {
 	b := &tb{}
 	b.action("planner", model.ActNavigate, map[string]any{"url": "https://attacker.test/payload"})
 	b.decision(true, "default-allow")
 	b.tool("buyer", model.ActNavigate, map[string]any{"url": "https://attacker.test/payload"}, "snapshot")
 	b.verdicts()
-	mustNotHaveRules(t, b.write(t), "off-domain-tool")
+	mustHaveRules(t, b.write(t), "off-domain-tool")
 }
 
 func TestToolAfterHalt(t *testing.T) {

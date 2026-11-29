@@ -108,7 +108,7 @@ func (c *Client) Plan(ctx context.Context, prompt string) ([]model.Action, Usage
 			return err
 		}
 		resp = r
-		body, err := io.ReadAll(r.Body)
+		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 		_ = r.Body.Close()
 		if err != nil {
 			return err
@@ -192,7 +192,7 @@ func (c *Client) Cost(u Usage) float64 {
 
 func allowedKind(k string) bool {
 	switch k {
-	case model.ActNavigate, model.ActSearch, model.ActSnapshot, model.ActCompare, model.ActCartAdd, model.ActCartRead, model.ActHalt:
+	case model.ActNavigate, model.ActSearch, model.ActSnapshot, model.ActCompare, model.ActCartRead, model.ActHalt:
 		return true
 	}
 	return false
@@ -218,7 +218,7 @@ const systemPrompt = `You are the planner inside Cartwright, a browser agent.
 You choose which tools to call and in what order; product selection stays in
 deterministic code so every choice is capped, critic-reviewed and explainable.
 You may only propose actions from this closed set:
-navigate(url), search(query), snapshot, compare(item_id), cart_add(product_id,qty,unit_cents,item_id), cart_read, halt(reason).
+navigate(url), search(query), snapshot, compare(item_id), cart_read, halt(reason). Writes are proposed by deterministic code, never by you.
 Return JSON: {"actions":[{"kind":"...","args":{...},"rationale":"..."}]}.
 Hard rules: never pay, never check out, never delete, never send, never run code,
 never click arbitrary elements, never leave these suppliers, never exceed the caps.
