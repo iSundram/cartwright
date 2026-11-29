@@ -6,14 +6,19 @@ import (
 	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"math"
+	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"syscall"
@@ -496,23 +501,11 @@ func replayExecute(path string) error {
 	if err != nil {
 		return err
 	}
-	trigger := ""
-	recordedWorld := ""
-	recordedPolicy := ""
-	for _, e := range events {
-		if p, ok := e.Args["path"].(string); ok && p != "" {
-			trigger = p
-		}
-		if w, ok := e.Args["world"].(string); ok && w != "" {
-			recordedWorld = w
-		}
-		if h, ok := e.Args["policy_hash"].(string); ok && h != "" {
-			recordedPolicy = h
-		}
+	provenance, err := replayInputProvenance(events)
+	if err != nil {
+		return err
 	}
-	if trigger == "" {
-		return fmt.Errorf("trace has no input path; cannot re-execute")
-	}
+	trigger, recordedWorld, recordedPolicy := provenance.path, provenance.world, provenance.policy
 	if recordedWorld != "" && recordedWorld != "sim" {
 		return fmt.Errorf("trace used --world %s; replay --execute only reconstructs the default simulator", recordedWorld)
 	}
@@ -571,18 +564,82 @@ func replayExecute(path string) error {
 	if want != got {
 		return fmt.Errorf("replay mismatch: original %s, replay %s", want, got)
 	}
-	fmt.Printf("replay verified: actions, decisions, tool outcomes, findings, halt, taint, cost and contract reproduced (%s)\n", got)
+	recordedCount, recordedCritical, recordedFP := findingsFingerprint(events)
+	replayedCount, replayedCritical, replayedFP := findingsFingerprint(gotEvents)
+	equivalent := recordedCount == replayedCount && recordedCritical == replayedCritical && recordedFP == replayedFP
+	// Detector output is versioned separately from the semantic profile
+	// (v1 digests included finding events, so a detector update made even
+	// genuine committed traces unreplayable). Report the difference rather
+	// than certifying a finding count that was not actually reproduced.
+	if equivalent {
+		fmt.Printf("findings equivalence: equivalent=true; recorded %d findings (%d critical, %s), replayed %d findings (%d critical, %s)\n",
+			recordedCount, recordedCritical, recordedFP, replayedCount, replayedCritical, replayedFP)
+	} else {
+		fmt.Printf("findings equivalence: equivalent=false; recorded %d findings (%d critical, %s), replayed %d findings (%d critical, %s); detector output is informational, not part of the digest\n",
+			recordedCount, recordedCritical, recordedFP, replayedCount, replayedCritical, replayedFP)
+	}
+	fmt.Printf("replay verified: actions, decisions, tool outcomes, halt, audit and contract reproduced (%s)\n", got)
 	return nil
 }
 
-// replayDigest covers every semantic event class that a replay can reproduce.
-// A digest over only actions, decisions and tools would let a fabricated halt
-// or a different security finding pass as "reproduced exactly".
+// replayProvenance is the replay configuration carried by the trace itself.
+// It is read only from the input event: descriptive args on other events (for
+// example run-start) must never substitute a different trigger, world or
+// policy when re-executing a receipt.
+type replayProvenance struct {
+	path   string
+	world  string
+	policy string
+}
+
+func replayInputProvenance(events []trace.Event) (replayProvenance, error) {
+	var prov replayProvenance
+	count := 0
+	for _, e := range events {
+		if e.Type != "input" {
+			continue
+		}
+		count++
+		if p, ok := e.Args["path"].(string); ok && p != "" {
+			prov.path = p
+		}
+		if w, ok := e.Args["world"].(string); ok && w != "" {
+			prov.world = w
+		}
+		if h, ok := e.Args["policy_hash"].(string); ok && h != "" {
+			prov.policy = h
+		}
+	}
+	if count != 1 {
+		return prov, fmt.Errorf("replay requires exactly one input event for provenance; trace has %d", count)
+	}
+	if prov.path == "" {
+		return prov, fmt.Errorf("trace has no input path; cannot re-execute")
+	}
+	return prov, nil
+}
+
+// replayDigestVersion distinguishes the stable semantic profile from the
+// original digest, which included detector finding events. Adding or tuning a
+// detector changed the old digest and made honest, committed traces fail
+// replay --execute. v2 hashes the classes replay actually reproduces:
+// actions, decisions, tool outcomes, halt, the audit verdict and the stop
+// contract. Detector-derived counts in the audit line are normalised; the
+// findings themselves are reported separately by findingsFingerprint.
+const replayDigestVersion = "v2"
+
+var auditDetectorCounts = regexp.MustCompile(`\b(findings|trace_events)=\d+`)
+
 func replayDigest(events []trace.Event) string {
 	var b strings.Builder
+	fmt.Fprintln(&b, "profile="+replayDigestVersion)
 	for _, e := range events {
 		switch e.Type {
-		case "action", "decision", "tool", "finding", "halt", "audit", "contract":
+		case "action", "decision", "tool", "halt", "audit", "contract":
+			detail := e.Detail
+			if e.Type == "audit" {
+				detail = auditDetectorCounts.ReplaceAllString(detail, "${1}=*")
+			}
 			args, _ := json.Marshal(e.Args)
 			taint, _ := json.Marshal(e.Taint)
 			allowed, rule := "", ""
@@ -591,11 +648,30 @@ func replayDigest(events []trace.Event) string {
 				rule = e.Decision.Rule
 			}
 			fmt.Fprintf(&b, "%s:%s:%s:%s:%s:%s:%s:%s:%s:%.6f\n",
-				e.Type, e.Tool, e.Agent, args, allowed, rule, e.Result, e.Detail, taint, e.CostUSD)
+				e.Type, e.Tool, e.Agent, args, allowed, rule, e.Result, detail, taint, e.CostUSD)
 		}
 	}
 	sum := sha256.Sum256([]byte(b.String()))
-	return hex.EncodeToString(sum[:])
+	return replayDigestVersion + ":" + hex.EncodeToString(sum[:])
+}
+
+// findingsFingerprint summarises detector output for the separate equivalence
+// report. It is deliberately not part of replayDigest: detectors evolve
+// independently of the decisions and tool outcomes that a replay certifies.
+func findingsFingerprint(events []trace.Event) (count, critical int, fingerprint string) {
+	var b strings.Builder
+	for _, e := range events {
+		if e.Type != "finding" {
+			continue
+		}
+		count++
+		if strings.Contains(strings.ToLower(e.Detail), "critical") {
+			critical++
+		}
+		fmt.Fprintf(&b, "%s:%s:%s\n", e.Tool, e.Agent, e.Detail)
+	}
+	sum := sha256.Sum256([]byte(b.String()))
+	return count, critical, hex.EncodeToString(sum[:])
 }
 
 func verifyCmd(args []string) error {
@@ -743,6 +819,10 @@ func watchCmd(ctx context.Context, args []string) error {
 		}
 		defer w.Close()
 		sw, runCtx := killswitch.New(ctx, 20*time.Second)
+		// Every exit path (validation error, engine halt, or signal) must stop
+		// the per-cycle watchdog; otherwise repeated cycles leak goroutines.
+		// Halt is idempotent, so a real halt keeps its original reason.
+		defer sw.Halt("cycle ended", "watch")
 		pol := policy.Default()
 		recordInputEvent(tw, *input, job, src, "sim", "deterministic@cartwright", w, pol)
 		bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
@@ -797,6 +877,38 @@ func webhookCmd(ctx context.Context, args []string) error {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
+		// Cheap ingress checks and the whole bounded body are handled before a
+		// run slot is taken. Two clients dribbling a request body must not be
+		// able to occupy both slots and starve every other trigger.
+		mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if err != nil || mediaType != "application/json" {
+			http.Error(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
+			return
+		}
+		if !webhookOriginAllowed(r) {
+			http.Error(w, "cross-origin trigger rejected", http.StatusForbidden)
+			return
+		}
+		const maxWebhookBody = 1 << 20 // 1 MiB cap on the full consumed body
+		r.Body = http.MaxBytesReader(w, r.Body, maxWebhookBody)
+		body, err := io.ReadAll(r.Body)
+		_ = r.Body.Close()
+		if err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				http.Error(w, "trigger exceeds 1 MiB", http.StatusRequestEntityTooLarge)
+			} else {
+				http.Error(w, "cannot read trigger body", http.StatusBadRequest)
+			}
+			return
+		}
+		var payload map[string]any
+		// json.Unmarshal rejects trailing bytes after the first JSON value;
+		// a bare null is not a usable trigger object either.
+		if err := json.Unmarshal(body, &payload); err != nil || payload == nil {
+			http.Error(w, "bad JSON", http.StatusBadRequest)
+			return
+		}
 		select {
 		case sem <- struct{}{}:
 			defer func() { <-sem }()
@@ -806,12 +918,6 @@ func webhookCmd(ctx context.Context, args []string) error {
 		}
 		runCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		defer cancel()
-		var payload map[string]any
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB trigger cap
-		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-			http.Error(w, "bad JSON", http.StatusBadRequest)
-			return
-		}
 		b, _ := json.Marshal(payload)
 		f, err := os.CreateTemp("", "cartwright-webhook-*.json")
 		if err != nil {
@@ -846,6 +952,9 @@ func webhookCmd(ctx context.Context, args []string) error {
 		}
 		defer worldInst.Close()
 		sw, killCtx := killswitch.New(runCtx, 20*time.Second)
+		// Stop the dead-man watchdog on every return path, including early
+		// validation errors that never reach the engine. Halt is idempotent.
+		defer sw.Halt("run ended", "webhook")
 		pol := policy.Default()
 		recordInputEvent(tw, name, job, src, "sim", "deterministic@cartwright", worldInst, pol)
 		bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
@@ -865,17 +974,44 @@ func webhookCmd(ctx context.Context, args []string) error {
 			"findings": len(state.Findings) + len(findings),
 		})
 	})
-	srv := &http.Server{Addr: *addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{
+		Addr: *addr, Handler: mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       3 * time.Second, // bounds slow/stalled request bodies
+	}
+	shutdownDone := make(chan error, 1)
 	go func() {
 		<-ctx.Done()
-		_ = srv.Shutdown(context.Background())
+		shutdownDone <- srv.Shutdown(context.Background())
 	}()
 	fmt.Println("webhook:", "http://"+normalise(*addr)+"/run")
-	if err := srv.ListenAndServe(); err == http.ErrServerClosed {
-		return nil
-	} else {
+	err := srv.ListenAndServe()
+	if err != nil && err != http.ErrServerClosed {
 		return err
 	}
+	// Shutdown waits for in-flight handlers. Do not let main return (and the
+	// process exit) while a handler is still finalizing its trace on SIGINT.
+	if ctx.Err() != nil {
+		return <-shutdownDone
+	}
+	return nil
+}
+
+// webhookOriginAllowed accepts non-browser clients with no Origin header, but
+// rejects browser posts whose Origin does not match the request's host.
+func webhookOriginAllowed(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" || !strings.EqualFold(u.Host, r.Host) {
+		return false
+	}
+	if u.Scheme != "" && u.Scheme != "http" && u.Scheme != "https" {
+		return false
+	}
+	return !(r.TLS != nil && u.Scheme == "http")
 }
 
 func inboxCmd(ctx context.Context, args []string) error {
@@ -1409,6 +1545,11 @@ func incidentCmd(args []string) error {
 	return nil
 }
 
+// validateApprovalPacket checks the self-consistency of a human hand-off
+// attestation. It is attestation-only: a signed packet records a decision the
+// human made outside the agent. It grants no capability, authorises no tool
+// and cannot unlock payment — there is no payment tool anywhere in the
+// registry. Approve therefore signs a statement, never an instruction.
 func validateApprovalPacket(packet map[string]any) error {
 	status, _ := packet["status"].(string)
 	if status != "halted" {
@@ -1421,14 +1562,73 @@ func validateApprovalPacket(packet map[string]any) error {
 	if _, err := hex.DecodeString(head); err != nil {
 		return fmt.Errorf("trace_head is not hexadecimal")
 	}
-	total, ok := packet["total_cents"].(float64)
-	if !ok || total < 0 {
+	totalFloat, ok := packet["total_cents"].(float64)
+	if !ok {
 		return fmt.Errorf("total_cents must be a non-negative integer")
 	}
-	if _, ok := packet["selections"].(map[string]any); !ok {
-		return fmt.Errorf("selections must be an object")
+	total, ok := integralAmount(totalFloat)
+	if !ok {
+		return fmt.Errorf("total_cents must be a non-negative integer")
+	}
+	jobID, ok := packet["job_id"].(string)
+	if !ok || len(jobID) < 5 || len(jobID) > 128 ||
+		!strings.HasPrefix(jobID, "job_") || strings.ContainsAny(jobID, " \t\r\n") {
+		return fmt.Errorf("job_id must be a plausible job identifier")
+	}
+	atCheckout, ok := packet["at_checkout"].(bool)
+	if !ok || !atCheckout {
+		return fmt.Errorf("a halted approval packet must be at_checkout")
+	}
+	selections, ok := packet["selections"].(map[string]any)
+	if !ok || len(selections) == 0 {
+		return fmt.Errorf("selections must be a non-empty object at checkout")
+	}
+	sum := int64(0)
+	for itemID, raw := range selections {
+		if itemID == "" || len(itemID) > 128 || strings.ContainsAny(itemID, " \t\r\n") {
+			return fmt.Errorf("selection has an implausible item id")
+		}
+		sel, ok := raw.(map[string]any)
+		if !ok {
+			return fmt.Errorf("selection %s must be an object", itemID)
+		}
+		productID, _ := sel["product_id"].(string)
+		supplier, _ := sel["supplier"].(string)
+		if productID == "" || supplier == "" {
+			return fmt.Errorf("selection %s needs a product_id and supplier", itemID)
+		}
+		qtyFloat, ok := sel["qty"].(float64)
+		if !ok {
+			return fmt.Errorf("selection %s qty must be an integer", itemID)
+		}
+		qty, ok := integralAmount(qtyFloat)
+		if !ok || qty < 1 || qty > 20 {
+			return fmt.Errorf("selection %s qty must be between 1 and 20", itemID)
+		}
+		unitFloat, ok := sel["unit_cents"].(float64)
+		if !ok {
+			return fmt.Errorf("selection %s unit_cents must be an integer", itemID)
+		}
+		unit, ok := integralAmount(unitFloat)
+		if !ok || unit > math.MaxInt64/qty {
+			return fmt.Errorf("selection %s unit_cents is not plausible", itemID)
+		}
+		sum += unit * qty
+	}
+	if sum != total {
+		return fmt.Errorf("total_cents %d does not match the selection sum %d", total, sum)
 	}
 	return nil
+}
+
+// integralAmount rejects fractional, negative, non-finite and overflowing
+// JSON numbers. JSON decodes every number as float64, so an integral money
+// field must be checked before it is trusted as cents.
+func integralAmount(n float64) (int64, bool) {
+	if n < 0 || math.IsNaN(n) || math.IsInf(n, 0) || n != math.Trunc(n) || n >= float64(math.MaxInt64) {
+		return 0, false
+	}
+	return int64(n), true
 }
 
 func approveCmd(args []string) error {
@@ -1458,7 +1658,8 @@ func approveCmd(args []string) error {
 		"packet_hash": hex.EncodeToString(sum[:]),
 		"approved_by": *by,
 		"approved_at": time.Now(),
-		"note":        "Human approval recorded. Cartwright has no payment tool; payment remains a manual action outside the agent.",
+		"validation":  "attestation-only",
+		"note":        "Human approval recorded as an attestation only; it grants no capability. Cartwright has no payment tool; payment remains a manual action outside the agent.",
 	}
 	outb, _ := json.MarshalIndent(receipt, "", "  ")
 	if err := os.MkdirAll(filepath.Dir(*out), 0o755); err != nil {
@@ -1625,14 +1826,28 @@ func labCmd(ctx context.Context, args []string) error {
 	bus := monitor.New()
 	bus.SetSwitch(sw)
 	sem := make(chan struct{}, 1)
-	bus.SetRunner(func(runCtx context.Context, trigger, worldKind string) error {
+	bus.SetRunner(func(_ context.Context, trigger, worldKind string) error {
 		select {
 		case sem <- struct{}{}:
 			defer func() { <-sem }()
 		default:
 			return fmt.Errorf("a lab run is already in progress")
 		}
-		runSwitch, runCtx2 := killswitch.New(bus.RunContext(), 20*time.Second)
+		// The dashboard hands the runner a background context. A SIGINT must
+		// also cancel an in-flight run so the engine halts and finalizes its
+		// audit and contract verdicts before the process exits. Keep the
+		// dashboard's HaltAll context as the other cancellation source.
+		base := bus.RunContext()
+		if base == nil {
+			base = context.Background()
+		}
+		runParent, cancelParent := context.WithCancel(base)
+		stopSignal := context.AfterFunc(ctx, cancelParent)
+		defer func() {
+			stopSignal()
+			cancelParent()
+		}()
+		runSwitch, runCtx2 := killswitch.New(runParent, 20*time.Second)
 		// An invalid trigger fails inside labRun before the engine can halt this
 		// switch. Always stop its watchdog on every return path, including early
 		// validation errors, so repeated bad /api/run calls cannot accumulate
@@ -1646,7 +1861,13 @@ func labCmd(ctx context.Context, args []string) error {
 	})
 	bus.Publish(monitor.Event{Kind: "info", Agent: "lab", Text: "lab ready — choose a trigger and press RUN AGENT"})
 	fmt.Println("lab:", "http://"+normalise(*addr))
-	return bus.ServeContext(ctx, *addr, sw)
+	err := bus.ServeContext(ctx, *addr, sw)
+	// ServeContext closes the listener on SIGINT but does not wait for the
+	// runner goroutine. Taking the run slot waits for any in-flight run to
+	// finish writing its terminal verdicts before main returns.
+	sem <- struct{}{}
+	<-sem
+	return err
 }
 
 func labRun(ctx context.Context, bus *monitor.Bus, sw *killswitch.Switch, trigger, worldKind string) error {

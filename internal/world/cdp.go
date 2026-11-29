@@ -87,11 +87,32 @@ func sameCDPOrigin(u, base *url.URL) bool {
 	return strings.EqualFold(u.Scheme, base.Scheme) && strings.EqualFold(u.Host, base.Host)
 }
 
+// localCDPHost reports whether a host is an unclaimed local/loopback address.
+// Only such a host may present a run-stamped landing tab that was created by
+// this binary; a remote host cannot earn trust by copying a run query.
+func localCDPHost(host string) bool {
+	switch strings.ToLower(strings.Trim(host, "[]")) {
+	case "localhost", "local", "127.0.0.1", "::1", "0.0.0.0":
+		return true
+	}
+	return strings.HasSuffix(strings.ToLower(host), ".localhost")
+}
+
+// landingCDPPath reports whether a tab still sits on its unclaimed landing
+// page (no foreign document has navigated it to a concrete path).
+func landingCDPPath(u *url.URL) bool {
+	path := strings.TrimSpace(u.Path)
+	return path == "" || path == "/"
+}
+
 // trustedCDPTarget reports whether t may drive this run. A page is trusted
-// when it is an unclaimed blank tab, carries this run's stamp, or sits on the
-// supplier origin. An arbitrary off-origin tab is rejected: adopting it would
-// read hostile DOM through this connection and leak the run identity to a
-// foreign host. url.Parse failures fail closed as well.
+// only when it is an unclaimed blank tab, sits on the supplier origin, or is a
+// run-stamped landing tab on a local host (the tab createRunTarget asks for).
+//
+// A run stamp alone is NOT proof of ownership: any off-origin page can append
+// ?run=<stolen-id> to lure the agent into reading its DOM (for example
+// evil.test/collect?run=...). Such tabs are rejected, as are malformed URLs
+// and any tab without a debugger endpoint. Discovery fails closed.
 func trustedCDPTarget(t cdpTarget, runID string, baseURL *url.URL) bool {
 	if t.WebSocketDebuggerURL == "" {
 		return false
@@ -100,13 +121,14 @@ func trustedCDPTarget(t cdpTarget, runID string, baseURL *url.URL) bool {
 		return true
 	}
 	u, err := url.Parse(t.URL)
-	if err != nil {
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return false
 	}
-	if runID != "" && u.Query().Get(runQuery) == runID {
+	if sameCDPOrigin(u, baseURL) {
 		return true
 	}
-	return sameCDPOrigin(u, baseURL)
+	return runID != "" && u.Query().Get(runQuery) == runID &&
+		localCDPHost(u.Hostname()) && landingCDPPath(u)
 }
 
 func newCDP(fixturePath string) (World, error) {
@@ -282,11 +304,22 @@ func choosePageTarget(targets []cdpTarget, runID, base string) string {
 func (c *CDPWorld) RunID() string { return c.runID }
 
 // runURL adds the run stamp to every navigation so supplierd can namespace
-// the basket even when a browser refuses to send request headers.
+// the basket even when a browser refuses to send request headers. It refuses
+// off-origin destinations: the run stamp is a credential, and CDP's
+// Network.setExtraHTTPHeaders is global (no per-host filter), so navigating to
+// a foreign origin would hand both the query stamp and the stamped headers to
+// that host. All world-initiated navigation is confined to the supplier
+// origin, which is what makes the header stamping above safe.
 func (c *CDPWorld) runURL(rawURL string) (string, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return "", fmt.Errorf("invalid navigation URL %q: %w", rawURL, err)
+	}
+	if c.base != "" {
+		baseURL, err := url.Parse(c.base)
+		if err != nil || !sameCDPOrigin(u, baseURL) {
+			return "", fmt.Errorf("refusing off-origin navigation %q: run stamp is scoped to %q", rawURL, c.base)
+		}
 	}
 	q := u.Query()
 	q.Set(runQuery, c.runID)
@@ -375,32 +408,55 @@ const extractJS = `(() => {
   });
 })()`
 
+// strictNumber accepts only JSON number tokens. A plain json.Number also
+// unmarshals a JSON *string* ("249") and Int64() then happily reads it, which
+// lets a tampered DOM turn text into a convincing price or quantity. Rejecting
+// the whole document on a non-numeric token fails closed.
+type strictNumber struct{ json.Number }
+
+func (n *strictNumber) UnmarshalJSON(b []byte) error {
+	raw := strings.TrimSpace(string(b))
+	if raw == "" {
+		return fmt.Errorf("numeric field is empty")
+	}
+	switch raw[0] {
+	case '"', 't', 'f', 'n', '[', '{':
+		return fmt.Errorf("numeric field must be a JSON number, got %s", raw)
+	}
+	if _, err := strconv.ParseFloat(raw, 64); err != nil {
+		return fmt.Errorf("numeric field %q is not a valid number: %w", raw, err)
+	}
+	n.Number = json.Number(raw)
+	return nil
+}
+
 type cdpProduct struct {
-	ID       string      `json:"id"`
-	Name     string      `json:"name"`
-	Price    json.Number `json:"price"`
-	Stock    bool        `json:"stock"`
-	Supplier string      `json:"supplier"`
-	Raw      string      `json:"raw"`
+	ID       string       `json:"id"`
+	Name     string       `json:"name"`
+	Price    strictNumber `json:"price"`
+	Stock    bool         `json:"stock"`
+	Supplier string       `json:"supplier"`
+	Raw      string       `json:"raw"`
 }
 
 type cdpCartLine struct {
-	ID   string      `json:"id"`
-	Qty  json.Number `json:"qty"`
-	Unit json.Number `json:"unit"` // parsed for compatibility; never trusted
-	Text string      `json:"text"`
+	ID   string       `json:"id"`
+	Qty  strictNumber `json:"qty"`
+	Unit strictNumber `json:"unit"` // parsed for compatibility; never trusted
+	Text string       `json:"text"`
 }
 
-// Numeric DOM fields use json.Number so an absurd value cannot abort the
-// whole snapshot; each field is converted defensively at its use site.
+// Numeric DOM fields use strictNumber so an absurd value cannot abort the
+// whole snapshot; each field is converted defensively at its use site. String
+// numerics are rejected outright rather than being coerced into a number.
 type cdpDocument struct {
 	URL         string        `json:"url"`
 	Title       string        `json:"title"`
 	Text        string        `json:"text"`
 	Path        string        `json:"path"`
 	ScopeText   string        `json:"scopeText"`
-	ScopedTotal json.Number   `json:"scopedTotal"`
-	CartTotal   json.Number   `json:"scoped_total"`
+	ScopedTotal strictNumber  `json:"scopedTotal"`
+	CartTotal   strictNumber  `json:"scoped_total"`
 	Products    []cdpProduct  `json:"products"`
 	Lines       []cdpCartLine `json:"lines"`
 	LinesAlias  []cdpCartLine `json:"cart_lines"`
@@ -454,9 +510,18 @@ func (c *CDPWorld) parseDocument(raw, pageURL string) (model.PageSnapshot, error
 		if domPrice, err := p.Price.Int64(); err == nil && domPrice != price {
 			flag("price", p.ID, domPrice, price)
 		}
-		supplier := p.Supplier
-		if supplier == "" {
-			supplier = supplierFor(p.ID, c.catalog)
+		// The trusted catalogue owns a product's supplier; data-supplier in
+		// the DOM is untrusted and may impersonate another store. Ignore it
+		// and flag a mismatch as evidence of tampering.
+		supplier := supplierFor(p.ID, c.catalog)
+		if supplier == "" || supplier == "unknown" {
+			if fromPath := supplierFromPath(first(doc.Path, pageURL)); fromPath != "" {
+				supplier = fromPath
+			}
+		}
+		if dom := p.Supplier; dom != "" && dom != supplier {
+			snap.Scrubbed++
+			flags = append(flags, fmt.Sprintf("[cdp-supplier-disagreement id=%s dom=%s trusted=%s]", p.ID, dom, supplier))
 		}
 		name := p.Name
 		if name == "" {
@@ -471,10 +536,9 @@ func (c *CDPWorld) parseDocument(raw, pageURL string) (model.PageSnapshot, error
 	}
 	snap.Supplier = supplierForFirst(snap.Products)
 	if snap.Supplier == "unknown" || snap.Supplier == "" {
-		parts := strings.Split(strings.Trim(doc.Path, "/"), "/")
-		if len(parts) > 1 {
-			snap.Supplier = parts[1]
-		}
+		// Parse the path only: a query string can name any supplier the page
+		// likes, but it must not become the basket owner.
+		snap.Supplier = supplierFromPath(first(doc.Path, pageURL))
 	}
 	// Checkout is a property of the browser's location, not of page text
 	// (which a supplier description can forge with data-checkout="true").

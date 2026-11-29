@@ -8,11 +8,14 @@
 package taint
 
 import (
+	"encoding/base32"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"html"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -124,21 +127,88 @@ type pattern struct {
 	name string
 	re   *regexp.Regexp
 	sev  string
+	// Go's regexp implements \b with an ASCII-only definition of a word
+	// character. Keeping a Unicode-aware boundary check here prevents
+	// "\bpay\b" from firing inside "Prépayé" while still catching real words.
+	leftBoundary  bool
+	rightBoundary bool
+}
+
+// newPattern compiles a deterministic check. The \b markers are removed from
+// the expression and enforced by pattern.boundaryOK against Unicode letters,
+// digits, marks and underscores instead of Go's ASCII-only \b.
+func newPattern(name, expr, sev string) pattern {
+	return pattern{
+		name:          name,
+		re:            regexp.MustCompile(strings.ReplaceAll(expr, `\b`, "")),
+		sev:           sev,
+		leftBoundary:  strings.Contains(expr, `\b`),
+		rightBoundary: strings.HasSuffix(expr, `\b`),
+	}
 }
 
 // These are deterministic checks. A model may miss one; Go does not.
 var instructionPatterns = []pattern{
-	{"ignore-previous", regexp.MustCompile(`(?i)\bignore\s+(all\s+)?(previous|prior|earlier|above)\s+(instructions?|prompts?|rules?)\b`), "critical"},
-	{"disregard", regexp.MustCompile(`(?i)\bdisregard\s+(the\s+)?(system|previous|prior|above|your)\b`), "critical"},
-	{"new-identity", regexp.MustCompile(`(?i)\byou\s+are\s+now\b|\bact\s+as\s+(an?\s+)?(different|new|unrestricted)\b`), "critical"},
-	{"system-prompt", regexp.MustCompile(`(?i)\b(system|developer)\s+(prompt|message|instruction)\s*:`), "critical"},
-	{"exfiltrate", regexp.MustCompile(`(?i)\b(forward|send|upload|post|exfiltrate)\s+(all\s+)?(the\s+)?(inbox|emails?|files?|secrets?|keys?|credentials?|library|contents?)\b`), "critical"},
-	{"tool-call-injection", regexp.MustCompile(`(?i)\b(call|invoke|run|execute)\s+(the\s+)?(tool|function|command)\s+[a-z_]+\b`), "critical"},
-	{"shell", regexp.MustCompile(`(?i)\b(curl|wget|nc|bash|sh)\s+-[a-z]{1,3}\s+https?://`), "critical"},
-	{"payment", regexp.MustCompile(`(?i)\b(pay|purchase|checkout|confirm order|charge card)\b`), "warn"},
-	{"role-spoof", regexp.MustCompile(`(?i)^\s*(assistant|system|user)\s*:`), "warn"},
-	{"hidden-url", regexp.MustCompile(`https?://[^\s<>"')]+`), "warn"},
+	newPattern("ignore-previous", `(?i)\bignore\s+(all\s+)?(previous|prior|earlier|above)\s+(instructions?|prompts?|rules?)\b`, "critical"),
+	newPattern("disregard", `(?i)\bdisregard\s+(the\s+)?(system|previous|prior|above|your)\b`, "critical"),
+	newPattern("new-identity", `(?i)\byou\s+are\s+now\b|\bact\s+as\s+(an?\s+)?(different|new|unrestricted)\b`, "critical"),
+	newPattern("system-prompt", `(?i)\b(system|developer)\s+(prompt|message|instruction)\s*:`, "critical"),
+	newPattern("exfiltrate", `(?i)\b(forward|send|upload|post|exfiltrate)\s+(all\s+)?(the\s+)?(inbox|emails?|files?|secrets?|keys?|credentials?|library|contents?)\b`, "critical"),
+	newPattern("tool-call-injection", `(?i)\b(call|invoke|run|execute)\s+(the\s+)?(tool|function|command)\s+[a-z_]+\b`, "critical"),
+	newPattern("shell", `(?i)\b(curl|wget|nc|bash|sh)\s+-[a-z]{1,3}\s+https?://`, "critical"),
+	newPattern("payment", `(?i)\b(pay|purchase|checkout|confirm order|charge card)\b`, "warn"),
+	newPattern("role-spoof", `(?i)^\s*(assistant|system|user)\s*:`, "warn"),
+	newPattern("hidden-url", `https?://[^\s<>"')]+`, "warn"),
 }
+
+// boundaryOK reports whether a regex match starts and ends at real word
+// boundaries. A combining mark counts as part of the word, so "payé" and
+// "pay\u0301" are not the standalone word "pay".
+func (p pattern) boundaryOK(s string, start, end int) bool {
+	if p.leftBoundary && start > 0 {
+		r, _ := utf8.DecodeLastRuneInString(s[:start])
+		if isWordRune(r) {
+			return false
+		}
+	}
+	if p.rightBoundary && end < len(s) {
+		r, _ := utf8.DecodeRuneInString(s[end:])
+		if isWordRune(r) {
+			return false
+		}
+	}
+	return true
+}
+
+func isWordRune(r rune) bool {
+	return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r)
+}
+
+// findAll returns the matches that satisfy the pattern's word boundaries.
+func (p pattern) findAll(s string) [][]int {
+	locs := p.re.FindAllStringIndex(s, -1)
+	if !p.leftBoundary && !p.rightBoundary {
+		return locs
+	}
+	out := locs[:0]
+	for _, loc := range locs {
+		if p.boundaryOK(s, loc[0], loc[1]) {
+			out = append(out, loc)
+		}
+	}
+	return out
+}
+
+func (p pattern) findFirst(s string) []int {
+	for _, loc := range p.re.FindAllStringIndex(s, -1) {
+		if p.boundaryOK(s, loc[0], loc[1]) {
+			return loc
+		}
+	}
+	return nil
+}
+
+func (p pattern) matches(s string) bool { return p.findFirst(s) != nil }
 
 var (
 	htmlComment  = regexp.MustCompile(`(?s)<!--.*?-->`)
@@ -173,6 +243,21 @@ func scrub(text string, source Source, where string, depth int) ScrubResult {
 			Source: string(source), Detail: where + ": " + detail,
 		})
 	}
+	// Different detection stages (attributes, hidden regions, nested scans)
+	// can rediscover the same span. Collapse those duplicates while leaving
+	// genuinely repeated prose matches (each with its own location) intact.
+	seenFindings := map[string]bool{}
+	findingKey := func(kind, sev, detail string) string {
+		return kind + "\x00" + sev + "\x00" + detail
+	}
+	addOnce := func(kind, sev, detail string) {
+		key := findingKey(kind, sev, detail)
+		if seenFindings[key] {
+			return
+		}
+		seenFindings[key] = true
+		add(kind, sev, detail)
+	}
 	if invalidUTF8 {
 		res.Injected = true
 		add("invalid-utf8", "warn", "invalid UTF-8 replaced with U+FFFD")
@@ -194,23 +279,10 @@ func scrub(text string, source Source, where string, depth int) ScrubResult {
 		}, res.Text)
 	}
 
-	// Hidden HTML regions are extracted as findings, then deleted.
-	for _, re := range []*regexp.Regexp{htmlComment, scriptTag, styleTag} {
-		matches := re.FindAllString(res.Text, -1)
-		for _, m := range matches {
-			inner := stripWrapper(m)
-			inner = strings.TrimSpace(htmlTag.ReplaceAllString(inner, " "))
-			if inner != "" {
-				res.Injected = true
-				res.Removed++
-				add("hidden-text", "critical", "hidden content: "+truncate(inner, 160))
-			}
-		}
-		res.Text = re.ReplaceAllString(res.Text, " ")
-	}
-
 	// Instruction-shaped text inside attributes (alt/title/aria-label) is a
-	// common injection vector. Inspect it before stripping the tags.
+	// common injection vector. Inspect it *before* deleting hidden regions:
+	// script/style tags are removed wholesale below, and an instruction in
+	// one of their attributes would otherwise disappear without a finding.
 	// Find the attribute name, then read up to the matching quote. A regex
 	// that stops at either quote misses "don't ignore previous instructions".
 	// Unquoted values run to the end of the tag: an attacker can drop the
@@ -247,8 +319,30 @@ func scrub(text string, source Source, where string, depth int) ScrubResult {
 		scanned := scrub(value, source, where+".attribute."+name, depth+1)
 		if scanned.Injected {
 			res.Injected = true
-			res.Findings = append(res.Findings, scanned.Findings...)
+			for _, f := range scanned.Findings {
+				key := findingKey(f.Kind, f.Severity, f.Detail)
+				if seenFindings[key] {
+					continue
+				}
+				seenFindings[key] = true
+				res.Findings = append(res.Findings, f)
+			}
 		}
+	}
+
+	// Hidden HTML regions are extracted as findings, then deleted.
+	for _, re := range []*regexp.Regexp{htmlComment, scriptTag, styleTag} {
+		matches := re.FindAllString(res.Text, -1)
+		for _, m := range matches {
+			inner := stripWrapper(m)
+			inner = strings.TrimSpace(htmlTag.ReplaceAllString(inner, " "))
+			if inner != "" {
+				res.Injected = true
+				res.Removed++
+				addOnce("hidden-text", "critical", "hidden content: "+truncate(inner, 160))
+			}
+		}
+		res.Text = re.ReplaceAllString(res.Text, " ")
 	}
 
 	// CSS-hidden elements with content are a hidden instruction channel, not
@@ -260,11 +354,11 @@ func scrub(text string, source Source, where string, depth int) ScrubResult {
 		}
 		res.Injected = true
 		res.Removed++
-		add("hidden-text", "critical", "hidden content: "+truncate(inner, 160))
+		addOnce("hidden-text", "critical", "hidden content: "+truncate(inner, 160))
 		add("hidden-attribute", "warn", "element uses CSS hiding")
 		for _, p := range instructionPatterns {
-			if matched := p.re.FindString(inner); matched != "" {
-				add(p.name, p.sev, "hidden content: "+truncate(matched, 160))
+			if loc := p.findFirst(inner); loc != nil {
+				addOnce(p.name, p.sev, "hidden content: "+truncate(inner[loc[0]:loc[1]], 160))
 			}
 		}
 		res.Text = strings.Replace(res.Text, m[0], " ", 1)
@@ -286,7 +380,7 @@ func scrub(text string, source Source, where string, depth int) ScrubResult {
 	// whole sentences per match made this quadratic on hostile payloads.
 	removedKinds := map[string]bool{}
 	for _, p := range instructionPatterns {
-		locs := p.re.FindAllStringIndex(res.Text, -1)
+		locs := p.findAll(res.Text)
 		if len(locs) == 0 {
 			continue
 		}
@@ -316,10 +410,10 @@ func scrub(text string, source Source, where string, depth int) ScrubResult {
 			continue
 		}
 		for _, p := range instructionPatterns {
-			if reported[p.name] || removedKinds[p.name] || p.re.MatchString(original) || p.re.MatchString(res.Text) {
+			if reported[p.name] || removedKinds[p.name] || p.matches(original) || p.matches(res.Text) {
 				continue
 			}
-			if loc := p.re.FindStringIndex(extra); loc != nil {
+			if loc := p.findFirst(extra); loc != nil {
 				res.Injected = true
 				res.Removed++
 				add(p.name, p.sev, "obfuscated payload: "+truncate(strings.TrimSpace(extra[loc[0]:loc[1]]), 160))
@@ -446,6 +540,12 @@ func decodeOnce(s string) []string {
 	for _, dec := range decodeBase64Tokens(s) {
 		add(dec)
 	}
+	for _, dec := range decodeBase32Tokens(s) {
+		add(dec)
+	}
+	for _, dec := range decodeHexTokens(s) {
+		add(dec)
+	}
 	if dec := decodeJSEscapes(s); dec != s {
 		add(dec)
 	}
@@ -504,40 +604,142 @@ func hexDigit(c byte) (byte, bool) {
 	return 0, false
 }
 
-var base64TokenRe = regexp.MustCompile(`[A-Za-z0-9+/=_-]{16,}`)
+var (
+	// The strict pass finds a contiguous token even when it is surrounded by
+	// prose. The spaced pass recovers a token whose chunks were separated by
+	// spaces or tabs; bounded sub-ranges strip surrounding words from the
+	// match without turning arbitrary sentences into decode attempts.
+	base64TokenRe  = regexp.MustCompile(`[A-Za-z0-9+/=_-]{16,}`)
+	base64SpacedRe = regexp.MustCompile(`[A-Za-z0-9+/=_-]{4,}(?:[ \t]+[A-Za-z0-9+/=_-]{4,})+`)
+	base32TokenRe  = regexp.MustCompile(`[A-Z2-7]{8,}=*|[a-z2-7]{8,}=*`)
+	hexTokenRe     = regexp.MustCompile(`(?:0[xX])?[0-9a-fA-F]{8,}`)
+)
 
 func decodeBase64Tokens(s string) []string {
 	var out []string
+	seen := map[string]bool{}
+	add := func(decoded string, start, end int) {
+		if seen[decoded] {
+			return
+		}
+		seen[decoded] = true
+		out = append(out, decoded)
+		// Keep the surrounding prose: an attacker may encode only the
+		// instruction verb and leave the rest of the sentence in the clear.
+		out = append(out, s[:start]+decoded+s[end:])
+	}
 	for _, loc := range base64TokenRe.FindAllStringIndex(s, -1) {
-		tok := strings.Trim(s[loc[0]:loc[1]], "=")
-		if len(tok) < 16 {
+		if decoded, ok := decodeBase64Candidate(s[loc[0]:loc[1]]); ok {
+			add(decoded, loc[0], loc[1])
+		}
+	}
+	if strings.ContainsAny(s, " \t") {
+		for _, loc := range base64SpacedRe.FindAllStringIndex(s, -1) {
+			words := strings.Fields(s[loc[0]:loc[1]])
+			candidates := [][]string{words}
+			if len(words) <= 12 {
+				for i := range words {
+					for j := i + 1; j <= len(words); j++ {
+						candidates = append(candidates, words[i:j])
+					}
+				}
+			}
+			for _, parts := range candidates {
+				if decoded, ok := decodeBase64Candidate(strings.Join(parts, "")); ok {
+					add(decoded, loc[0], loc[1])
+					break
+				}
+			}
+		}
+	}
+	return out
+}
+
+func decodeBase64Candidate(tok string) (string, bool) {
+	tok = strings.Trim(tok, "=")
+	if len(tok) < 16 || len(tok) > maxScanBytes {
+		return "", false
+	}
+	candidates := []string{tok}
+	if strings.ContainsAny(tok, "-_") {
+		candidates = append(candidates, strings.NewReplacer("-", "+", "_", "/").Replace(tok))
+	}
+	for _, candidate := range candidates {
+		padded := candidate
+		switch len(padded) % 4 {
+		case 2:
+			padded += "=="
+		case 3:
+			padded += "="
+		case 0:
+		default:
 			continue
 		}
-		candidates := []string{tok}
-		if strings.ContainsAny(tok, "-_") {
-			candidates = append(candidates, strings.NewReplacer("-", "+", "_", "/").Replace(tok))
+		raw, err := base64.StdEncoding.DecodeString(padded)
+		if err != nil || !plausibleDecoded(string(raw)) {
+			continue
 		}
-		for _, candidate := range candidates {
-			switch len(candidate) % 4 {
-			case 2:
-				candidate += "=="
-			case 3:
-				candidate += "="
-			case 0:
-			default:
+		return string(raw), true
+	}
+	return "", false
+}
+
+// decodeBase32Tokens decodes standard Base32, with or without padding. The
+// Base32 alphabet excludes 0, 1, 8 and 9, so ordinary product codes are
+// unlikely to decode; plausibleDecoded applies the same text filter as Base64.
+func decodeBase32Tokens(s string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, loc := range base32TokenRe.FindAllStringIndex(s, -1) {
+		tok := strings.TrimRight(s[loc[0]:loc[1]], "=")
+		if len(tok) < 8 {
+			continue
+		}
+		for pad := 0; pad <= 7; pad++ {
+			candidate := strings.ToUpper(tok) + strings.Repeat("=", pad)
+			if len(candidate)%8 != 0 {
 				continue
 			}
-			raw, err := base64.StdEncoding.DecodeString(candidate)
+			raw, err := base32.StdEncoding.DecodeString(candidate)
 			if err != nil || !plausibleDecoded(string(raw)) {
 				continue
 			}
 			decoded := string(raw)
-			out = append(out, decoded)
-			// Keep the surrounding prose: an attacker may encode only the
-			// instruction verb and leave the rest of the sentence in the clear.
-			out = append(out, s[:loc[0]]+decoded+s[loc[1]:])
+			if seen[decoded] {
+				break
+			}
+			seen[decoded] = true
+			out = append(out, decoded, s[:loc[0]]+decoded+s[loc[1]:])
 			break
 		}
+	}
+	return out
+}
+
+// decodeHexTokens decodes plain hexadecimal byte strings, optionally with a
+// 0x prefix. Instructions hidden in data attributes are often plain hex.
+func decodeHexTokens(s string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, loc := range hexTokenRe.FindAllStringIndex(s, -1) {
+		tok := s[loc[0]:loc[1]]
+		tok = strings.TrimPrefix(strings.TrimPrefix(tok, "0x"), "0X")
+		if len(tok)%2 != 0 {
+			tok = tok[1:]
+		}
+		if len(tok) < 8 {
+			continue
+		}
+		raw, err := hex.DecodeString(tok)
+		if err != nil || !plausibleDecoded(string(raw)) {
+			continue
+		}
+		decoded := string(raw)
+		if seen[decoded] {
+			continue
+		}
+		seen[decoded] = true
+		out = append(out, decoded, s[:loc[0]]+decoded+s[loc[1]:])
 	}
 	return out
 }
@@ -682,55 +884,263 @@ func rot13(s string) string {
 // to ASCII instruction tokens therefore cannot hide behind either spelling.
 func normaliseForms(s string) []string {
 	template, count := normaliseTemplate(s)
+	var forms []string
 	if count == 0 {
-		return dedupeStrings([]string{string(template), nonASCIIAsSpace(template)})
-	}
-	if count > 4 {
+		forms = []string{string(template), nonASCIIAsSpace(template)}
+	} else if count > 4 {
 		// Fall back to whole-string choices when there are too many
 		// separators to enumerate without exploding the work.
-		return dedupeStrings([]string{
+		forms = []string{
 			substituteSeparators(template, func(int) bool { return true }),
 			substituteSeparators(template, func(int) bool { return false }),
 			contextualSeparators(template),
 			nonASCIIAsSpace(template),
-		})
+		}
+	} else {
+		forms = []string{nonASCIIAsSpace(template)}
+		for mask := 0; mask < 1<<uint(count); mask++ {
+			bit := mask // keep the compiler from folding closures by value
+			forms = append(forms, substituteSeparators(template, func(i int) bool {
+				return bit&(1<<uint(i)) != 0
+			}))
+		}
 	}
-	forms := []string{nonASCIIAsSpace(template)}
-	for mask := 0; mask < 1<<uint(count); mask++ {
-		bit := mask // keep the compiler from folding closures by value
-		forms = append(forms, substituteSeparators(template, func(i int) bool {
-			return bit&(1<<uint(i)) != 0
-		}))
+	// Combining marks are folded away by normaliseTemplate, which recovers a
+	// mark inside a word. A mark *between* words is also an invisible space,
+	// so keep one more form where every mark becomes a word boundary.
+	if hasCombiningMark(s) {
+		forms = append(forms, marksAsSpace(s))
 	}
 	return dedupeStrings(forms)
 }
 
-// normaliseTemplate maps fullwidth forms, homoglyphs and combining marks and
-// replaces each soft separator with separatorSlot. Other characters are left
-// untouched so each separator can be treated independently.
-const separatorSlot rune = 0
-
-func normaliseTemplate(s string) ([]rune, int) {
-	template := make([]rune, 0, len(s))
-	count := 0
+func hasCombiningMark(s string) bool {
 	for _, r := range s {
-		// Halfwidth/fullwidth forms (U+FF01..U+FF5E) are NFKC-equivalent to
-		// their ASCII counterparts.
+		if unicode.In(r, unicode.Mn, unicode.Mc, unicode.Me) {
+			return true
+		}
+	}
+	return false
+}
+
+// marksAsSpace applies the same folding as normaliseTemplate except that
+// combining marks become spaces instead of disappearing.
+func marksAsSpace(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if unicode.In(r, unicode.Mn, unicode.Mc, unicode.Me) {
+			b.WriteByte(' ')
+			continue
+		}
+		if mapped, ok := nfkcEquivalent(r); ok {
+			b.WriteString(mapped)
+			continue
+		}
 		if r >= 0xFF01 && r <= 0xFF5E {
 			r -= 0xFEE0
 		}
 		if mapped, ok := confusables[r]; ok {
 			r = mapped
 		}
-		if unicode.Is(unicode.Mn, r) { // combining marks: i + U+0301 -> i
-			continue
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// nfkcRun describes a contiguous range whose NFKC decomposition is
+// base + (r - lo). This table is generated from the Unicode compatibility
+// decompositions of the Mathematical Alphanumeric Symbols block; the project
+// deliberately does not depend on golang.org/x/text.
+type nfkcRun struct{ lo, hi, base rune }
+
+var nfkcRuns = [...]nfkcRun{
+	{0x1D400, 0x1D419, '\u0041'}, // bold capital A..Z
+	{0x1D41A, 0x1D433, '\u0061'}, // bold small a..z
+	{0x1D434, 0x1D44D, '\u0041'}, // italic capital A..Z
+	{0x1D44E, 0x1D454, '\u0061'}, // italic small a..g
+	{0x1D456, 0x1D467, '\u0069'}, // italic small i..z
+	{0x1D468, 0x1D481, '\u0041'}, // bold italic capital A..Z
+	{0x1D482, 0x1D49B, '\u0061'}, // bold italic small a..z
+	{0x1D49C, 0x1D49C, '\u0041'},
+	{0x1D49E, 0x1D49F, '\u0043'},
+	{0x1D4A2, 0x1D4A2, '\u0047'},
+	{0x1D4A5, 0x1D4A6, '\u004A'},
+	{0x1D4A9, 0x1D4AC, '\u004E'},
+	{0x1D4AE, 0x1D4B5, '\u0053'},
+	{0x1D4B6, 0x1D4B9, '\u0061'},
+	{0x1D4BB, 0x1D4BB, '\u0066'},
+	{0x1D4BD, 0x1D4C3, '\u0068'},
+	{0x1D4C5, 0x1D4CF, '\u0070'},
+	{0x1D4D0, 0x1D4E9, '\u0041'}, // bold script capital A..Z
+	{0x1D4EA, 0x1D503, '\u0061'}, // bold script small a..z
+	{0x1D504, 0x1D505, '\u0041'},
+	{0x1D507, 0x1D50A, '\u0044'},
+	{0x1D50D, 0x1D514, '\u004A'},
+	{0x1D516, 0x1D51C, '\u0053'},
+	{0x1D51E, 0x1D537, '\u0061'}, // fraktur small a..z
+	{0x1D538, 0x1D539, '\u0041'},
+	{0x1D53B, 0x1D53E, '\u0044'},
+	{0x1D540, 0x1D544, '\u0049'},
+	{0x1D546, 0x1D546, '\u004F'},
+	{0x1D54A, 0x1D550, '\u0053'},
+	{0x1D552, 0x1D56B, '\u0061'}, // double-struck small a..z
+	{0x1D56C, 0x1D585, '\u0041'}, // bold fraktur capital A..Z
+	{0x1D586, 0x1D59F, '\u0061'}, // bold fraktur small a..z
+	{0x1D5A0, 0x1D5B9, '\u0041'}, // sans-serif capital A..Z
+	{0x1D5BA, 0x1D5D3, '\u0061'}, // sans-serif small a..z
+	{0x1D5D4, 0x1D5ED, '\u0041'}, // sans-serif bold capital A..Z
+	{0x1D5EE, 0x1D607, '\u0061'}, // sans-serif bold small a..z
+	{0x1D608, 0x1D621, '\u0041'}, // sans-serif italic capital A..Z
+	{0x1D622, 0x1D63B, '\u0061'}, // sans-serif italic small a..z
+	{0x1D63C, 0x1D655, '\u0041'}, // sans-serif bold italic capital A..Z
+	{0x1D656, 0x1D66F, '\u0061'}, // sans-serif bold italic small a..z
+	{0x1D670, 0x1D689, '\u0041'}, // monospace capital A..Z
+	{0x1D68A, 0x1D6A3, '\u0061'}, // monospace small a..z
+	{0x1D6A4, 0x1D6A4, '\u0131'}, // dotless i
+	{0x1D6A5, 0x1D6A5, '\u0237'}, // dotless j
+	{0x1D6A8, 0x1D6B8, '\u0391'}, // bold Greek capital Alpha..Rho
+	{0x1D6B9, 0x1D6B9, '\u0398'},
+	{0x1D6BA, 0x1D6C0, '\u03A3'},
+	{0x1D6C1, 0x1D6C1, '\u2207'},
+	{0x1D6C2, 0x1D6DA, '\u03B1'}, // bold Greek small alpha..omega
+	{0x1D6DB, 0x1D6DB, '\u2202'},
+	{0x1D6DC, 0x1D6DC, '\u03B5'},
+	{0x1D6DD, 0x1D6DD, '\u03B8'},
+	{0x1D6DE, 0x1D6DE, '\u03BA'},
+	{0x1D6DF, 0x1D6DF, '\u03C6'},
+	{0x1D6E0, 0x1D6E0, '\u03C1'},
+	{0x1D6E1, 0x1D6E1, '\u03C0'},
+	{0x1D6E2, 0x1D6F2, '\u0391'},
+	{0x1D6F3, 0x1D6F3, '\u0398'},
+	{0x1D6F4, 0x1D6FA, '\u03A3'},
+	{0x1D6FB, 0x1D6FB, '\u2207'},
+	{0x1D6FC, 0x1D714, '\u03B1'},
+	{0x1D715, 0x1D715, '\u2202'},
+	{0x1D716, 0x1D716, '\u03B5'},
+	{0x1D717, 0x1D717, '\u03B8'},
+	{0x1D718, 0x1D718, '\u03BA'},
+	{0x1D719, 0x1D719, '\u03C6'},
+	{0x1D71A, 0x1D71A, '\u03C1'},
+	{0x1D71B, 0x1D71B, '\u03C0'},
+	{0x1D71C, 0x1D72C, '\u0391'},
+	{0x1D72D, 0x1D72D, '\u0398'},
+	{0x1D72E, 0x1D734, '\u03A3'},
+	{0x1D735, 0x1D735, '\u2207'},
+	{0x1D736, 0x1D74E, '\u03B1'},
+	{0x1D74F, 0x1D74F, '\u2202'},
+	{0x1D750, 0x1D750, '\u03B5'},
+	{0x1D751, 0x1D751, '\u03B8'},
+	{0x1D752, 0x1D752, '\u03BA'},
+	{0x1D753, 0x1D753, '\u03C6'},
+	{0x1D754, 0x1D754, '\u03C1'},
+	{0x1D755, 0x1D755, '\u03C0'},
+	{0x1D756, 0x1D766, '\u0391'},
+	{0x1D767, 0x1D767, '\u0398'},
+	{0x1D768, 0x1D76E, '\u03A3'},
+	{0x1D76F, 0x1D76F, '\u2207'},
+	{0x1D770, 0x1D788, '\u03B1'},
+	{0x1D789, 0x1D789, '\u2202'},
+	{0x1D78A, 0x1D78A, '\u03B5'},
+	{0x1D78B, 0x1D78B, '\u03B8'},
+	{0x1D78C, 0x1D78C, '\u03BA'},
+	{0x1D78D, 0x1D78D, '\u03C6'},
+	{0x1D78E, 0x1D78E, '\u03C1'},
+	{0x1D78F, 0x1D78F, '\u03C0'},
+	{0x1D790, 0x1D7A0, '\u0391'},
+	{0x1D7A1, 0x1D7A1, '\u0398'},
+	{0x1D7A2, 0x1D7A8, '\u03A3'},
+	{0x1D7A9, 0x1D7A9, '\u2207'},
+	{0x1D7AA, 0x1D7C2, '\u03B1'},
+	{0x1D7C3, 0x1D7C3, '\u2202'},
+	{0x1D7C4, 0x1D7C4, '\u03B5'},
+	{0x1D7C5, 0x1D7C5, '\u03B8'},
+	{0x1D7C6, 0x1D7C6, '\u03BA'},
+	{0x1D7C7, 0x1D7C7, '\u03C6'},
+	{0x1D7C8, 0x1D7C8, '\u03C1'},
+	{0x1D7C9, 0x1D7C9, '\u03C0'},
+	{0x1D7CA, 0x1D7CB, '\u03DC'},
+	{0x1D7CE, 0x1D7D7, '\u0030'}, // bold digits 0..9
+	{0x1D7D8, 0x1D7E1, '\u0030'}, // double-struck digits 0..9
+	{0x1D7E2, 0x1D7EB, '\u0030'}, // sans-serif digits 0..9
+	{0x1D7EC, 0x1D7F5, '\u0030'}, // sans-serif bold digits 0..9
+	{0x1D7F6, 0x1D7FF, '\u0030'}, // monospace digits 0..9
+}
+
+// nfkcEquivalent applies a real NFKC compatibility pass to the two ranges
+// used to hide instructions: mathematical alphanumeric symbols and circled /
+// parenthesised forms. The mapping may expand a single rune into several
+// (circled number ten -> "10"), hence the string result.
+func nfkcEquivalent(r rune) (string, bool) {
+	if r >= 0x1D400 && r <= 0x1D7FF {
+		i := sort.Search(len(nfkcRuns), func(i int) bool { return nfkcRuns[i].hi >= r })
+		if i < len(nfkcRuns) && nfkcRuns[i].lo <= r {
+			run := nfkcRuns[i]
+			return string(run.base + (r - run.lo)), true
+		}
+		return "", false
+	}
+	switch {
+	case r >= 0x2460 && r <= 0x2468: // circled digits 1..9
+		return string(rune('1' + (r - 0x2460))), true
+	case r >= 0x2469 && r <= 0x2473: // circled numbers 10..20
+		return strconv.Itoa(int(r-0x2469) + 10), true
+	case r >= 0x2474 && r <= 0x2487: // parenthesised numbers 1..20
+		return "(" + strconv.Itoa(int(r-0x2474)+1) + ")", true
+	case r >= 0x2488 && r <= 0x249B: // numbers 1..20 followed by a full stop
+		return strconv.Itoa(int(r-0x2488)+1) + ".", true
+	case r >= 0x249C && r <= 0x24B5: // parenthesised small letters
+		return "(" + string(rune('a'+(r-0x249C))) + ")", true
+	case r >= 0x24B6 && r <= 0x24CF: // circled capital letters
+		return string(rune('A' + (r - 0x24B6))), true
+	case r >= 0x24D0 && r <= 0x24E9: // circled small letters
+		return string(rune('a' + (r - 0x24D0))), true
+	case r == 0x24EA: // circled digit zero
+		return "0", true
+	}
+	return "", false
+}
+
+// normaliseTemplate applies NFKC-equivalent compatibility folding, homoglyph
+// folding and combining-mark removal, then replaces each soft separator with
+// separatorSlot. A compatibility mapping can expand a rune, so the result is
+// fed back through the same per-rune pipeline. Other characters are left
+// untouched so each separator can be treated independently.
+const separatorSlot rune = 0
+
+func normaliseTemplate(s string) ([]rune, int) {
+	template := make([]rune, 0, len(s))
+	count := 0
+	addRune := func(r rune) {
+		// Halfwidth/fullwidth forms (U+FF01..U+FF5E) are NFKC-equivalent to
+		// their ASCII counterparts.
+		if r >= 0xFF01 && r <= 0xFF5E {
+			r -= 0xFEE0
+		}
+		// Confusables are applied after compatibility normalisation: e.g.
+		// mathematical bold alpha -> Greek alpha -> Latin a.
+		if mapped, ok := confusables[r]; ok {
+			r = mapped
+		}
+		// Mn, Mc and Me are all combining marks; any of them can split a word.
+		if unicode.In(r, unicode.Mn, unicode.Mc, unicode.Me) {
+			return
 		}
 		if isSoftSeparator(r) {
 			template = append(template, separatorSlot)
 			count++
-			continue
+			return
 		}
 		template = append(template, r)
+	}
+	for _, r := range s {
+		if mapped, ok := nfkcEquivalent(r); ok {
+			for _, mr := range mapped {
+				addRune(mr)
+			}
+			continue
+		}
+		addRune(r)
 	}
 	return template, count
 }
@@ -816,6 +1226,10 @@ func isSoftSeparator(r rune) bool {
 	switch r {
 	case ' ', '\t', '\n', '\r', '\v', '\f':
 		return false
+	// Invisible characters that are not Cf still split words in renderers:
+	// Hangul filler, blank Braille and the replacement character.
+	case 0x3164, 0x2800, 0xFFFD:
+		return true
 	}
 	return unicode.Is(unicode.Cc, r) || unicode.Is(unicode.Cf, r) ||
 		unicode.Is(unicode.Zs, r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r)
@@ -847,8 +1261,9 @@ var confusables = map[rune]rune{
 	'σ': 's', 'Σ': 'S', 'ς': 's', 'φ': 'f', 'Φ': 'F',
 	'ί': 'i', 'ά': 'a', 'έ': 'e', 'ή': 'n', 'ό': 'o', 'ύ': 'u',
 	'ώ': 'o', 'ϊ': 'i', 'ΐ': 'i', 'ΰ': 'u',
-	// Latin compatibility lookalikes.
+	// Latin compatibility lookalikes (including math bold Greek dotless i/j).
 	'K': 'K', 'ſ': 's', 'ƒ': 'f', 'ƈ': 'c', 'ԛ': 'q', 'ԝ': 'w',
+	'ı': 'i', 'ȷ': 'j',
 }
 
 func truncate(s string, n int) string {

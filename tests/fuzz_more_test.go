@@ -19,7 +19,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -46,8 +45,6 @@ import (
 var (
 	fmArticleRe = regexp.MustCompile(`(?s)<article\b([^>]*)>(.*?)</article>`)
 	fmAttrRe    = regexp.MustCompile(`([a-z-]+)="([^"]*)"`)
-	fmTotalRe   = regexp.MustCompile(`class="total" data-total="(\d+)"`)
-	fmAsideRe   = regexp.MustCompile(`id="cart" data-total="(\d+)"`)
 	fmLongDigit = regexp.MustCompile(`[0-9](?:[ .-]?[0-9]){9,}`)
 
 	fmScriptRe     = regexp.MustCompile(`(?s)<script\b[^>]*>.*?</script>`)
@@ -428,12 +425,9 @@ func FuzzSupplierHTMLExtraction(f *testing.F) {
 			}
 		}
 
+		// Search pages have no basket: a claimed data-total in the HTML is
+		// untrusted and must never become Cart.Total.
 		wantTotal := int64(0)
-		if m := fmTotalRe.FindStringSubmatch(body); len(m) > 1 {
-			wantTotal, _ = strconv.ParseInt(m[1], 10, 64)
-		} else if m := fmAsideRe.FindStringSubmatch(body); len(m) > 1 {
-			wantTotal, _ = strconv.ParseInt(m[1], 10, 64)
-		}
 		if snap.Cart.Total.Cents != wantTotal || snap.Cart.Total.Currency != "USD" {
 			t.Fatalf("basket total %+v, want %d USD", snap.Cart.Total, wantTotal)
 		}

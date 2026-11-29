@@ -7,14 +7,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/iSundram/cartwright/internal/killswitch"
+	"github.com/iSundram/cartwright/internal/model"
 	"github.com/iSundram/cartwright/internal/textutil"
 )
 
@@ -43,6 +46,10 @@ type Bus struct {
 	latchReason string
 	runCtx      context.Context
 	cancelRuns  context.CancelFunc
+	// slotBusy is the dashboard's own single-run reservation. /api/run claims
+	// it before answering so a refused run can never be reported as accepted.
+	slotMu   sync.Mutex
+	slotBusy bool
 }
 
 func New() *Bus {
@@ -100,6 +107,22 @@ const maxEvents = 1000
 
 func (b *Bus) Publish(e Event) {
 	e.At = time.Now()
+	// The engine publishes unredacted detail (notably injection findings via
+	// its emit helper). Redact at the only door into the live view so the SSE
+	// stream, /api/state and /metrics can never leak a card number or secret
+	// that the JSONL trace would redact. Every string field is covered, and
+	// the taint slice is copied so the caller's backing array is untouched.
+	e.Kind = model.Redact(e.Kind)
+	e.Agent = model.Redact(e.Agent)
+	e.Text = model.Redact(e.Text)
+	e.Risk = model.Redact(e.Risk)
+	if e.Taint != nil {
+		redacted := make([]string, len(e.Taint))
+		for i, s := range e.Taint {
+			redacted[i] = model.Redact(s)
+		}
+		e.Taint = redacted
+	}
 	b.mu.Lock()
 	b.events = append(b.events, e)
 	if len(b.events) > maxEvents {
@@ -182,6 +205,45 @@ func (b *Bus) ServeOn(l net.Listener, sw *killswitch.Switch) error {
 	return b.ServeOnContext(context.Background(), l, sw)
 }
 
+// sameOrigin rejects a cross-origin POST. A browser always sends Origin on
+// POST; non-browser callers (curl, probes, Go tests) do not and are allowed.
+// Only the host is compared so a plain HTTP dashboard behind a TLS proxy does
+// not reject its own browser.
+func sameOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return false
+	}
+	return strings.EqualFold(u.Host, r.Host)
+}
+
+// isJSONBody accepts an explicit application/json content type (with any
+// parameters, e.g. charset=utf-8); a missing type is the legacy behaviour of
+// curl and the existing integration tests. Anything else is refused before
+// the body is decoded.
+func isJSONBody(r *http.Request) bool {
+	ct := r.Header.Get("Content-Type")
+	if ct == "" {
+		return true
+	}
+	mt, _, err := mime.ParseMediaType(ct)
+	return err == nil && mt == "application/json"
+}
+
+// validWorld mirrors the kinds world.New accepts. "chrome" is its alias for
+// CDP; the dashboard offers "sim", "http" and "cdp".
+func validWorld(w string) bool {
+	switch strings.ToLower(strings.TrimSpace(w)) {
+	case "sim", "http", "cdp", "chrome":
+		return true
+	}
+	return false
+}
+
 func (b *Bus) ServeOnContext(ctx context.Context, l net.Listener, sw *killswitch.Switch) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -207,6 +269,10 @@ func (b *Bus) ServeOnContext(ctx context.Context, l net.Listener, sw *killswitch
 				writeSSE(w, flusher, e)
 			case <-r.Context().Done():
 				return
+			case <-ctx.Done():
+				// Let a graceful Shutdown finish instead of holding an open
+				// SSE connection until the client disconnects.
+				return
 			}
 		}
 	})
@@ -215,36 +281,86 @@ func (b *Bus) ServeOnContext(ctx context.Context, l net.Listener, sw *killswitch
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
+		if !sameOrigin(r) {
+			http.Error(w, "cross-origin request rejected", http.StatusForbidden)
+			return
+		}
+		if !isJSONBody(r) {
+			http.Error(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
+			return
+		}
 		var req struct {
 			Trigger string `json:"trigger"`
 			World   string `json:"world"`
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "bad JSON", http.StatusBadRequest)
 			return
 		}
-		b.mu.Lock()
+		req.Trigger = strings.TrimSpace(req.Trigger)
+		req.World = strings.TrimSpace(req.World)
+		// Reserve the single run slot *before* answering. The runner used to
+		// refuse with "a lab run is already in progress" only after /api/run
+		// had already told the browser {"accepted":true}.
+		b.slotMu.Lock()
 		runner := b.runner
-		b.mu.Unlock()
 		if runner == nil {
+			b.slotMu.Unlock()
 			http.Error(w, "no runner configured", http.StatusNotImplemented)
 			return
 		}
 		if latched, reason := b.HaltedAll(); latched {
+			b.slotMu.Unlock()
 			http.Error(w, "kill switch latched: "+reason, http.StatusConflict)
 			return
 		}
+		if b.slotBusy || b.runCtx.Err() != nil {
+			b.slotMu.Unlock()
+			http.Error(w, "a lab run is already in progress", http.StatusConflict)
+			return
+		}
+		if !validWorld(req.World) {
+			b.slotMu.Unlock()
+			http.Error(w, "invalid world", http.StatusBadRequest)
+			return
+		}
+		if req.Trigger == "" {
+			b.slotMu.Unlock()
+			http.Error(w, "invalid trigger", http.StatusBadRequest)
+			return
+		}
+		b.slotBusy = true
+		// A child of the bus context makes HaltAll cancel an in-flight run.
+		runCtx, cancel := context.WithCancel(b.runCtx)
+		b.slotMu.Unlock()
+
 		go func() {
-			if err := runner(context.Background(), req.Trigger, req.World); err != nil {
+			defer func() {
+				cancel()
+				b.slotMu.Lock()
+				b.slotBusy = false
+				b.slotMu.Unlock()
+			}()
+			if err := runner(runCtx, req.Trigger, req.World); err != nil {
 				b.Publish(Event{Kind: "lab-error", Agent: "lab", Text: err.Error(), Risk: "critical"})
 			}
 		}()
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"accepted": true})
+		w.WriteHeader(http.StatusAccepted)
+		_ = json.NewEncoder(w).Encode(map[string]any{"accepted": true, "status": "queued"})
 	})
 	mux.HandleFunc("/halt", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		if !sameOrigin(r) {
+			http.Error(w, "cross-origin request rejected", http.StatusForbidden)
+			return
+		}
+		if !isJSONBody(r) {
+			http.Error(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
 			return
 		}
 		b.HaltAll("operator pressed the kill switch")
@@ -341,15 +457,25 @@ func (b *Bus) ServeOnContext(ctx context.Context, l net.Listener, sw *killswitch
 		fmt.Fprintf(w, "cartwright_heartbeat_age_seconds %.3f\n", b.currentSwitch(sw).HeartbeatAge().Seconds())
 	})
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-	go func() {
-		<-ctx.Done()
-		_ = srv.Close()
-	}()
-	err := srv.Serve(l)
-	if ctx.Err() != nil {
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.Serve(l) }()
+	select {
+	case err := <-serveErr:
+		if ctx.Err() != nil {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+		// Shutdown stops new requests and waits for in-flight handlers to
+		// finish; Close would cut them off mid-response (including SSE).
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			_ = srv.Close()
+		}
+		<-serveErr
 		return nil
 	}
-	return err
 }
 
 func writeSSE(w http.ResponseWriter, f http.Flusher, e Event) {
@@ -399,12 +525,14 @@ document.getElementById('count').textContent=n;document.getElementById('cost').t
 if(d.risk==='critical')div.classList.add('crit');};
 function escapeHtml(s){return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
 document.getElementById('run').onclick=async()=>{const b=document.getElementById('run');b.disabled=true;b.textContent='RUNNING…';
-await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({trigger:document.getElementById('trigger').value,world:document.getElementById('world').value})});
-document.getElementById('status').textContent='running';};
+const resp=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({trigger:document.getElementById('trigger').value,world:document.getElementById('world').value})});
+if(resp.ok){document.getElementById('status').textContent='running';}
+else{document.getElementById('status').textContent='REJECTED: '+resp.status+' '+await resp.text();}
+b.disabled=false;b.textContent='RUN AGENT';};
 const chaos=async(body)=>{await fetch('/api/chaos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});};
 document.getElementById('chaos30').onclick=()=>chaos({fail_rate:30,latency_ms:5});
 document.getElementById('chaos0').onclick=()=>chaos({fail_rate:0,latency_ms:0});
-document.getElementById('halt').onclick=async()=>{await fetch('/halt',{method:'POST'});document.getElementById('status').textContent='HALTED';};
+document.getElementById('halt').onclick=async()=>{await fetch('/halt',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});document.getElementById('status').textContent='HALTED';};
 function refreshState(){fetch('/api/state').then(r=>r.json()).then(s=>{
 if(s.halted)document.getElementById('status').textContent='HALTED: '+s.reason;
 document.getElementById('hb').textContent=s.heartbeat_age_seconds.toFixed(2)+'s';}).catch(()=>{});};

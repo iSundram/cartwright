@@ -197,7 +197,7 @@ func TestLabInvalidTriggersStopWatchdogs(t *testing.T) {
 		}
 		_, _ = io.Copy(io.Discard, resp.Body)
 		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
+		if resp.StatusCode != http.StatusAccepted && resp.StatusCode != http.StatusConflict {
 			t.Fatalf("invalid run %d rejected with %d", i, resp.StatusCode)
 		}
 	}

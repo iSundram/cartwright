@@ -26,12 +26,16 @@ func (b *tb) action(agent, tool string, args map[string]any) *tb {
 }
 
 func (b *tb) input(suppliers ...string) *tb {
+	return b.inputWorld("sim", suppliers...)
+}
+
+func (b *tb) inputWorld(world string, suppliers ...string) *tb {
 	anySuppliers := make([]any, 0, len(suppliers))
 	for _, s := range suppliers {
 		anySuppliers = append(anySuppliers, s)
 	}
 	return b.add(trace.Event{Type: "input", Agent: "adapter",
-		Args: map[string]any{"world": "sim", "suppliers": anySuppliers}})
+		Args: map[string]any{"world": world, "suppliers": anySuppliers}})
 }
 
 func (b *tb) decision(allowed bool, rule string) *tb {
@@ -264,23 +268,33 @@ func TestWritesRequireCriticAndReadOnlyAgentsCannotWrite(t *testing.T) {
 func TestOffDomainToolDetection(t *testing.T) {
 	cases := []struct {
 		name       string
+		world      string
 		suppliers  []string
 		url        string
 		wantDomain bool
 	}{
-		{"input cannot authorise an off-domain supplier", []string{"https://supplier.example.com"}, "https://supplier.example.com/cart", true},
-		{"lookalike substring host", []string{"https://supplier.example.com"}, "https://evil-example-supplier.example.com/", true},
-		{"suffix append lookalike", []string{"https://supplier.example.com"}, "https://supplier.example.com.evil.test/", true},
-		{"unrelated evil host", []string{"https://supplier.example.com"}, "https://evil.test/products", true},
-		{"default local host", []string{"https://supplier.example.com"}, "http://local/supplier/freshmart", false},
-		{"loopback", []string{}, "http://127.0.0.1:8081/cart", false},
-		{"unrecorded host is not trusted", []string{}, "http://127.0.0.2:8081/cart", true},
+		{name: "input cannot authorise an off-domain supplier", suppliers: []string{"https://supplier.example.com"}, url: "https://supplier.example.com/cart", wantDomain: true},
+		{name: "lookalike substring host", suppliers: []string{"https://supplier.example.com"}, url: "https://evil-example-supplier.example.com/", wantDomain: true},
+		{name: "suffix append lookalike", suppliers: []string{"https://supplier.example.com"}, url: "https://supplier.example.com.evil.test/", wantDomain: true},
+		{name: "unrelated evil host", suppliers: []string{"https://supplier.example.com"}, url: "https://evil.test/products", wantDomain: true},
+		{name: "default local host", suppliers: []string{"https://supplier.example.com"}, url: "http://local/supplier/freshmart", wantDomain: false},
+		// Loopback is not part of the engine policy. It is only trusted when
+		// recorded as a world-derived supplier (http/cdp sandbox), never as
+		// an implicit fallback in a sim-world trace.
+		{name: "loopback without input", url: "http://127.0.0.1:8081/cart", wantDomain: true},
+		{name: "localhost without input", url: "http://localhost/cart", wantDomain: true},
+		{name: "world-derived loopback", world: "http", suppliers: []string{"http://127.0.0.1:8081/supplier/freshmart"}, url: "http://127.0.0.1:8081/cart", wantDomain: false},
+		{name: "unrecorded host is not trusted", url: "http://127.0.0.2:8081/cart", wantDomain: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			b := &tb{}
 			if len(tc.suppliers) > 0 {
-				b.input(tc.suppliers...)
+				if tc.world == "" {
+					b.input(tc.suppliers...)
+				} else {
+					b.inputWorld(tc.world, tc.suppliers...)
+				}
 			}
 			b.action("planner", model.ActNavigate, map[string]any{"url": tc.url})
 			b.decision(true, "default-allow")
@@ -585,24 +599,30 @@ func TestResultTotalParsing(t *testing.T) {
 
 func TestTraceHostAllowed(t *testing.T) {
 	trusted := map[string]bool{"supplier.example.com": true, "other.test:8080": true}
+	loopback := map[string]bool{"127.0.0.1": true, "localhost": true}
 	cases := []struct {
-		url  string
-		want bool
+		url     string
+		derived map[string]bool
+		want    bool
 	}{
-		{"https://supplier.example.com/product", true},
-		{"http://supplier.example.com:8080/product", true},
-		{"http://other.test:8080/cart", true}, // trusted map keys with a port are consulted
-		{"https://evil-example-supplier.example.com/", false},
-		{"https://supplier.example.com.evil.test/", false},
-		{"http://local/supplier/freshmart", true},
-		{"http://127.0.0.1:9000/", true},
-		{"http://localhost/", true},
-		{"not a url", false},
-		{"", false},
+		{"https://supplier.example.com/product", trusted, true},
+		{"http://supplier.example.com:8080/product", trusted, true},
+		{"http://other.test:8080/cart", trusted, true}, // trusted map keys with a port are consulted
+		{"https://evil-example-supplier.example.com/", trusted, false},
+		{"https://supplier.example.com.evil.test/", trusted, false},
+		{"http://local/supplier/freshmart", trusted, true},
+		// Loopback is trusted only when derived from a world supplier, never
+		// by the verifier's own static allowlist.
+		{"http://127.0.0.1:9000/", trusted, false},
+		{"http://localhost/", trusted, false},
+		{"http://127.0.0.1:9000/", loopback, true},
+		{"http://localhost/", loopback, true},
+		{"not a url", trusted, false},
+		{"", trusted, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.url, func(t *testing.T) {
-			if got := traceHostAllowed(tc.url, trusted); got != tc.want {
+			if got := traceHostAllowed(tc.url, tc.derived); got != tc.want {
 				t.Fatalf("traceHostAllowed(%q)=%v want %v", tc.url, got, tc.want)
 			}
 		})

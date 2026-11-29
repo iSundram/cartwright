@@ -413,7 +413,7 @@ func TestRunEndpointRunnerAndErrors(t *testing.T) {
 	}{
 		{"GET is rejected", http.MethodGet, "", http.StatusMethodNotAllowed},
 		{"bad JSON", http.MethodPost, "{", http.StatusBadRequest},
-		{"valid run", http.MethodPost, `{"trigger":"examples/weekly_shop.txt","world":"sim"}`, http.StatusOK},
+		{"valid run", http.MethodPost, `{"trigger":"examples/weekly_shop.txt","world":"sim"}`, http.StatusAccepted},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -446,7 +446,7 @@ func TestRunEndpointRunnerAndErrors(t *testing.T) {
 	}
 
 	bus.SetRunner(func(context.Context, string, string) error { return fmt.Errorf("runner exploded") })
-	if status, _ := post(t, base+"/api/run", "application/json", `{"trigger":"x","world":"sim"}`); status != http.StatusOK {
+	if status, _ := post(t, base+"/api/run", "application/json", `{"trigger":"examples/weekly_shop.txt","world":"sim"}`); status != http.StatusAccepted {
 		t.Fatalf("failing runner status=%d", status)
 	}
 	deadline := time.Now().Add(2 * time.Second)
@@ -478,7 +478,7 @@ func TestHaltEndpointLatchesEverythingAndBlocksRuns(t *testing.T) {
 	base, stop := serveBus(t, bus, root)
 	defer stop()
 
-	if status, _ := post(t, base+"/api/run", "application/json", `{"trigger":"x","world":"sim"}`); status != http.StatusOK {
+	if status, _ := post(t, base+"/api/run", "application/json", `{"trigger":"examples/weekly_shop.txt","world":"sim"}`); status != http.StatusAccepted {
 		t.Fatalf("pre-halt run status=%d", status)
 	}
 	deadline := time.Now().Add(time.Second)

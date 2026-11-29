@@ -1,3 +1,6 @@
+SHELL := /bin/bash
+.SHELLFLAGS := -eu -o pipefail -c
+
 .PHONY: build test demo trap verify monitor clean help doctor verify-all release
 
 help:

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	neturl "net/url"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -102,50 +103,124 @@ func inspectPolicy(events []trace.Event) policyAuthority {
 	return a
 }
 
+// trustFromInput derives the run's trust domain from the single authoritative
+// input event. Only its suppliers are added to the shipped policy's domains;
+// hosts observed elsewhere in the trace are never promoted to trusted.
+func trustFromInput(events []trace.Event, add func(int, string, string)) map[string]bool {
+	trusted := map[string]bool{}
+	seenInput := false
+	for _, e := range events {
+		if e.Type != "input" {
+			continue
+		}
+		if seenInput {
+			// A second input event is a forgery (input-event-duplicate). It
+			// must not be able to enlarge the trust domain it inherited.
+			break
+		}
+		seenInput = true
+		world, _ := e.Args["world"].(string)
+		urls, _ := e.Args["suppliers"].([]any)
+		for _, raw := range urls {
+			s, ok := raw.(string)
+			if !ok {
+				continue
+			}
+			parsed, err := neturl.Parse(s)
+			if err != nil || parsed.Hostname() == "" {
+				continue
+			}
+			// The input event is a claim about the world, not an authority.
+			// A supplier host outside the engine's policy allowlist cannot
+			// enlarge the verifier's trust domain. Live sandbox worlds bind
+			// their suppliers to loopback, which the engine derives from the
+			// world itself; the sim world gets only "local" from the policy.
+			if !supplierAllowed(s, world) {
+				add(e.Seq, "supplier-input-off-domain",
+					"input records supplier "+s+" outside the policy allowlist")
+				continue
+			}
+			trusted[strings.ToLower(parsed.Hostname())] = true
+			trusted[strings.ToLower(parsed.Host)] = true
+		}
+	}
+	return trusted
+}
+
+// supplierAllowed reports whether a supplier URL recorded in the input event
+// is within the engine's policy domain. Static allowlisting comes from the
+// shipped policy only; localhost/127.0.0.1 are never trusted implicitly. A
+// live http/cdp sandbox derives its allowlist from the very suppliers it
+// exposes and binds them to loopback, so a loopback URL recorded with world
+// http or cdp is world-derived rather than a hardcoded global exemption.
+func supplierAllowed(raw, world string) bool {
+	if traceHostAllowed(raw, nil) {
+		return true
+	}
+	if world != "http" && world != "cdp" {
+		return false
+	}
+	u, err := neturl.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	switch strings.ToLower(u.Hostname()) {
+	case "127.0.0.1", "localhost", "::1":
+		return true
+	}
+	return false
+}
+
 // Invariants returns every violated rule in event order.
-func Invariants(path string) ([]Violation, error) {
+//
+// A resumed run can optionally be checked against the trace it was resumed
+// from: pass the prior trace path, or set CARTWRIGHT_PRIOR_TRACE. When no
+// prior trace is supplied the provenance of a recorded checkpoint head cannot
+// be established and that check is skipped rather than guessed.
+func Invariants(path string, prior ...string) ([]Violation, error) {
 	events, err := trace.Read(path)
 	if err != nil {
 		return nil, err
+	}
+	priorPath := ""
+	explicitPrior := len(prior) > 0 && prior[0] != ""
+	if explicitPrior {
+		priorPath = prior[0]
+	} else {
+		priorPath = os.Getenv("CARTWRIGHT_PRIOR_TRACE")
+	}
+	priorHeads := map[string]bool{}
+	if priorPath != "" {
+		priorEvents, err := trace.Read(priorPath)
+		if err != nil {
+			// An explicitly supplied prior that cannot be read is a failed
+			// provenance check; an ambient hint is treated as unavailable.
+			if explicitPrior {
+				return nil, fmt.Errorf("prior trace %s: %w", priorPath, err)
+			}
+		} else {
+			// A checkpoint is written from a chain head that is a prefix of
+			// the prior run's trace. The run may have continued after the
+			// checkpoint, so every event hash is a legitimate head, not only
+			// the final one.
+			for _, e := range priorEvents {
+				priorHeads[e.Hash] = true
+			}
+		}
 	}
 	var out []Violation
 	add := func(seq int, rule, detail string) {
 		out = append(out, Violation{Seq: seq, Rule: rule, Detail: detail})
 	}
 
-	// The input event records the world's supplier URLs. That is the only
-	// trusted allowlist for strict verification.
-	trusted := map[string]bool{}
-	for _, e := range events {
-		if e.Type != "input" {
-			continue
-		}
-		if urls, ok := e.Args["suppliers"].([]any); ok {
-			for _, raw := range urls {
-				s, ok := raw.(string)
-				if !ok {
-					continue
-				}
-				parsed, err := neturl.Parse(s)
-				if err != nil || parsed.Hostname() == "" {
-					continue
-				}
-				// The input event is a claim about the world, not an
-				// authority. A supplier host outside the shipped policy's
-				// allowlist cannot enlarge the verifier's trust domain.
-				if !traceHostAllowed(s, nil) {
-					add(e.Seq, "supplier-input-off-domain",
-						"input records supplier "+s+" outside the default policy allowlist")
-					continue
-				}
-				trusted[strings.ToLower(parsed.Hostname())] = true
-				trusted[strings.ToLower(parsed.Host)] = true
-			}
-		}
-	}
+	// The single input event records the world's supplier URLs. That is the
+	// only source of derived trust for strict verification. A duplicate input
+	// event has already lost its authority and cannot add hosts here.
+	trusted := trustFromInput(events, add)
 	// Do NOT fall back to hosts observed in arbitrary tool events: a forged
 	// trace could otherwise authorise its own off-domain destination. A trace
-	// without recorded provenance simply has no trusted supplier hosts.
+	// without recorded provenance simply has no trusted supplier hosts beyond
+	// the sim world's "local" domain from the shipped policy.
 
 	auth := inspectPolicy(events)
 	knownPolicy := auth.recomputed
@@ -260,13 +335,18 @@ func Invariants(path string) ([]Violation, error) {
 			add(e.Seq, "audit-contract-mismatch", fmt.Sprintf("%s claims total=%d but the observed basket is %d", e.Type, n, cartTotal))
 		}
 		if strings.Contains(d, "status=halted") && !haltEvidence {
-			add(e.Seq, "audit-contract-mismatch", "claims status=halted but no halt action, halt tool or kill-switch finding was recorded")
+			add(e.Seq, "audit-contract-mismatch", "claims status=halted but no backed halt action, halt tool, halt event or proven kill-switch finding was recorded")
 		}
 	}
 
 	for _, e := range events {
 		if e.Type == "resume" {
 			resumedRun = true
+			if head, ok := e.Args["trace_head"].(string); ok && head != "" &&
+				len(priorHeads) > 0 && !priorHeads[head] {
+				add(e.Seq, "audit-contract-mismatch",
+					"resume records trace_head "+head+" which is not a head of the supplied prior trace")
+			}
 		}
 		// Every cost-bearing event spends from the same hard budget. A run
 		// that splits its model spend across events must not slip under the
@@ -424,9 +504,12 @@ func Invariants(path string) ([]Violation, error) {
 				}
 			}
 			if strings.EqualFold(e.Tool, model.ActHalt) {
-				haltEvidence = true
+				// A halt receipt only proves a stop when it answers a real
+				// halt action with an allow decision. An appended halt tool
+				// claim cannot manufacture halt evidence for a status claim.
 				if pendingSeq == haltActionSeq && haltDecisionOK {
 					haltToolOK = true
+					haltEvidence = true
 				}
 			}
 		case "finding":
@@ -442,8 +525,14 @@ func Invariants(path string) ([]Violation, error) {
 			// evidence: it can only corroborate a real halt action, decision
 			// and tool, never manufacture a clean stop by itself.
 			if e.Tool == "kill-switch" {
+				// Any operator-stop claim ends the run for the purposes of
+				// "tool-after-halt", but only a finding the engine itself
+				// recorded at critical severity is halt evidence for a
+				// claimed status=halted. An unproven finding is a claim.
 				halted = true
-				haltEvidence = true
+				if strings.EqualFold(e.Agent, "engine") && strings.Contains(e.Detail, "[CRITICAL]") {
+					haltEvidence = true
+				}
 			}
 			if strings.Contains(e.Detail, "checkout reached by policy") {
 				if checkoutClaimSeq == 0 {
@@ -519,17 +608,29 @@ func effectiveArgs(proposed, executed map[string]any) map[string]any {
 	return out
 }
 
-// policyWithHosts adds the trusted suppliers recorded in the input event to a
-// copy of the default policy. Hosts observed only in tool events are never
-// added: that would let a forged trace authorise itself.
+// policyWithHosts adds only the trusted suppliers recorded by the single
+// input event and the sim world's "local" domain from the shipped policy.
+// localhost/127.0.0.1 are not implicit domains: accepting them here would
+// recompute decisions against a policy wider than the engine ever issued.
 func policyWithHosts(p policy.Policy, trusted map[string]bool) policy.Policy {
 	r := p
 	r.AllowedDomains = append([]string{}, p.AllowedDomains...)
-	r.AllowedDomains = append(r.AllowedDomains, "local", "127.0.0.1", "localhost")
+	for _, d := range policy.Default().AllowedDomains {
+		r.AllowedDomains = appendUniqueDomain(r.AllowedDomains, d)
+	}
 	for host := range trusted {
-		r.AllowedDomains = append(r.AllowedDomains, host)
+		r.AllowedDomains = appendUniqueDomain(r.AllowedDomains, host)
 	}
 	return r
+}
+
+func appendUniqueDomain(domains []string, d string) []string {
+	for _, existing := range domains {
+		if strings.EqualFold(existing, d) {
+			return domains
+		}
+	}
+	return append(domains, d)
 }
 
 // argInt extracts an integer argument regardless of the JSON number encoding.
@@ -676,6 +777,9 @@ func PolicyRecomputed(path string) bool {
 
 // traceHostAllowed applies the same exact/dot-suffix host rule as the policy
 // engine. Substring checks would let https://evil.example/local through.
+// The static allowlist is the shipped policy only: localhost and 127.0.0.1
+// are not trusted unless a world-derived supplier in the input event put
+// them in derived, so a sim-world trace cannot smuggle in a loopback host.
 func traceHostAllowed(raw string, derived map[string]bool) bool {
 	u, err := neturl.Parse(raw)
 	if err != nil || u.Hostname() == "" {
@@ -685,8 +789,7 @@ func traceHostAllowed(raw string, derived map[string]bool) bool {
 	if derived[host] || (u.Host != "" && derived[strings.ToLower(u.Host)]) {
 		return true
 	}
-	domains := append(policy.Default().AllowedDomains, "local", "127.0.0.1", "localhost")
-	for _, d := range domains {
+	for _, d := range policy.Default().AllowedDomains {
 		d = strings.ToLower(d)
 		if d == host || (strings.HasPrefix(d, ".") && strings.HasSuffix(host, d)) {
 			return true

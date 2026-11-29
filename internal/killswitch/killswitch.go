@@ -45,22 +45,34 @@ func New(parent context.Context, deadman time.Duration) (*Switch, context.Contex
 	}
 	s.heartbeat.Store(time.Now().UnixNano())
 	if deadman > 0 {
-		go s.watchDog()
+		go s.watchDog(ctx)
 	}
 	return s, ctx
 }
 
-func (s *Switch) watchDog() {
+// runCancelledReason is latched when the owning run ends (deadline, signal or
+// timeout) before an explicit Halt, so the watchdog can stop and late
+// subscribers still learn that the run is over.
+const runCancelledReason = "run context cancelled"
+
+func (s *Switch) watchDog(ctx context.Context) {
 	t := time.NewTicker(250 * time.Millisecond)
 	defer t.Stop()
 	for {
 		select {
 		case <-s.stop:
 			return
+		case <-ctx.Done():
+			// The run ended without an explicit Halt. Latch a halt with a
+			// reason (Halt is idempotent, so a real prior reason is kept) and
+			// exit instead of lingering until the dead-man deadline fires.
+			s.Halt(runCancelledReason, "watchdog")
+			return
 		case <-t.C:
 			last := time.Unix(0, s.heartbeat.Load())
 			if time.Since(last) > s.deadman && !s.halted.Load() {
 				s.Halt("dead-man switch: heartbeat lost", "watchdog")
+				return
 			}
 		}
 	}

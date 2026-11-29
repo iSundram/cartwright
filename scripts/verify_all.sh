@@ -19,7 +19,7 @@ GOMODCACHE="$EMPTY/mod" GOPATH="$EMPTY/gopath" go build ./... && echo "empty mod
 rm -rf "$EMPTY"
 
 say "Tests"
-go test ./... -race -count=2
+go test ./... -race -count=2 -timeout 20m
 SC="$(go env GOPATH)/bin/staticcheck"
 if [ -x "$SC" ]; then
   DEFAULT_FINDINGS=$("$SC" ./... 2>&1)

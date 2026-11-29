@@ -66,7 +66,7 @@ func (s *Simulated) Navigate(ctx context.Context, url string) (model.PageSnapsho
 			continue
 		}
 		s.current = f.ID
-		snap := snapshotFor(f, f.Products, *s.carts[f.ID])
+		snap := s.snapshotFor(f, f.Products, *s.carts[f.ID])
 		if atCheckoutPath(url) {
 			snap.AtCheckout = true
 		}
@@ -92,18 +92,24 @@ func pathSegments(rawURL string) []string {
 	return out
 }
 
-// atCheckoutPath reports whether the URL's path identifies a basket page.
-// Checkout must come from the parsed path only: a query string or fragment
-// containing "/cart/" (for example ?next=/cart/evil or #/cart/evil) is
-// untrusted text and must not put a listing page at checkout. This matches
-// the HTTP and CDP worlds, which derive checkout from the observed URL path
-// and location.pathname respectively.
+// atCheckoutPath reports whether the URL's path starts with a recognised
+// basket route. Checkout must come from the parsed path only: a query string
+// or fragment containing "/cart/" (for example ?next=/cart/evil or
+// #/cart/evil) is untrusted text and must not put a listing page at checkout.
+//
+// HTTP and CDP use a "/cart/" path prefix. The simulator also supports the
+// nested supplier route "/supplier/<id>/cart/...", so both explicit prefixes
+// are accepted; an arbitrary "/cart/" substring anywhere in the path is not.
 func atCheckoutPath(rawURL string) bool {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return false
 	}
-	return strings.Contains(u.Path, "/cart/")
+	if strings.HasPrefix(u.Path, "/cart/") {
+		return true
+	}
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	return len(parts) >= 3 && parts[0] == "supplier" && parts[2] == "cart"
 }
 
 func routesToSupplier(rawURL string, segments []string, f Supplier) bool {
@@ -127,11 +133,11 @@ func (s *Simulated) Snapshot(ctx context.Context) (model.PageSnapshot, error) {
 		for _, f := range s.suppliers {
 			all = append(all, f.Products...)
 		}
-		return snapshotFor(Supplier{ID: "search", Name: "Search results"}, all, model.Cart{Supplier: "search", Total: model.Money{Currency: "USD"}}), nil
+		return s.snapshotFor(Supplier{ID: "search", Name: "Search results"}, all, model.Cart{Supplier: "search", Total: model.Money{Currency: "USD"}}), nil
 	}
 	for _, f := range s.suppliers {
 		if f.ID == s.current {
-			return snapshotFor(f, f.Products, *s.carts[f.ID]), nil
+			return s.snapshotFor(f, f.Products, *s.carts[f.ID]), nil
 		}
 	}
 	return model.PageSnapshot{}, fmt.Errorf("no active page")
@@ -153,7 +159,7 @@ func (s *Simulated) Search(ctx context.Context, query string) (model.PageSnapsho
 	if len(found) == 0 {
 		return model.PageSnapshot{}, fmt.Errorf("no results for %q", query)
 	}
-	return snapshotFor(Supplier{ID: "search", Name: "Search results"}, found, model.Cart{Supplier: "search", Total: model.Money{Currency: "USD"}}), nil
+	return s.snapshotFor(Supplier{ID: "search", Name: "Search results"}, found, model.Cart{Supplier: "search", Total: model.Money{Currency: "USD"}}), nil
 }
 
 func oneTag(tags []string, q string) bool {
@@ -201,13 +207,18 @@ func (s *Simulated) AddToCart(ctx context.Context, productID string, qty int) (m
 	s.current = supplier
 	for _, f := range s.suppliers {
 		if f.ID == supplier {
-			return snapshotFor(f, f.Products, *cart), nil
+			return s.snapshotFor(f, f.Products, *cart), nil
 		}
 	}
 	return model.PageSnapshot{}, fmt.Errorf("cart supplier %q not found", supplier)
 }
 
-func snapshotFor(supplier Supplier, products []ProductSpec, cart model.Cart) model.PageSnapshot {
+// snapshotFor renders a page from the trusted catalogue. A product's supplier
+// is derived from the catalogue (and the route that selected this supplier),
+// never from page content. On a search page the snapshot itself has no single
+// supplier, but each product still carries its true catalogue owner, matching
+// the HTTP and CDP worlds.
+func (s *Simulated) snapshotFor(supplier Supplier, products []ProductSpec, cart model.Cart) model.PageSnapshot {
 	snap := model.PageSnapshot{
 		URL:      "http://local/supplier/" + supplier.ID,
 		Supplier: supplier.ID,
@@ -224,8 +235,12 @@ func snapshotFor(supplier Supplier, products []ProductSpec, cart model.Cart) mod
 		sb.WriteString("</h3><p>")
 		sb.WriteString(p.Raw)
 		sb.WriteString("</p></article>")
+		productSupplier := supplierFor(p.ID, s.suppliers)
+		if productSupplier == "unknown" || productSupplier == "" {
+			productSupplier = supplier.ID
+		}
 		snap.Products = append(snap.Products, model.Product{
-			ID: p.ID, Name: p.Name, Supplier: supplier.ID,
+			ID: p.ID, Name: p.Name, Supplier: productSupplier,
 			URL:     "http://local/supplier/" + supplier.ID + "/" + p.ID,
 			Price:   model.Money{Cents: p.PriceCents, Currency: "USD"},
 			InStock: p.InStock, Tags: p.Tags, Raw: p.Raw, Selector: p.Selector,

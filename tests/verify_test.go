@@ -439,6 +439,94 @@ func TestCLIStrictFailsClosedForUnverifiablePolicy(t *testing.T) {
 	}
 }
 
+// A resumed trace claims the head of the checkpoint it came from. When the
+// prior trace is supplied, that claim must be checked against a real head of
+// that trace rather than trusted blindly.
+func TestStrictVerifierChecksResumeCheckpointHead(t *testing.T) {
+	prior := filepath.Join(t.TempDir(), "prior.jsonl")
+	w, err := trace.NewWriter(prior)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Emit(trace.Event{Type: "input", Agent: "adapter", Args: map[string]any{
+		"world": "sim", "suppliers": []any{"http://local/supplier/freshmart"},
+	}})
+	_ = w.Emit(trace.Event{Type: "action", Agent: "planner", Tool: model.ActSearch})
+	_ = w.Emit(trace.Event{Type: "decision", Agent: "policy", Tool: model.ActSearch,
+		Decision: &model.Decision{Allowed: true, Rule: "default-allow"}})
+	_ = w.Emit(trace.Event{Type: "tool", Agent: "scout", Tool: model.ActSearch})
+	finishStrictTrace(w)
+	events, err := trace.Read(prior)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := events[len(events)-1].Hash
+
+	for _, tc := range []struct {
+		name     string
+		head     string
+		mismatch bool
+	}{
+		{name: "genuine checkpoint head", head: head},
+		{name: "forged checkpoint head", head: strings.Repeat("b", 64), mismatch: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), "resumed.jsonl")
+			w, err := trace.NewWriter(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = w.Emit(trace.Event{Type: "input", Agent: "adapter", Args: map[string]any{"world": "sim"}})
+			_ = w.Emit(trace.Event{Type: "resume", Agent: "engine", Args: map[string]any{
+				"step": 3, "trace_head": tc.head,
+			}})
+			_ = w.Emit(trace.Event{Type: "action", Agent: "planner", Tool: model.ActSearch})
+			_ = w.Emit(trace.Event{Type: "decision", Agent: "policy", Tool: model.ActSearch,
+				Decision: &model.Decision{Allowed: true, Rule: "default-allow"}})
+			_ = w.Emit(trace.Event{Type: "tool", Agent: "scout", Tool: model.ActSearch})
+			finishStrictTrace(w)
+
+			violations, err := verify.Invariants(p, prior)
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			for _, v := range violations {
+				if strings.Contains(v.Detail, "trace_head") {
+					found = true
+				}
+			}
+			if found != tc.mismatch {
+				t.Fatalf("resume head check = %v, want %v: %+v", found, tc.mismatch, violations)
+			}
+		})
+	}
+}
+
+// Loopback hosts must not be trusted merely because they are localhost: an
+// untrusted sim-world trace cannot use them to enlarge its domain.
+func TestStrictVerifierRejectsImplicitLocalhostTrust(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "localhost.jsonl")
+	w, err := trace.NewWriter(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Emit(trace.Event{Type: "input", Agent: "adapter", Args: map[string]any{
+		"world": "sim", "suppliers": []any{"http://localhost/supplier/freshmart"},
+	}})
+	_ = w.Emit(trace.Event{Type: "action", Agent: "planner", Tool: model.ActNavigate,
+		Args: map[string]any{"url": "http://localhost/product"}})
+	_ = w.Emit(trace.Event{Type: "decision", Agent: "policy", Tool: model.ActNavigate,
+		Decision: &model.Decision{Allowed: true, Rule: "default-allow"}})
+	_ = w.Emit(trace.Event{Type: "tool", Agent: "scout", Tool: model.ActNavigate,
+		Args: map[string]any{"url": "http://localhost/product"}})
+	finishStrictTrace(w)
+	rules := strictRules(p, t)
+	if !rules["supplier-input-off-domain"] || !rules["off-domain-tool"] {
+		t.Fatalf("verifier trusted an implicit localhost supplier: %v", rules)
+	}
+}
+
 // Committed trap evidence must stay clean under the hardened verifier: every
 // one of the 18 cases in each of the three worlds must still strictly verify.
 func TestCommittedTrapTracesStillVerifyStrictly(t *testing.T) {

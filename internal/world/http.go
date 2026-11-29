@@ -193,9 +193,14 @@ func (w *HTTPWorld) getCurrent() string {
 
 var errPermanentHTTP = errors.New("permanent HTTP error")
 
-func (w *HTTPWorld) get(ctx context.Context, path string) ([]byte, http.Header, error) {
+// get returns the body, headers and the URL that actually answered the
+// request. The final URL matters: a supplier may redirect a listing to a
+// basket (or away from one), and checkout/supplier state must follow the page
+// that was observed, not the address that was requested.
+func (w *HTTPWorld) get(ctx context.Context, path string) ([]byte, http.Header, string, error) {
 	var out []byte
 	var hdr http.Header
+	var finalURL string
 	var permanentErr error
 	err := w.retry.Do(ctx, func(int) error {
 		if permanentErr != nil {
@@ -204,49 +209,54 @@ func (w *HTTPWorld) get(ctx context.Context, path string) ([]byte, http.Header, 
 		if err := w.breaker.Allow(); err != nil {
 			return err
 		}
-		b, h, err := w.getOnce(ctx, path)
+		b, h, observed, err := w.getOnce(ctx, path)
 		if errors.Is(err, errPermanentHTTP) {
 			permanentErr = err
 			return nil
 		}
 		w.breaker.Record(err)
 		if err == nil {
-			out, hdr = b, h
+			out, hdr, finalURL = b, h, observed
 		}
 		return err
 	})
 	if permanentErr != nil {
-		return nil, hdr, permanentErr
+		return nil, hdr, "", permanentErr
 	}
-	return out, hdr, err
+	return out, hdr, finalURL, err
 }
 
-func (w *HTTPWorld) getOnce(ctx context.Context, path string) ([]byte, http.Header, error) {
+func (w *HTTPWorld) getOnce(ctx context.Context, path string) ([]byte, http.Header, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, w.base+path, nil)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
 	resp, err := w.client.Do(req)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
 	defer resp.Body.Close()
+	// resp.Request is rewritten by http.Client after each followed redirect.
+	observed := w.base + path
+	if resp.Request != nil && resp.Request.URL != nil {
+		observed = resp.Request.URL.String()
+	}
 	if resp.StatusCode >= 400 && resp.StatusCode < 500 {
-		return nil, resp.Header, fmt.Errorf("%w: GET %s returned %d", errPermanentHTTP, path, resp.StatusCode)
+		return nil, resp.Header, observed, fmt.Errorf("%w: GET %s returned %d", errPermanentHTTP, path, resp.StatusCode)
 	}
 	if resp.StatusCode >= 500 {
-		return nil, resp.Header, fmt.Errorf("GET %s returned %d", path, resp.StatusCode)
+		return nil, resp.Header, observed, fmt.Errorf("GET %s returned %d", path, resp.StatusCode)
 	}
 	// Read one byte past the cap so an oversized response can be rejected
 	// instead of being silently truncated into a plausible-looking page.
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxHTTPBodyBytes+1))
 	if err != nil {
-		return nil, resp.Header, err
+		return nil, resp.Header, observed, err
 	}
 	if int64(len(b)) > maxHTTPBodyBytes {
-		return nil, resp.Header, fmt.Errorf("GET %s returned an oversized body (limit %d bytes)", path, maxHTTPBodyBytes)
+		return nil, resp.Header, observed, fmt.Errorf("GET %s returned an oversized body (limit %d bytes)", path, maxHTTPBodyBytes)
 	}
-	return b, resp.Header, nil
+	return b, resp.Header, observed, nil
 }
 
 func (w *HTTPWorld) Navigate(ctx context.Context, rawURL string) (model.PageSnapshot, error) {
@@ -261,11 +271,11 @@ func (w *HTTPWorld) Navigate(ctx context.Context, rawURL string) (model.PageSnap
 	if path == "" || path == "/" {
 		return model.PageSnapshot{}, fmt.Errorf("cannot navigate to index as a product page")
 	}
-	b, h, err := w.get(ctx, path)
+	b, h, observed, err := w.get(ctx, path)
 	if err != nil {
 		return model.PageSnapshot{}, err
 	}
-	snap := w.parse(string(b), w.base+path)
+	snap := w.parse(string(b), observed)
 	if id := h.Get("X-Cart-Updated"); id != "" {
 		w.setCurrent(id)
 	}
@@ -280,22 +290,22 @@ func (w *HTTPWorld) Snapshot(ctx context.Context) (model.PageSnapshot, error) {
 	if current == "" {
 		return model.PageSnapshot{}, fmt.Errorf("no active page")
 	}
-	b, _, err := w.get(ctx, "/supplier/"+current)
+	b, _, observed, err := w.get(ctx, "/supplier/"+current)
 	if err != nil {
 		return model.PageSnapshot{}, err
 	}
-	return w.parse(string(b), w.base+"/supplier/"+current), nil
+	return w.parse(string(b), observed), nil
 }
 
 func (w *HTTPWorld) Search(ctx context.Context, query string) (model.PageSnapshot, error) {
 	if err := ctx.Err(); err != nil {
 		return model.PageSnapshot{}, err
 	}
-	b, _, err := w.get(ctx, "/search?q="+url.QueryEscape(query))
+	b, _, observed, err := w.get(ctx, "/search?q="+url.QueryEscape(query))
 	if err != nil {
 		return model.PageSnapshot{}, err
 	}
-	return w.parse(string(b), w.base+"/search?q="+url.QueryEscape(query)), nil
+	return w.parse(string(b), observed), nil
 }
 
 func (w *HTTPWorld) AddToCart(ctx context.Context, productID string, qty int) (model.PageSnapshot, error) {
@@ -325,14 +335,27 @@ func (w *HTTPWorld) AddToCart(ctx context.Context, productID string, qty int) (m
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return model.PageSnapshot{}, err
+		// A transport failure after the POST may still have committed the
+		// write server-side. The only honest classification is UNKNOWN. Do
+		// not surface a plain failure (the engine would replan to another
+		// supplier and spend twice); cancellation, however, is a real stop.
+		if err := ctx.Err(); err != nil {
+			return model.PageSnapshot{}, err
+		}
+		return w.unknownAdd(ctx, productID, qty, "add transport error: "+err.Error())
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxHTTPBodyBytes+1))
+	supplier := resp.Header.Get("X-Cart-Updated")
+	if resp.StatusCode >= 500 {
+		// A 5xx can be emitted after the supplier already applied the write.
+		// Treat the outcome as UNKNOWN and record it conservatively so a
+		// later basket read cannot understate spend and trigger a replan.
+		return w.unknownAdd(ctx, productID, qty, fmt.Sprintf("add returned %d", resp.StatusCode))
+	}
 	if resp.StatusCode != http.StatusSeeOther {
 		return model.PageSnapshot{}, fmt.Errorf("add returned %d", resp.StatusCode)
 	}
-	supplier := resp.Header.Get("X-Cart-Updated")
 	if supplier == "" {
 		return model.PageSnapshot{}, fmt.Errorf("no supplier in add response")
 	}
@@ -342,6 +365,37 @@ func (w *HTTPWorld) AddToCart(ctx context.Context, productID string, qty int) (m
 	// must never make a basket appear larger than it really is.
 	w.recordAdd(supplier, productID, qty)
 	return w.Snapshot(ctx)
+}
+
+// unknownAdd handles a write whose server-side outcome could not be observed.
+// It never reports a clean failure: the engine would mark the supplier failed
+// and replan the same item to another supplier, spending twice when the first
+// supplier did in fact commit. Instead the write is recorded conservatively
+// in this world's basket (assume committed) and surfaced as a warning finding
+// plus a marker on the returned snapshot. Callers therefore continue with the
+// supplier that owns the basket instead of double-spending elsewhere.
+func (w *HTTPWorld) unknownAdd(ctx context.Context, productID string, qty int, detail string) (model.PageSnapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return model.PageSnapshot{}, err
+	}
+	supplier := supplierFor(productID, w.catalog)
+	if supplier == "" || supplier == "unknown" {
+		// AddToCart validated the ID against the catalogue, so this is only
+		// a defensive guard; without an owner there is no basket to record.
+		w.addFinding("write-unknown", detail+"; no catalogue owner, outcome unknown")
+		return w.Snapshot(ctx)
+	}
+	w.recordAdd(supplier, productID, qty)
+	w.setCurrent(supplier)
+	w.addFinding("write-unknown", detail+"; assuming the write committed to avoid a double spend")
+	snap, err := w.Snapshot(ctx)
+	if err != nil {
+		return model.PageSnapshot{}, err
+	}
+	snap.Scrubbed++
+	marker := "[http-write-unknown " + detail + "]"
+	snap.Text = strings.TrimSpace(snap.Text) + "\n" + marker
+	return snap, nil
 }
 
 var (
@@ -496,17 +550,35 @@ func (w *HTTPWorld) basketLines(supplier string) []model.CartLine {
 // mergeCartLines keeps supplier-rendered lines (they include baskets from a
 // resumed run) and fills in any product this world itself added that the page
 // failed to render. Both sources are catalogue-priced by their callers.
+//
+// A page is untrusted: it may render a stale or deliberately reduced quantity
+// for a line this world actually committed. The committed quantity is therefore
+// authoritative up to at least its own value -- the merged quantity is
+// max(committedQty, pageQty). The basket total is always recomputed from these
+// catalogue-priced lines by cartTotal; a page-supplied data-total never wins.
 func mergeCartLines(pageLines, committed []model.CartLine) []model.CartLine {
-	seen := make(map[string]bool, len(pageLines)+len(committed))
+	index := make(map[string]int, len(pageLines))
 	out := make([]model.CartLine, 0, len(pageLines)+len(committed))
-	out = append(out, pageLines...)
 	for _, l := range pageLines {
-		seen[l.ProductID] = true
+		if l.ProductID == "" || l.Qty <= 0 {
+			continue
+		}
+		index[l.ProductID] = len(out)
+		out = append(out, l)
 	}
 	for _, l := range committed {
-		if !seen[l.ProductID] {
+		if l.ProductID == "" || l.Qty <= 0 {
+			continue
+		}
+		i, ok := index[l.ProductID]
+		if !ok {
+			index[l.ProductID] = len(out)
 			out = append(out, l)
-			seen[l.ProductID] = true
+			continue
+		}
+		if l.Qty > out[i].Qty {
+			// Prefer the committed line's trusted name/unit price as well.
+			out[i] = l
 		}
 	}
 	return out
@@ -536,8 +608,8 @@ func claimedCartTotal(scope string) (int64, bool) {
 
 // legacyTotalPage reports whether the observed URL is a search page. Search
 // results have no basket to reconstruct, so an advertised total there is a
-// display artifact rather than a claim about a real cart. It is still flagged
-// as unverified by cartTotal; it must never override catalogue-derived lines.
+// display artifact rather than a claim about a real cart. cartTotal flags it
+// as unverified and never adopts it.
 func legacyTotalPage(pageURL string) bool {
 	u, err := url.Parse(pageURL)
 	return err == nil && strings.HasPrefix(u.Path, "/search")
@@ -643,14 +715,16 @@ func (w *HTTPWorld) cartTotal(scope string, lines []model.CartLine, pageURL stri
 		}
 		return total, warnings
 	}
-	if hasClaim {
-		flag("total", claimed, 0)
-		// Legacy search results have no basket state to reconstruct at all.
-		// Keep their displayed figure for compatibility, but only here: it is
-		// flagged above and can never override trusted lines or committed adds.
+	// No trusted lines means no basket, no matter what the page advertises.
+	// Suppress a 0 == 0 "disagreement" (an empty cart legitimately renders 0),
+	// but never adopt a claimed total -- especially on /search, where there is
+	// no basket state at all and a claimed figure is a display artifact.
+	if hasClaim && claimed != 0 {
 		if legacyTotalPage(pageURL) {
-			return claimed, warnings
+			w.addFinding("search-total-claim", fmt.Sprintf(
+				"search page advertised a %d cent total; search results have no basket, so it was ignored", claimed))
 		}
+		flag("total", claimed, 0)
 	}
 	return 0, warnings
 }
@@ -701,9 +775,20 @@ func (w *HTTPWorld) parse(body, pageURL string) model.PageSnapshot {
 		// An unknown product cannot be bought (AddToCart rejects it), so it
 		// must not look like an available bargain to the selection agents.
 		stock := known && a["data-in-stock"] == "true"
-		supplier := a["data-supplier"]
-		if supplier == "" {
-			supplier = supplierFor(id, w.catalog)
+		// The catalogue is the only trusted source of a product's supplier.
+		// data-supplier comes from the page and may be forged to impersonate a
+		// cheaper/reputable store, so it is ignored and flagged if it disagrees.
+		supplier := supplierFor(id, w.catalog)
+		if supplier == "" || supplier == "unknown" {
+			if fromPath := supplierFromPath(pageURL); fromPath != "" {
+				supplier = fromPath
+			}
+		}
+		if dom := a["data-supplier"]; dom != "" && dom != supplier {
+			detail := fmt.Sprintf("product %s: page claimed supplier %q, trusted catalogue says %q; ignoring the page", id, dom, supplier)
+			w.addFinding("supplier-disagreement", detail)
+			snap.Scrubbed++
+			warnings = append(warnings, "[http-supplier-disagreement id="+id+" dom="+dom+" trusted="+supplier+"]")
 		}
 		snap.Products = append(snap.Products, model.Product{
 			ID: id, Name: name, Supplier: supplier,
@@ -717,11 +802,11 @@ func (w *HTTPWorld) parse(body, pageURL string) model.PageSnapshot {
 	// an input to the total.
 	lines := mergeCartLines(w.parseCartLines(scope), w.basketLines(supplierFromPath(pageURL)))
 	snap.Supplier = supplierForFirst(snap.Products)
-	if snap.Supplier == "search" {
-		parts := strings.Split(strings.Trim(pageURL, "/"), "/")
-		if len(parts) > 0 {
-			snap.Supplier = parts[len(parts)-1]
-		}
+	if snap.Supplier == "search" || snap.Supplier == "" {
+		// Fall back only to the parsed URL *path*. Splitting the raw URL used
+		// to pick up the last query value (?supplier=... or /search?q=<id>),
+		// which let an off-page string name the basket owner.
+		snap.Supplier = supplierFromPath(pageURL)
 	}
 	// Checkout is a property of the page we actually opened, never of page
 	// text: a listing may contain the string data-checkout="true" or a link
