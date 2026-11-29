@@ -1335,7 +1335,7 @@ func chaosCmd(args []string) error {
 	return nil
 }
 
-const appVersion = "v1.0.5"
+const appVersion = "v1.0.7"
 
 func versionCmd() error {
 	fmt.Println("Cartwright " + appVersion)
