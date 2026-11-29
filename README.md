@@ -45,7 +45,7 @@ go run ./cmd/cartwright run \
 Expected shape:
 
 ```
-run job_…: status=halted items=4 selected=3 total=USD10.26 findings=52
+run job_…: status=halted items=4 selected=3 total=USD10.26 findings=60
 kill switch: checkout reached by policy; awaiting human approval
 trace: traces/demo/live.jsonl (gitignored; committed receipts stay immutable)
 ```

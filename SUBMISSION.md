@@ -41,7 +41,7 @@ Every claim below points to something a judge can run or open. No claim rests on
 | Human-readable replay | `cartwright replay traces/demo/run.jsonl` |
 | HTML audit report | `traces/demo/report.html`, rendered by `cartwright report` |
 | Exact event inspection | `cartwright explain traces/demo/run.jsonl 57` |
-| Tamper detection | `cartwright verify TRACE`; `tests/trace_test.go` edits a byte and expects failure; `docs/trace_schema.json` + `scripts/validate_traces.py` validate every committed event; `traces/MANIFEST.sha256` checksums the committed audit artifacts (85 files: traces, trap results, approvals, videos) and is checked by `verify_all.sh` |
+| Tamper detection | `cartwright verify TRACE`; `tests/trace_test.go` edits a byte and expects failure; `docs/trace_schema.json` + `scripts/validate_traces.py` validate every committed event; `traces/MANIFEST.sha256` checksums the committed audit artifacts (84 files: traces, trap results, approvals, videos) and is checked by `verify_all.sh` |
 
 ## Trap pack
 
