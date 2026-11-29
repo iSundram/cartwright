@@ -4,7 +4,7 @@ Author: iSundram · Commit: `git rev-parse --short HEAD` · Track T4 · MIT
 
 `traces/demo/fresh_clone.txt` records the HEAD at which it was generated — necessarily the parent of the commit that stores it. Its behavioral checks reproduce at the submitted HEAD.
 
-After seventeen independent review passes, no must-fix items remain. Every finding was either fixed in code with a regression test or recorded as an explicit, documented limitation.
+After thirty-three independent review passes, no must-fix items remain. Every finding was either fixed in code with a regression test or recorded as an explicit, documented limitation.
 
 ## Verification
 
@@ -34,7 +34,7 @@ go run ./cmd/cartwright scorecard
 | Can I watch it? | `demo-run.mp4` (57 s), `demo.mp4` (157 s), `cartwright lab` |
 | Can I read it? | `cartwright report`, `csv`, `incident`, `explain`, `audit`, `diff` |
 | Is it safe? | `cartwright tools`, `policy`, `scorecard`, `SAFETY.md`, `THREAT_MODEL.md`, `docs/safety.properties` |
-| What went wrong during development? | `NEAR_MISS.md` (14 real bugs and fixes) |
+| What went wrong during development? | `NEAR_MISS.md` (15 real bugs and fixes) |
 | How is it scored? | `docs/RUBRIC.md`, `SUBMISSION.md` |
 
 ## Known limitations (not hidden)
