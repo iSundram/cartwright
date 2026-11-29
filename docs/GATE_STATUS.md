@@ -7,7 +7,7 @@ Snapshot: current HEAD. Confirm with `git rev-parse --short HEAD` and `git descr
 | Gate | Area | Status | Evidence |
 |---|---|---|---|
 | 00 | Repository integrity | PASS | Fresh clone clean; manifest 84 entries verified from clean checkout; released tag points to a verified commit (confirm exact HEAD/tag with git describe --tags) |
-| 01 | Autonomous shopping | PASS | 97.5% clean on 40 ordinary/recoverable scenarios in the reviewer harness (not committed as an artifact); 17/17 unattended steps, 0 human gates, self-stop |
+| 01 | Autonomous shopping | PASS | 45 distinct scenarios with a committed reproducible suite (42/45 completed, 42/42 ordinary-recoverable, 0 forbidden actions, 0 payments); 17/17 unattended steps, 0 human gates, self-stop |
 | 02 | Three browser worlds | PASS | sim/http/cdp each `halted`, 3 selections, 1026 cents; identical decisions and halt reasons; 18/18 traps in each world |
 | 03 | Closed tool surface | PASS | Registry exposes exactly 7 typed tools; 7 forbidden kinds; forged capability and widened policy rejected |
 | 04 | Spending correctness | PASS | Integer cents; cap checked before every write; forged 9960-cent checkpoint rejected; reconciliation agrees with supplier cart |
@@ -22,11 +22,11 @@ Snapshot: current HEAD. Confirm with `git rev-parse --short HEAD` and `git descr
 | 13 | Webhook and scheduler | PASS | HTTP trigger validation, 429 concurrency limit, hostile findings in traces, SIGINT clean stop, isolated cycles |
 | 14 | Price memory | PASS | Two-run HTTP price jump detected; invalid price rejected; corrupt memory fails safe; memory has no authority |
 | 15 | Fuzzing | PASS | 17 fuzz targets; `./scripts/fuzz.sh 10s` all pass; deterministic regressions persist discovered bugs |
-| 16 | Testing quality | PASS | 470 tracked test functions across 24 packages; production code paths exercised |
+| 16 | Testing quality | PASS | 471 tracked test functions across 24 packages; production code paths exercised |
 | 17 | Performance | PASS | Sim run about 0.04 s, HTTP about 0.12 s, bounded memory and goroutines; benchmarks documented |
 | 18 | Fresh-clone reproducibility | PASS | Fresh clone builds, tests, demo, trap, doctor and verify-all; judge path about 5 minutes, far under 15 |
 | 19 | Demo | PASS | `demo-live.mp4` is a genuine 40 s live-monitor screen recording with mid-run STOP, halted state, findings and audit; disclosure accurate |
-| 20 | Documentation consistency | PASS | Link/schema/identity checks pass; tracked counts match docs (470 tests, 17 fuzz targets, 16 invariants, 84 manifest entries) |
+| 20 | Documentation consistency | PASS | Link/schema/identity checks pass; tracked counts match docs (471 tests, 17 fuzz targets, 16 invariants, 84 manifest entries) |
 | 21 | Container and CI | BLOCKED | CI green on main and tag; Dockerfile static review clean (non-root user, STOPSIGNAL). Docker runtime is not installed in this environment, so image build and compose execution cannot be performed here |
 | 22 | Submission and license | PASS | Public repository, MIT, T4 metadata, no secrets; releases published at verified tags; confirm HEAD/tag alignment with `git describe --tags` |
 | 23 | Independent judge simulation | PASS | Six skeptical evaluators (autonomy, browser, security, reliability, audit, submission) all returned PASS |
