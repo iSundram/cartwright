@@ -31,11 +31,23 @@ def count_decls(pattern):
 
 
 def invariant_rules():
+    """Count the rules in RuleNames' `all` slice, not the later `skip` map."""
     text = (root / "internal/verify/invariants.go").read_text()
-    match = re.search(r"func RuleNames\([^)]*\) \[\]string \{(.*?)\n\}", text, re.S)
+    match = re.search(r"\ball\s*:=\s*\[\]string\s*\{(.*?)\n\s*\}", text, re.S)
     if not match:
-        raise SystemExit("cannot locate RuleNames()")
-    return len(re.findall(r'"[a-z][a-z-]*"', match.group(1)))
+        raise SystemExit("cannot locate RuleNames() all slice")
+    return len(set(re.findall(r'"[a-z][a-z-]*"', match.group(1))))
+
+
+def enforced_rule_count():
+    """Independently confirm the count against the actual CLI output."""
+    result = subprocess.run(
+        ["go", "run", "./cmd/cartwright", "verify", "--strict", "traces/demo/run.jsonl"],
+        cwd=root, capture_output=True, text=True)
+    for line in result.stdout.splitlines():
+        if line.startswith("invariants: PASS ("):
+            return len(line.split("(", 1)[1].rstrip(")").split(","))
+    raise SystemExit("could not derive invariant count from strict verification")
 
 
 def manifest_entries():
@@ -113,6 +125,11 @@ if __name__ == "__main__":
     content = render()
     target = root / "docs/COUNTS.md"
     if "--check" in sys.argv:
+        derived = invariant_rules()
+        enforced = enforced_rule_count()
+        if derived != enforced:
+            print(f"invariant count mismatch: source {derived}, enforced {enforced}", file=sys.stderr)
+            sys.exit(1)
         if not target.exists() or target.read_text() != content:
             print("docs/COUNTS.md is stale; run: python3 scripts/doc_counts.py", file=sys.stderr)
             sys.exit(1)

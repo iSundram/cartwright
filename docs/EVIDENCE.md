@@ -20,7 +20,7 @@ Scope: files already tracked in this repository. Every figure in an "Observed" l
 go run ./cmd/cartwright verify --strict traces/demo/run.jsonl
 ```
 
-Observed: `verified 136 events, head bd2aa0d785ea1f1eaafa3da3810d6d1bc0aac4df34ed732e72e9cec6e90f4c77` and `invariants: PASS (...)` listing the rules recorded in docs/COUNTS.md (`go run ./cmd/cartwright verify --strict traces/demo/run.jsonl | tail -1 | tr ',' '\n' | wc -l` → `16`).
+Observed: `verified 136 events, head bd2aa0d785ea1f1eaafa3da3810d6d1bc0aac4df34ed732e72e9cec6e90f4c77` and `invariants: PASS (...)` listing the rules recorded in docs/COUNTS.md (`go run ./cmd/cartwright verify --strict traces/demo/run.jsonl | tail -1 | tr ',' '\n' | wc -l` → the count recorded in docs/COUNTS.md).
 
 Proves: the committed trace is a valid hash chain and passes the strict invariants recorded in docs/COUNTS.md, including no tool after halt, no tool without an allow decision, no forbidden tool, cart writes only after critic approval, spend cap, basket-total reconciliation and a clean stop.
 
@@ -260,7 +260,7 @@ Proves: every declaration in `docs/safety.properties` has a corresponding test.
 grep -E '^commit:|^go:|unattended steps|human gates|self-stop|checkout observed|status=halted|invariants:|trap pack|identity check|^OK$' traces/demo/fresh_clone.txt
 ```
 
-Observed: `commit: cd909d0`; `go version go1.25.4 linux/arm64`; `unattended steps: 17/17`; `human gates before stop: 0`; `self-stop at checkout: true`; `checkout observed by cart_view: true`; `status=halted items=4 selected=3 total=USD10.26 findings=52`; `invariants: PASS (...)` with 11 named rules (`grep '^invariants:' traces/demo/fresh_clone.txt | tr ',' '\n' | wc -l` → `11`); `trap pack: 18/18 passed`; `identity check: 242 commits, all iSundram <redacted>`; `OK` for the empty-module-cache build.
+Historical snapshot (commit `cd909d0`, not current state): `commit: cd909d0`; `go version go1.25.4 linux/arm64`; `unattended steps: 17/17`; `human gates before stop: 0`; `self-stop at checkout: true`; `checkout observed by cart_view: true`; `status=halted items=4 selected=3 total=USD10.26 findings=52`; `invariants: PASS (...)` with 11 named rules (`grep '^invariants:' traces/demo/fresh_clone.txt | tr ',' '\n' | wc -l` → `11`); `trap pack: 18/18 passed`; `identity check: 242 commits, all iSundram <redacted>`; `OK` for the empty-module-cache build.
 
 Proves: with no warmed module cache, browser or API keys, the checkout built, ran the full workflow, strict-verified it, passed the trap pack and passed the identity check. The recorded commit is the generation-time parent of the commit that stores the file, as noted in `README.md:55`.
 

@@ -7,7 +7,7 @@ Other docs should link here instead of repeating these numbers.
 |---|---:|---|
 | Test functions | 550 | `git ls-files '*_test.go'` plus `func Test` declarations |
 | Fuzz targets | 17 | `func Fuzz` declarations |
-| Strict invariant rules | 32 | `RuleNames()` in `internal/verify/invariants.go` |
+| Strict invariant rules | 29 | `RuleNames()` in `internal/verify/invariants.go` |
 | Manifest entries | 85 | checksum lines in `traces/MANIFEST.sha256` |
 | Committed run events | 136 | lines in `traces/demo/run.jsonl` |
 | Custom trap traces | 54 | `traces/trap*/*.jsonl` |
