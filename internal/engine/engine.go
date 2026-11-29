@@ -136,6 +136,10 @@ func randomSecret() []byte {
 
 func (e *Engine) State() *model.RunState { return e.state }
 
+// Capabilities exposes the issued token set for independent inspection. It is
+// read-only in spirit: tests and auditors use it to verify the exact matrix.
+func (e *Engine) Capabilities() *capability.Set { return e.caps }
+
 // StopContract exposes the final self-check for tests and inspectors.
 func (e *Engine) StopContract() []string { return e.stopContract() }
 

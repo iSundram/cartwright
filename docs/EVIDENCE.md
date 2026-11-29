@@ -275,7 +275,7 @@ python3 scripts/check_receipts.py
 
 Observed: `84` and `receipt cross-check: approval, signature, report and CSV bound to bd2aa0d785ea`.
 
-Proves: all 84 manifest entries match their checksums, and the approval packet, signature, HTML report and CSV all reference the same audited trace head.
+Proves: all 85 manifest entries match their checksums, and the approval packet, signature, HTML report and CSV all reference the same audited trace head.
 
 ## Demo
 

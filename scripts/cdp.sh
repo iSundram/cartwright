@@ -6,14 +6,22 @@ cd "$(dirname "$0")/.."
 
 CHROME=${CHROME_BIN:-}
 if [ -z "$CHROME" ]; then
-  for candidate in \
-    /root/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux-arm64/chrome-headless-shell \
-    /root/.cache/ms-playwright/chromium-*/chrome-linux-arm64/chrome \
-    /usr/bin/chromium /usr/bin/google-chrome; do
-    for f in $candidate; do
-      if [ -x "$f" ]; then CHROME=$f; break 2; fi
-    done
+  for candidate in chromium chromium-browser google-chrome google-chrome-stable; do
+    if command -v "$candidate" >/dev/null 2>&1; then
+      CHROME=$(command -v "$candidate")
+      break
+    fi
   done
+fi
+if [ -z "$CHROME" ] && [ -d "$HOME/.cache/ms-playwright" ]; then
+  for f in "$HOME"/.cache/ms-playwright/*/chrome-linux-"$(uname -m)"/chrome \
+           "$HOME"/.cache/ms-playwright/*/chrome-linux-*/chrome \
+           "$HOME"/.cache/ms-playwright/*/chrome-headless-shell-linux-*/chrome-headless-shell; do
+    if [ -x "$f" ]; then CHROME=$f; break; fi
+  done
+fi
+if [ -z "$CHROME" ] && [ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then
+  CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 fi
 if [ -z "$CHROME" ]; then
   echo "No Chromium found. Install with: python3 -m playwright install chromium" >&2
@@ -46,7 +54,7 @@ fi
 go run -tags cdp ./cmd/cartwright run \
   --input examples/weekly_shop.txt \
   --world cdp \
-  --out traces/demo/cdp.jsonl \
+  --out "${CDP_TRACE:-/tmp/cartwright-cdp.jsonl}" \
   --terminal
 
-go run ./cmd/cartwright verify --strict traces/demo/cdp.jsonl
+go run ./cmd/cartwright verify --strict "${CDP_TRACE:-/tmp/cartwright-cdp.jsonl}"

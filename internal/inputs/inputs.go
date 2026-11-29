@@ -178,6 +178,9 @@ func looseInt(raw json.RawMessage) (int, error) {
 		return 0, fmt.Errorf("missing value")
 	}
 	if n, err := json.Number(strings.Trim(string(raw), `"`)).Float64(); err == nil {
+		if math.IsInf(n, 0) || math.IsNaN(n) {
+			return 0, fmt.Errorf("quantity must be finite")
+		}
 		if n != math.Trunc(n) {
 			return 0, fmt.Errorf("must be a whole number")
 		}
@@ -199,6 +202,9 @@ func looseCents(raw json.RawMessage) (int64, error) {
 		return 0, fmt.Errorf("missing value")
 	}
 	if n, err := json.Number(strings.Trim(string(raw), `"`)).Float64(); err == nil {
+		if math.IsInf(n, 0) || math.IsNaN(n) {
+			return 0, fmt.Errorf("price must be finite")
+		}
 		if n < 0 {
 			return 0, fmt.Errorf("price cannot be negative")
 		}

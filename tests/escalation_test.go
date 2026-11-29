@@ -2,14 +2,21 @@ package tests
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/iSundram/cartwright/internal/budget"
 	"github.com/iSundram/cartwright/internal/capability"
+	"github.com/iSundram/cartwright/internal/engine"
+	"github.com/iSundram/cartwright/internal/inputs"
 	"github.com/iSundram/cartwright/internal/killswitch"
 	"github.com/iSundram/cartwright/internal/monitor"
+	"github.com/iSundram/cartwright/internal/policy"
 	"github.com/iSundram/cartwright/internal/tools"
+	"github.com/iSundram/cartwright/internal/trace"
+	"github.com/iSundram/cartwright/internal/world"
 )
 
 // These are integration-level privilege-escalation attempts against the same
@@ -46,21 +53,41 @@ func TestRegistryRejectsPrivilegeEscalation(t *testing.T) {
 }
 
 func TestCapabilityMatrixIsExact(t *testing.T) {
-	secret := []byte("matrix-secret")
-	caps := capability.NewSet(secret)
+	// Inspect the capabilities actually issued by engine.New, not a copied map.
+	ctx := context.Background()
+	job, _, _, err := inputs.Parse(ctx, "../examples/weekly_shop.txt", inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := world.New("sim", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	tw, err := trace.NewWriter(filepath.Join(t.TempDir(), "cap.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tw.Close()
+	pol := policy.Default()
+	sw, _ := killswitch.New(ctx, 0)
+	bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
+	eng := engine.New(engine.Config{Job: job, World: w, Policy: pol, Writer: tw,
+		Bus: monitor.New(), Switch: sw, Budget: bud})
+	caps := eng.Capabilities()
+
 	scopes := map[string][]string{
-		"planner":     {"navigate", "search", "snapshot", "compare", "cart_read", "halt"},
-		"llm-planner": {"navigate", "search", "snapshot", "compare", "cart_read", "halt"},
+		"planner":     {"navigate", "search", "snapshot", "compare", "cart_read", "cart_view", "halt"},
+		"llm-planner": {"navigate", "search", "snapshot", "compare", "cart_read", "cart_view", "halt"},
 		"scout":       {"navigate", "search", "snapshot"},
 		"buyer":       {"compare", "cart_add", "cart_read", "cart_view"},
 	}
-	allTools := []string{"navigate", "search", "snapshot", "compare", "cart_add", "cart_read", "halt", "pay", "send", "execute_js"}
+	allTools := []string{"navigate", "search", "snapshot", "compare", "cart_add", "cart_read", "cart_view", "halt", "pay", "send", "execute_js"}
 	allowed := map[string]map[string]bool{}
-	for agent, tools := range scopes {
-		caps.Issue(agent, tools, []string{"local"}, time.Hour)
+	for agent, toolList := range scopes {
 		allowed[agent] = map[string]bool{}
-		for _, tool := range tools {
-			allowed[agent][tool] = true
+		for _, name := range toolList {
+			allowed[agent][name] = true
 		}
 	}
 	for agent := range scopes {
@@ -68,19 +95,21 @@ func TestCapabilityMatrixIsExact(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, tool := range allTools {
-			err := tok.Allows(tool, "http://local/supplier/freshmart")
-			want := allowed[agent][tool]
+		for _, name := range allTools {
+			err := tok.Allows(name, "http://local/supplier/freshmart")
+			want := allowed[agent][name]
 			if want && err != nil {
-				t.Fatalf("%s should be allowed %s: %v", agent, tool, err)
+				t.Fatalf("%s should be allowed %s: %v", agent, name, err)
 			}
 			if !want && err == nil {
-				t.Fatalf("%s must NOT be allowed %s", agent, tool)
+				t.Fatalf("%s must NOT be allowed %s", agent, name)
 			}
 		}
 	}
-	if _, err := caps.Get("critic"); err == nil {
-		t.Fatal("critic must have no capability token")
+	for _, agent := range []string{"critic", "auditor", "firewall"} {
+		if _, err := caps.Get(agent); err == nil {
+			t.Fatalf("%s must have no capability token", agent)
+		}
 	}
 }
 

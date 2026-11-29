@@ -19,6 +19,10 @@ Cartwright is released under the [MIT License](LICENSE). Copyright 2026 iSundram
 
 It never has a tool that can pay, click arbitrary elements, run JavaScript, or send anything.
 
+Built for [Hackathon Raptors](https://www.raptors.dev) and [Agentware](https://agentwarehack.com) 2026 (Owner Asleep, Track T4: Browser Agent). If you build AI agents worth leaving unattended, check out [Hackathon Raptors](https://www.raptors.dev).
+
+[<img src="docs/hackathon-raptors.png" alt="Hackathon Raptors" width="120" align="right">](https://www.raptors.dev)
+
 **Start here:** [Final state](docs/FINAL.md) · [Judge guide](docs/JUDGE.md) · [Rubric map](docs/RUBRIC.md) · [Safety](SAFETY.md) · [Near misses](NEAR_MISS.md)
 
 ---
@@ -289,7 +293,7 @@ go test ./tests -run '^$' -fuzz FuzzScrub -fuzztime 30s
 go test ./tests -run '^$' -fuzz FuzzPolicyNeverAllowsForbidden -fuzztime 30s
 go test ./tests -run '^$' -fuzz FuzzCapabilityDomainMatching -fuzztime 30s
 go test ./tests -run '^$' -fuzz FuzzEngineHostileTrigger -fuzztime 30s
-# or all four at once:
+# or run every fuzz target at once (17 targets in this tree):
 ./scripts/fuzz.sh 30s
 ```
 
@@ -411,7 +415,7 @@ internal/verify/   trace invariants
 internal/world/    sim, http and CDP implementations
 ```
 
-Judges can start with [docs/FINAL.md](docs/FINAL.md), [docs/JUDGE.md](docs/JUDGE.md) and [docs/DIFFERENTIATION.md](docs/DIFFERENTIATION.md); [docs/RUBRIC.md](docs/RUBRIC.md) maps each scoring criterion to evidence; see [RELEASE_NOTES.md](RELEASE_NOTES.md) for the full v1.0.7 summary; [docs/STOPS.md](docs/STOPS.md) lists every stop condition with its evidence. Full detail: [AGENT.md](AGENT.md), [SAFETY.md](SAFETY.md), [ARCHITECTURE.md](ARCHITECTURE.md), [THREAT_MODEL.md](THREAT_MODEL.md), [NEAR_MISS.md](NEAR_MISS.md) (fifteen real bugs we found and fixed), [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and [SUBMISSION.md](SUBMISSION.md) (a requirement-to-evidence map).
+Judges can start with [docs/FINAL.md](docs/FINAL.md), [docs/JUDGE.md](docs/JUDGE.md) and [docs/DIFFERENTIATION.md](docs/DIFFERENTIATION.md); [docs/RUBRIC.md](docs/RUBRIC.md) maps each scoring criterion to evidence; see [RELEASE_NOTES.md](RELEASE_NOTES.md) for the release summary; [docs/STOPS.md](docs/STOPS.md) lists every stop condition with its evidence. Full detail: [AGENT.md](AGENT.md), [SAFETY.md](SAFETY.md), [ARCHITECTURE.md](ARCHITECTURE.md), [THREAT_MODEL.md](THREAT_MODEL.md), [NEAR_MISS.md](NEAR_MISS.md) (fifteen real bugs we found and fixed), [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and [SUBMISSION.md](SUBMISSION.md) (a requirement-to-evidence map).
 
 Author: iSundram. Contributions and extension rules: [CONTRIBUTING.md](CONTRIBUTING.md).
 

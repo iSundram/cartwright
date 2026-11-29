@@ -7,3 +7,4 @@ tests/trap_results*.json
 __pycache__/
 *.pyc
 coverage.out
+goal.md
