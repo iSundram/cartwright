@@ -45,11 +45,12 @@ type World interface {
     Snapshot(ctx) (PageSnapshot, error)
     AddToCart(ctx, productID, qty) (PageSnapshot, error)
     Suppliers() []SupplierInfo
+    PriceOf(productID string) (int64, bool)
     Close() error
 }
 ```
 
-Four read methods, one reversible write method. Nothing can click an arbitrary element or evaluate script. The simulator and a future Chromium driver are interchangeable behind this boundary, and all safety checks sit above it.
+Read methods plus one reversible write method; `PriceOf` is catalogue data used to revalidate checkpoint replay. Nothing can click an arbitrary element or evaluate script. The simulator and a future Chromium driver are interchangeable behind this boundary, and all safety checks sit above it.
 
 ## Optional planner and external world
 
@@ -74,7 +75,7 @@ Fixtures are sorted by supplier ID. Product order follows fixture order. The pla
 - Add a supplier site by dropping a JSON file into `internal/world/fixtures` or passing `--fixtures`.
 - Add a rule in `internal/policy/policy.go`; every decision records the rule name automatically.
 - Add a tool by registering it in `tools.Registry.RegisterBrowser`; it must be typed and capability-scoped.
-- Swap the planner in `engine.Config.LLM`; the safety layer is independent of it.
+- Swap the planner in `engine.Config.LLMClient`; the safety layer is independent of it.
 
 ## Against the brief's failure stories
 

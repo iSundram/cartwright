@@ -61,7 +61,7 @@ cat tests/trap_results.json | head -40
 ## 6. Optional: real browser and hosted model
 
 ```bash
-./scripts/cdp.sh                 # installs Chromium if needed, runs, verifies
+./scripts/cdp.sh                 # requires Chromium installed; starts supplierd + Chromium, runs, verifies
 go run ./cmd/cartwright run --input examples/weekly_shop.txt \
   --llm-base-url https://api.example.com/v1 --llm-model gpt-4o-mini
 ```

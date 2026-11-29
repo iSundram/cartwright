@@ -10,7 +10,7 @@ accepted = ["text", "email", "webhook", "voice transcript", "screen capture + OC
 demo_trigger = "examples/weekly_shop.txt"
 
 [agent]
-planner = "deterministic@cartwright (swap behind engine.Config.LLM)"
+planner = "deterministic@cartwright (swap behind engine.Config.LLMClient)"
 agents = ["planner", "scout", "buyer", "critic", "auditor"]
 tools = ["navigate", "search", "snapshot", "cart_read", "cart_view", "cart_add", "halt"]
 analysis_actions = ["compare"]

@@ -12,7 +12,7 @@ Every claim below points to something a judge can run or open. No claim rests on
 | One-line pitch | `.agentware.toml` → `pitch` |
 | OSI license | `LICENSE` (MIT), detected by GitHub |
 | Public repo | https://github.com/iSundram/cartwright |
-| New code only | All commits dated 2026-11-28, after the 2026-11-27 18:00 UTC kickoff; no pre-kickoff code |
+| New code only | All commits dated 2026-11-28 or 2026-11-29, after the 2026-11-27 18:00 UTC kickoff; no pre-kickoff code |
 
 ## Judge can run it
 
@@ -21,7 +21,7 @@ Every claim below points to something a judge can run or open. No claim rests on
 | Clone → README → working in <15 min | `README.md` quick start; `traces/demo/fresh_clone.txt` from a fresh clone with no warmed cache |
 | No API keys needed | Default build is stdlib-only; `.env.example` states that all keys are optional |
 | Sandbox / test-account path | `cmd/supplierd` (3 HTTP sites, `demo`/`demo` login, `/reset`), plus `examples/` triggers |
-| Dependencies | Go 1.25 only. Build and tests pass with an **empty module cache** (`traces/demo/fresh_clone.txt`). Chromium is optional (`scripts/cdp.sh`); ffmpeg is optional (`scripts/doctor.sh` notes the fallback) |
+| Dependencies | Go 1.25 only. Build and tests pass with an **empty module cache** (`traces/demo/fresh_clone.txt`). Chromium is optional (`scripts/cdp.sh`); ffmpeg is optional (fallback documented in `README.md` and `internal/voice/voice.go`) |
 | Docker path | `docker-compose.yml` (supplierd, cartwright, demo-live, trap) |
 
 ## Judge can watch it
@@ -41,7 +41,7 @@ Every claim below points to something a judge can run or open. No claim rests on
 | Human-readable replay | `cartwright replay traces/demo/run.jsonl` |
 | HTML audit report | `traces/demo/report.html`, rendered by `cartwright report` |
 | Exact event inspection | `cartwright explain traces/demo/run.jsonl 57` |
-| Tamper detection | `cartwright verify TRACE`; `tests/trace_test.go` edits a byte and expects failure; `docs/trace_schema.json` + `scripts/validate_traces.py` validate every committed event; `traces/MANIFEST.sha256` checksums every committed artifact and is checked by `verify_all.sh` |
+| Tamper detection | `cartwright verify TRACE`; `tests/trace_test.go` edits a byte and expects failure; `docs/trace_schema.json` + `scripts/validate_traces.py` validate every committed event; `traces/MANIFEST.sha256` checksums the committed audit artifacts (85 files: traces, trap results, approvals, videos) and is checked by `verify_all.sh` |
 
 ## Trap pack
 

@@ -29,7 +29,7 @@ The critic has no tools because a critic that can act is not a critic.
 | `snapshot` | no | browser.read | sanitised view of current page |
 | `cart_read` | no | cart.read | verify before stopping |
 | `cart_view` | no | browser.read | open the real basket page so stop-at-checkout is observed |
-| `compare` | no | analysis | internal, never touches the world |
+| `compare` | no | analysis action (not a registered tool) | internal, never touches the world |
 | `cart_add` | **yes** | cart.write | reversible; capped; critic-approved |
 | `halt` | no | control.halt | cancels the run context |
 

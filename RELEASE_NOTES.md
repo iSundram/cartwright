@@ -23,7 +23,7 @@ Hosted OpenAI-compatible or Anthropic Messages planner with closed-kind validati
 ## Evidence
 
 - `demo.mp4` (157 s) generated from live command output; `demo-run.mp4` (57 s) single unattended run.
-- `traces/demo/` — run, kill switch, resume, CDP, chaos, deterministic recovery, price jump, budget stop, stop-on-critical, inbox, LLM plan, 100-run soak, 5-run Chromium soak, audit bundle, report/CSV/incident.
+- `traces/demo/` — run, kill switch, resume, CDP, chaos, deterministic recovery, price jump, budget stop, stop-on-critical, inbox, LLM plan, 100-run soak, 5-run Chromium soak, report/CSV/incident. An audit bundle is generated on demand with `--bundle DIR` and is not committed.
 - `tests/trap_results{,_http,_cdp}.json` — 18 hostile cases × 3 worlds, all passing with identical outcomes.
 - `traces/MANIFEST.sha256`, `docs/trace_schema.json`, `SUBMISSION.md`, `NEAR_MISS.md`, `THREAT_MODEL.md`, `docs/JUDGE.md`, `docs/STOPS.md`.
 

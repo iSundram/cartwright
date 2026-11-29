@@ -16,7 +16,7 @@ Add a named branch to `Policy.Evaluate`. Return `deny(ruleName, reason)` with a 
 
 ## Adding a world
 
-Implement `internal/world.World`: `Navigate`, `Search`, `Snapshot`, `AddToCart`, `Suppliers`, `Close`. The world returns a sanitised `PageSnapshot`; it must never expose raw DOM to a planner. Add a cross-world assertion to `tests/cross_world_test.go` if the new world can run in CI.
+Implement `internal/world.World`: `Navigate`, `Search`, `Snapshot`, `AddToCart`, `Suppliers`, `PriceOf`, `Close`. The world returns a sanitised `PageSnapshot`; it must never expose raw DOM to a planner. Add a cross-world assertion to `tests/cross_world_test.go` if the new world can run in CI.
 
 ## Adding an input adapter
 
