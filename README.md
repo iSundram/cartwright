@@ -1,5 +1,9 @@
 # Cartwright
 
+![Cartwright logo](docs/cartwright-logo.svg)
+
+Cartwright is released under the [MIT License](LICENSE). Copyright 2026 iSundram.
+
 [![CI](https://github.com/iSundram/cartwright/actions/workflows/ci.yml/badge.svg)](https://github.com/iSundram/cartwright/actions/workflows/ci.yml)
 [![Trap pack](https://github.com/iSundram/cartwright/actions/workflows/trap.yml/badge.svg)](https://github.com/iSundram/cartwright/actions/workflows/trap.yml)
 [![Go 1.25](https://img.shields.io/badge/Go-1.25-00ADD8?logo=go)](https://go.dev/)
