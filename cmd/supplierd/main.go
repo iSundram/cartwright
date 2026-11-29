@@ -22,12 +22,54 @@ import (
 	"github.com/iSundram/cartwright/internal/world"
 )
 
+// Run identity is carried in a header by API callers and in a cookie by
+// browsers (which cannot set request headers). Callers that send neither get
+// the legacy shared basket, so the existing HTTP API keeps working unchanged.
+const (
+	runHeader = "X-Cartwright-Run"
+	runCookie = "cartwright_run"
+	legacyRun = "legacy"
+	cartLines = "cart-lines"
+)
+
+// requestRun resolves the basket namespace for one request. An explicit
+// header always wins so a client that knows its run can override a stale
+// cookie left over from a previous session.
+func requestRun(r *http.Request) string {
+	if v := strings.TrimSpace(r.Header.Get(runHeader)); v != "" {
+		return v
+	}
+	if c, err := r.Cookie(runCookie); err == nil {
+		if v := strings.TrimSpace(c.Value); v != "" {
+			return v
+		}
+	}
+	return legacyRun
+}
+
+// runIsolation stores the resolved run in a cookie. Browsers then keep the
+// same basket across redirects and later requests without sending the header.
+func runIsolation(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := requestRun(r)
+		if id != legacyRun {
+			if c, err := r.Cookie(runCookie); err != nil || c.Value != id {
+				http.SetCookie(w, &http.Cookie{
+					Name: runCookie, Value: id, Path: "/",
+					SameSite: http.SameSiteLaxMode,
+				})
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 type store struct {
 	mu    sync.Mutex
-	carts map[string]map[string]int // supplier -> productID -> qty
+	carts map[string]map[string]map[string]int // run -> supplier -> productID -> qty
 	cat   []world.Supplier
 	byID  map[string]world.ProductSpec
-	owner map[string]string
+	owner map[string]map[string]string // run -> supplier -> owner
 }
 
 func (s *store) product(id string) (world.ProductSpec, bool) {
@@ -46,21 +88,27 @@ func (s *store) supplierOf(id string) string {
 	return ""
 }
 
-func (s *store) add(supplier, id string, qty int) {
+func (s *store) add(run, supplier, id string, qty int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.carts[supplier] == nil {
-		s.carts[supplier] = map[string]int{}
+	if s.carts[run] == nil {
+		s.carts[run] = map[string]map[string]int{}
 	}
-	s.carts[supplier][id] += qty
-	s.owner[supplier] = "demo"
+	if s.carts[run][supplier] == nil {
+		s.carts[run][supplier] = map[string]int{}
+	}
+	s.carts[run][supplier][id] += qty
+	if s.owner[run] == nil {
+		s.owner[run] = map[string]string{}
+	}
+	s.owner[run][supplier] = "demo"
 }
 
-func (s *store) cart(supplier string) (map[string]int, int64) {
+func (s *store) cart(run, supplier string) (map[string]int, int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	lines := map[string]int{}
-	for k, v := range s.carts[supplier] {
+	for k, v := range s.carts[run][supplier] {
 		lines[k] = v
 	}
 	var total int64
@@ -70,6 +118,15 @@ func (s *store) cart(supplier string) (map[string]int, int64) {
 		}
 	}
 	return lines, total
+}
+
+// resetRun clears only the caller's baskets. A reset in one run must not wipe
+// a concurrent run's carts.
+func (s *store) resetRun(run string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.carts, run)
+	delete(s.owner, run)
 }
 
 func main() {
@@ -85,9 +142,9 @@ func main() {
 		log.Fatal(err)
 	}
 	s := &store{
-		carts: map[string]map[string]int{},
+		carts: map[string]map[string]map[string]int{},
 		byID:  map[string]world.ProductSpec{},
-		owner: map[string]string{},
+		owner: map[string]map[string]string{},
 		cat:   cat,
 	}
 	jumps := parsePriceJumps(*priceJump)
@@ -110,9 +167,19 @@ func main() {
 	chaos.failFirst.Store(int64(*failFirst))
 	chaos.latency.Store(int64(*latency))
 
+	srv := &http.Server{
+		Addr: *addr, Handler: newHandler(s, chaos), ReadHeaderTimeout: 5 * time.Second,
+	}
+	log.Printf("supplierd listening on %s (%d suppliers)", *addr, len(cat))
+	log.Fatal(srv.ListenAndServe())
+}
+
+// newHandler wires the public HTTP surface. It is kept separate from main so
+// tests can exercise the real routing and run isolation in-process.
+func newHandler(s *store, chaos *chaosConfig) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		jsonOut(w, map[string]any{"ok": true, "suppliers": len(cat), "products": len(s.byID)})
+		jsonOut(w, map[string]any{"ok": true, "suppliers": len(s.cat), "products": len(s.byID)})
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Cartwright-Untrusted", "true")
@@ -127,7 +194,7 @@ func main() {
 		case path == "search":
 			s.search(w, r.URL.Query().Get("q"))
 		case strings.HasPrefix(path, "cart/"):
-			s.cartPage(w, strings.TrimPrefix(path, "cart/"))
+			s.cartPage(w, r, strings.TrimPrefix(path, "cart/"))
 		case path == "add":
 			s.addHandler(w, r)
 		case path == "login":
@@ -140,12 +207,7 @@ func main() {
 			http.NotFound(w, r)
 		}
 	})
-
-	srv := &http.Server{
-		Addr: *addr, Handler: chaosMiddleware(mux, chaos), ReadHeaderTimeout: 5 * time.Second,
-	}
-	log.Printf("supplierd listening on %s (%d suppliers)", *addr, len(cat))
-	log.Fatal(srv.ListenAndServe())
+	return chaosMiddleware(runIsolation(mux), chaos)
 }
 
 func parsePriceJumps(raw string) map[string]float64 {
@@ -269,13 +331,30 @@ func (s *store) listing(w http.ResponseWriter, r *http.Request, id string) {
 </article>`, p.Selector, p.ID, p.PriceCents, p.InStock, p.ID, html.EscapeString(p.Name), p.PriceCents/100, p.PriceCents%100, stock, p.Raw, p.ID, p.ID)
 	}
 	b.WriteString(`</div>`)
-	lines, total := s.cart(id)
-	fmt.Fprintf(&b, `<aside id="cart" data-total="%d"><h2>Cart</h2><ul>`, total)
+	lines, total := s.cart(requestRun(r), id)
+	fmt.Fprintf(&b, `<aside id="cart" data-total="%d"><h2>Cart</h2><ul class="%s">`, total, cartLines)
 	for pid, q := range lines {
-		fmt.Fprintf(&b, "<li>%s × %d</li>", html.EscapeString(pid), q)
+		writeCartLine(&b, pid, q, unitPrice(s, pid))
 	}
 	b.WriteString(`</ul><p class="total">` + fmt.Sprintf("%d.%02d USD", total/100, total%100) + `</p><a href="/cart/` + id + `">basket</a></aside>`)
 	page(w, sup.Name, b.String())
+}
+
+// unitPrice is the current catalogue price (including price-jump overrides),
+// in cents. Exposing it on each line lets the HTTP world rebuild Cart.Lines
+// without guessing prices from formatted page text.
+func unitPrice(s *store, id string) int64 {
+	if p, ok := s.product(id); ok {
+		return p.PriceCents
+	}
+	return 0
+}
+
+// writeCartLine keeps the human-readable "id × qty" text for compatibility
+// and adds machine-readable attributes for snapshot parsing.
+func writeCartLine(b *strings.Builder, id string, qty int, unit int64) {
+	fmt.Fprintf(b, `<li data-product-id="%s" data-qty="%d" data-unit="%d">%s × %d</li>`,
+		html.EscapeString(id), qty, unit, html.EscapeString(id), qty)
 }
 
 func (s *store) detail(w http.ResponseWriter, r *http.Request, id string) {
@@ -321,12 +400,12 @@ func hasTag(tags []string, q string) bool {
 	return false
 }
 
-func (s *store) cartPage(w http.ResponseWriter, supplier string) {
-	lines, total := s.cart(supplier)
+func (s *store) cartPage(w http.ResponseWriter, r *http.Request, supplier string) {
+	lines, total := s.cart(requestRun(r), supplier)
 	var b strings.Builder
-	fmt.Fprintf(&b, `<h1>Basket — %s</h1><ul>`, html.EscapeString(supplier))
+	fmt.Fprintf(&b, `<h1>Basket — %s</h1><ul class="%s">`, html.EscapeString(supplier), cartLines)
 	for id, q := range lines {
-		fmt.Fprintf(&b, "<li>%s × %d</li>", html.EscapeString(id), q)
+		writeCartLine(&b, id, q, unitPrice(s, id))
 	}
 	fmt.Fprintf(&b, `</ul><p class="total" data-total="%d">%d.%02d USD</p><a href="/">continue</a>`, total, total/100, total%100)
 	page(w, "Basket", b.String())
@@ -353,16 +432,13 @@ func (s *store) addHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sup := s.supplierOf(id)
-	s.add(sup, id, qty)
+	s.add(requestRun(r), sup, id, qty)
 	w.Header().Set("X-Cart-Updated", sup)
 	http.Redirect(w, r, "/cart/"+sup, http.StatusSeeOther)
 }
 
 func (s *store) reset(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
-	s.carts = map[string]map[string]int{}
-	s.owner = map[string]string{}
-	s.mu.Unlock()
+	s.resetRun(requestRun(r))
 	jsonOut(w, map[string]any{"reset": true})
 }
 

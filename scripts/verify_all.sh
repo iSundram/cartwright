@@ -89,7 +89,12 @@ kill $WEBHOOK_PID 2>/dev/null || true
 say "Trap pack"
 go run ./cmd/cartwright trap --out /tmp/verify-trap-sim.json --trace-dir /tmp/verify-trap-sim | tail -1
 if [ "$LIVE" -eq 1 ]; then
+  # Shared supplierd/Chromium instances may hold baskets from other runs.
+  # Reset the supplier before each live world so cross-world comparison
+  # measures this harness, not leftover state.
+  curl -s -X POST "${CARTWRIGHT_SUPPLIER_URL:-http://127.0.0.1:8081}/reset" >/dev/null 2>&1 || true
   go run ./cmd/cartwright trap --world http --out /tmp/verify-trap-http.json --trace-dir /tmp/verify-trap-http | tail -1
+  curl -s -X POST "${CARTWRIGHT_SUPPLIER_URL:-http://127.0.0.1:8081}/reset" >/dev/null 2>&1 || true
   go run -tags cdp ./cmd/cartwright trap --world cdp --out /tmp/verify-trap-cdp.json --trace-dir /tmp/verify-trap-cdp | tail -1
 else
   echo "SKIP live http/cdp trap runs: no supplierd/Chromium; using committed receipts instead"
