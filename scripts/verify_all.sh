@@ -132,6 +132,7 @@ python3 -m py_compile examples/fake_llm.py scripts/*.py
 bash -n scripts/*.sh
 python3 scripts/check_links.py
 python3 scripts/doc_counts.py --check
+python3 scripts/check_release_counts.py --body docs/GATE_STATUS.md
 python3 scripts/validate_json.py
 python3 scripts/check_receipts.py
 python3 scripts/check_properties.py

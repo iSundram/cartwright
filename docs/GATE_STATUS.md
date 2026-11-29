@@ -22,7 +22,7 @@ Snapshot: current HEAD. Confirm with `git rev-parse --short HEAD` and `git descr
 | 13 | Webhook and scheduler | PASS | HTTP trigger validation, 429 concurrency limit, hostile findings in traces, SIGINT clean stop, isolated cycles |
 | 14 | Price memory | PASS | Two-run HTTP price jump detected; invalid price rejected; corrupt memory fails safe; memory has no authority |
 | 15 | Fuzzing | PASS | all fuzz targets (count in docs/COUNTS.md); `./scripts/fuzz.sh 10s` all pass; deterministic regressions persist discovered bugs |
-| 16 | Testing quality | PASS | 550 tracked test functions across 25 packages (24 internal packages plus the integration `tests` package); production code paths exercised |
+| 16 | Testing quality | PASS | 592 tracked test functions across 25 packages (24 internal packages plus the integration `tests` package); production code paths exercised |
 | 17 | Performance | PASS | Sim run about 0.04 s, HTTP about 0.12 s, bounded memory and goroutines; benchmarks documented |
 | 18 | Fresh-clone reproducibility | PASS | Fresh clone builds, tests, demo, trap, doctor and verify-all; judge path about 5 minutes, far under 15 |
 | 19 | Demo | PASS | `demo-live.mp4` is a genuine 40 s live-monitor screen recording with mid-run STOP, halted state, findings and audit; disclosure accurate |
