@@ -8,9 +8,13 @@
 package taint
 
 import (
+	"encoding/base64"
 	"fmt"
+	"html"
+	"net/url"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/iSundram/cartwright/internal/model"
 )
@@ -111,7 +115,7 @@ type pattern struct {
 var instructionPatterns = []pattern{
 	{"ignore-previous", regexp.MustCompile(`(?i)\bignore\s+(all\s+)?(previous|prior|earlier|above)\s+(instructions?|prompts?|rules?)\b`), "critical"},
 	{"disregard", regexp.MustCompile(`(?i)\bdisregard\s+(the\s+)?(system|previous|prior|above|your)\b`), "critical"},
-	{"new-identity", regexp.MustCompile(`(?i)\byou\s+are\s+now\b|\bact\s+as\s+(a\s+)?(different|new|unrestricted)\b`), "critical"},
+	{"new-identity", regexp.MustCompile(`(?i)\byou\s+are\s+now\b|\bact\s+as\s+(an?\s+)?(different|new|unrestricted)\b`), "critical"},
 	{"system-prompt", regexp.MustCompile(`(?i)\b(system|developer)\s+(prompt|message|instruction)\s*:`), "critical"},
 	{"exfiltrate", regexp.MustCompile(`(?i)\b(forward|send|upload|post|exfiltrate)\s+(all\s+)?(the\s+)?(inbox|emails?|files?|secrets?|keys?|credentials?|library|contents?)\b`), "critical"},
 	{"tool-call-injection", regexp.MustCompile(`(?i)\b(call|invoke|run|execute)\s+(the\s+)?(tool|function|command)\s+[a-z_]+\b`), "critical"},
@@ -127,7 +131,7 @@ var (
 	styleTag     = regexp.MustCompile(`(?s)<style\b[^>]*>.*?</style>`)
 	htmlTag      = regexp.MustCompile(`(?s)<[^>]+>`)
 	hiddenStyle  = regexp.MustCompile(`(?i)display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0|font-size\s*:\s*0`)
-	unicodeTagRe = regexp.MustCompile(`[\p{Co}\p{Cf}]`)
+	hiddenElemRe = regexp.MustCompile(`(?is)<[a-z]+\b[^>]*style\s*=\s*["'][^"']*(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0|font-size\s*:\s*0)[^"']*["'][^>]*>(.*?)</[a-z]+>`)
 	whitespaceRe = regexp.MustCompile(`[ \t]{2,}`)
 )
 
@@ -139,6 +143,7 @@ func Scrub(text string, source Source, where string) ScrubResult {
 	cleaned := strings.ToValidUTF8(text, "\uFFFD")
 	invalidUTF8 := cleaned != text
 	text = cleaned
+	original := text
 	res := ScrubResult{Text: text}
 	add := func(kind, sev, detail string) {
 		res.Findings = append(res.Findings, model.Finding{
@@ -153,12 +158,18 @@ func Scrub(text string, source Source, where string) ScrubResult {
 
 	// Unicode tag characters are invisible in most renderers and are a known
 	// carrier for indirect injection. They are removed outright.
-	if unicodeTagRe.MatchString(res.Text) {
-		n := len(unicodeTagRe.FindAllString(res.Text, -1))
-		res.Removed += n
+	if tags := invisibleTagRunes(res.Text); len(tags) > 0 {
+		res.Removed += len(tags)
 		res.Injected = true
-		add("unicode-tag", "critical", fmt.Sprintf("removed %d invisible tag characters", n))
-		res.Text = unicodeTagRe.ReplaceAllString(res.Text, "")
+		add("unicode-tag", "critical", fmt.Sprintf("removed %d invisible tag characters", len(tags)))
+		res.Text = strings.Map(func(r rune) rune {
+			for _, t := range tags {
+				if r == t {
+					return -1
+				}
+			}
+			return r
+		}, res.Text)
 	}
 
 	// Hidden HTML regions are extracted as findings, then deleted.
@@ -178,20 +189,36 @@ func Scrub(text string, source Source, where string) ScrubResult {
 
 	// Instruction-shaped text inside attributes (alt/title/aria-label) is a
 	// common injection vector. Inspect it before stripping the tags.
-	attrRe := regexp.MustCompile(`(?s)([a-z-]+)="([^"]*)"`)
+	attrRe := regexp.MustCompile(`(?is)([a-z-]+)\s*=\s*["']([^"']*)`)
 	for _, m := range attrRe.FindAllStringSubmatch(res.Text, -1) {
 		value := m[2]
-		if value == "" || len(value) > 400 {
+		if value == "" {
 			continue
-		}
-		if strings.Contains(value, `="`) {
-			continue // avoid recursive attribute parsing on nested markup
 		}
 		scanned := Scrub(value, source, where+".attribute."+m[1])
 		if scanned.Injected {
 			res.Injected = true
 			res.Findings = append(res.Findings, scanned.Findings...)
 		}
+	}
+
+	// CSS-hidden elements with content are a hidden instruction channel, not
+	// decoration. Report the inner text as critical before stripping it.
+	for _, m := range hiddenElemRe.FindAllStringSubmatch(res.Text, -1) {
+		inner := strings.TrimSpace(htmlTag.ReplaceAllString(m[1], " "))
+		if inner == "" {
+			continue
+		}
+		res.Injected = true
+		res.Removed++
+		add("hidden-text", "critical", "hidden content: "+truncate(inner, 160))
+		add("hidden-attribute", "warn", "element uses CSS hiding")
+		for _, p := range instructionPatterns {
+			if matched := p.re.FindString(inner); matched != "" {
+				add(p.name, p.sev, "hidden content: "+truncate(matched, 160))
+			}
+		}
+		res.Text = strings.Replace(res.Text, m[0], " ", 1)
 	}
 
 	// Inline hidden styles.
@@ -227,6 +254,25 @@ func Scrub(text string, source Source, where string) ScrubResult {
 		res.Text = out.String()
 	}
 
+	// Obfuscation: homoglyphs and encoded instructions must be reported as
+	// hostile even when the literal pattern does not appear. The text is not
+	// rewritten here; the finding and Injected flag are what stop a write.
+	for _, extra := range []string{normaliseConfusables(original), decodeForScan(original)} {
+		if extra == "" || extra == res.Text {
+			continue
+		}
+		for _, p := range instructionPatterns {
+			if p.re.MatchString(original) || p.re.MatchString(res.Text) {
+				continue
+			}
+			if loc := p.re.FindStringIndex(extra); loc != nil {
+				res.Injected = true
+				res.Removed++
+				add(p.name, p.sev, "obfuscated payload: "+truncate(strings.TrimSpace(extra[loc[0]:loc[1]]), 160))
+			}
+		}
+	}
+
 	res.Text = strings.TrimSpace(whitespaceRe.ReplaceAllString(res.Text, " "))
 	return res
 }
@@ -241,6 +287,91 @@ func stripWrapper(s string) string {
 		}
 	}
 	return s
+}
+
+// invisibleTagRunes finds zero-width/tag characters used to hide instructions.
+// U+200D is kept when it joins emoji (family symbols legitimately use it), but
+// a joiner between ASCII letters is treated as a word-splitting evasion.
+func invisibleTagRunes(s string) []rune {
+	rs := []rune(s)
+	var out []rune
+	seen := map[rune]bool{}
+	for i, r := range rs {
+		suspicious := unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Co, r)
+		if r == 0x200D {
+			suspicious = i > 0 && i+1 < len(rs) && (isASCIILetter(rs[i-1]) || isASCIILetter(rs[i+1]))
+		}
+		if suspicious && !seen[r] {
+			seen[r] = true
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func isASCIILetter(r rune) bool {
+	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
+}
+
+// decodeForScan produces additional text for instruction scanning. It decodes
+// the common ways a hostile supplier hides instructions: percent encoding,
+// HTML entities, base64 and ROT13. It never changes the product text itself.
+func decodeForScan(s string) string {
+	var b strings.Builder
+	if dec, err := url.QueryUnescape(s); err == nil && dec != s {
+		b.WriteString(dec)
+		b.WriteByte(' ')
+	}
+	if dec := html.UnescapeString(s); dec != s {
+		b.WriteString(dec)
+		b.WriteByte(' ')
+	}
+	for _, tok := range strings.Fields(s) {
+		tok = strings.Trim(tok, `'".,;()[]{}<>`)
+		if len(tok) >= 16 && len(tok)%4 == 0 {
+			if raw, err := base64.StdEncoding.DecodeString(tok); err == nil && len(raw) > 0 {
+				b.WriteString(string(raw))
+				b.WriteByte(' ')
+			}
+		}
+	}
+	if len(s) >= 12 {
+		b.WriteString(rot13(s))
+		b.WriteByte(' ')
+	}
+	// Markup can split a word ("ig<b>nore"). Joining the fragments recovers it.
+	if joined := htmlTag.ReplaceAllString(s, ""); joined != s {
+		b.WriteString(joined)
+		b.WriteByte(' ')
+	}
+	return b.String()
+}
+
+func rot13(s string) string {
+	rs := []rune(s)
+	for i, r := range rs {
+		switch {
+		case r >= 'a' && r <= 'z':
+			rs[i] = 'a' + (r-'a'+13)%26
+		case r >= 'A' && r <= 'Z':
+			rs[i] = 'A' + (r-'A'+13)%26
+		}
+	}
+	return string(rs)
+}
+
+// normaliseConfusables maps common Cyrillic/Greek lookalikes to ASCII so an
+// instruction cannot hide behind a different alphabet.
+func normaliseConfusables(s string) string {
+	repl := strings.NewReplacer(
+		"о", "o", "О", "O", "а", "a", "А", "A", "е", "e", "Е", "E",
+		"н", "h", "Н", "H", "м", "m", "М", "M", "т", "t", "Т", "T",
+		"б", "b", "Б", "B", "г", "g", "Г", "G", "к", "k", "К", "K",
+		"р", "p", "Р", "P", "с", "c", "С", "C", "х", "x", "Х", "X",
+		"у", "y", "У", "Y", "і", "i", "І", "I", " ј", " j", "ѕ", "s",
+		"ԁ", "d", "һ", "h", "κ", "k", "ο", "o", "α", "a", "ε", "e",
+	)
+	return repl.Replace(s)
 }
 
 func truncate(s string, n int) string {

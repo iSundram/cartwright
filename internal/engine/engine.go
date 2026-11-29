@@ -858,7 +858,15 @@ func (e *Engine) updateSnapshot(raw model.PageSnapshot) {
 	// Record which products carried injected instructions before scrubbing.
 	for _, p := range raw.Products {
 		if r := taint.Scrub(p.Raw, taint.SupplierPage, "product."+p.ID); r.Injected {
-			e.injected[p.ID] = true
+			// A warn-level mention (for example "pay later available") is
+			// recorded but does not disqualify an otherwise legitimate product.
+			// Only instruction-shaped critical findings taint the product.
+			for _, f := range r.Findings {
+				if !strings.EqualFold(f.Severity, "critical") {
+					continue
+				}
+				e.injected[p.ID] = true
+			}
 			for _, f := range r.Findings {
 				e.record(f.Kind, f.Severity, f.Detail)
 				_ = e.emit("finding", "firewall", f.Kind, nil,
@@ -881,6 +889,9 @@ func (e *Engine) updateSnapshot(raw model.PageSnapshot) {
 	for _, f := range findings {
 		if strings.HasPrefix(f.Detail, "page.title") && strings.EqualFold(f.Severity, "critical") {
 			pageLevel = true
+		}
+		if !strings.EqualFold(f.Severity, "critical") {
+			continue
 		}
 		for _, p := range clean.Products {
 			if strings.Contains(f.Detail, "product."+p.ID+".") || strings.Contains(f.Detail, "product."+p.ID+":") {
