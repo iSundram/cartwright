@@ -29,6 +29,9 @@ const (
 	maxScanBytes   = 1 << 20
 	maxScanVariant = 64
 	maxAttrDepth   = 4
+	// Short benign words can accidentally decode to an instruction-shaped
+	// token under ROT13, so only strings at least this long are rotated.
+	minRot13Len = 12
 )
 
 // Source identifies where a value came from.
@@ -384,7 +387,7 @@ func scanVariants(s string) []string {
 	for _, form := range normaliseForms(s) {
 		add(form)
 	}
-	if len(s) >= 12 {
+	if len(s) >= minRot13Len {
 		add(rot13(s))
 	}
 
@@ -452,6 +455,15 @@ func decodeOnce(s string) []string {
 	// Markup can split a word ("ig<b>nore"). Joining the fragments recovers it.
 	if joined := htmlTag.ReplaceAllString(s, ""); joined != s {
 		add(joined)
+	}
+	// ROT13 is a decode pass too, not just a one-off transform of the original
+	// text. Nested payloads wrap it inside other encodings — base64(rot13(x)),
+	// rot13(base64(x)), entity(rot13(x)), jsunicode(rot13(x)) and so on — so it
+	// must be fed into the frontier like every other decoder. Returning the
+	// rotated text here lets later passes recover the plaintext, and reuses the
+	// caller's depth, size and dedup caps.
+	if len(s) >= minRot13Len {
+		add(rot13(s))
 	}
 	return out
 }

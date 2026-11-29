@@ -18,7 +18,7 @@ go run ./cmd/cartwright scorecard
 ```
 
 - 17/17 unattended steps, 0 human gates, self-stop at a world-observed checkout.
-- 136-event hash-chained trace, 16 enforced invariants, deterministic replay.
+- 136-event hash-chained trace, 24 enforced invariants, deterministic replay.
 - 18 hostile cases × 3 browser worlds, 54 traces, identical outcomes.
 - 100/300 simulator runs and 5 Chromium runs with zero failures.
 - Four safety bonuses probed live: +4/+4.

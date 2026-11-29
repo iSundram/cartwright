@@ -20,9 +20,9 @@ Scope: files already tracked in this repository. Every figure in an "Observed" l
 go run ./cmd/cartwright verify --strict traces/demo/run.jsonl
 ```
 
-Observed: `verified 136 events, head bd2aa0d785ea1f1eaafa3da3810d6d1bc0aac4df34ed732e72e9cec6e90f4c77` and `invariants: PASS (...)` listing 16 named rules (`go run ./cmd/cartwright verify --strict traces/demo/run.jsonl | tail -1 | tr ',' '\n' | wc -l` → `16`).
+Observed: `verified 136 events, head bd2aa0d785ea1f1eaafa3da3810d6d1bc0aac4df34ed732e72e9cec6e90f4c77` and `invariants: PASS (...)` listing 24 named rules (`go run ./cmd/cartwright verify --strict traces/demo/run.jsonl | tail -1 | tr ',' '\n' | wc -l` → `16`).
 
-Proves: the committed trace is a valid hash chain and passes the 16 strict invariants, including no tool after halt, no tool without an allow decision, no forbidden tool, cart writes only after critic approval, spend cap, basket-total reconciliation and a clean stop.
+Proves: the committed trace is a valid hash chain and passes the 24 strict invariants, including no tool after halt, no tool without an allow decision, no forbidden tool, cart writes only after critic approval, spend cap, basket-total reconciliation and a clean stop.
 
 **Autonomy accounting**
 

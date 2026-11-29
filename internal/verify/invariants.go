@@ -39,10 +39,12 @@ var forbidden = map[string]bool{
 // unknown policy and disable every budget check.
 type policyAuthority struct {
 	inputCount        int
+	firstInputSeq     int
 	hash              string
 	hasHash           bool
 	conflictSeq       int
 	duplicateInputSeq int
+	unknownSeq        int
 	recomputed        bool
 }
 
@@ -57,6 +59,9 @@ func inspectPolicy(events []trace.Event) policyAuthority {
 	for _, e := range events {
 		if e.Type == "input" {
 			a.inputCount++
+			if a.inputCount == 1 {
+				a.firstInputSeq = e.Seq
+			}
 			if a.inputCount > 1 && a.duplicateInputSeq == 0 {
 				a.duplicateInputSeq = e.Seq
 			}
@@ -82,6 +87,17 @@ func inspectPolicy(events []trace.Event) policyAuthority {
 	// unknown, so policy-derived checks must not claim to have run.
 	a.recomputed = a.conflictSeq == 0 && a.duplicateInputSeq == 0 &&
 		(!a.hasHash || a.hash == defaultHash)
+	if !a.recomputed {
+		// Keep the evidence anchored to the event that made the policy
+		// unverifiable, so --strict can point at it rather than seq 0.
+		a.unknownSeq = a.conflictSeq
+		if a.unknownSeq == 0 || (a.duplicateInputSeq > 0 && a.duplicateInputSeq < a.unknownSeq) {
+			a.unknownSeq = a.duplicateInputSeq
+		}
+		if a.unknownSeq == 0 {
+			a.unknownSeq = a.firstInputSeq
+		}
+	}
 	return a
 }
 

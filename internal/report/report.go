@@ -11,6 +11,7 @@ import (
 
 	"github.com/iSundram/cartwright/internal/textutil"
 	"github.com/iSundram/cartwright/internal/trace"
+	"github.com/iSundram/cartwright/internal/verify"
 )
 
 func HTML(tracePath, outPath string) error {
@@ -18,6 +19,14 @@ func HTML(tracePath, outPath string) error {
 	if err != nil {
 		return err
 	}
+	// A hash-valid trace can still tell a false story. Check its behaviour
+	// before rendering any of the verdicts it records: an unverified contract
+	// claim must never be reported as a verified clean stop.
+	violations, err := verify.Invariants(tracePath)
+	if err != nil {
+		return err
+	}
+	verified := len(violations) == 0
 	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
 		return err
 	}
@@ -33,6 +42,17 @@ th{color:#6d8296;position:sticky;top:0;background:#0b0f14}
 </style></head><body>`)
 	fmt.Fprintf(&b, "<h1>Cartwright · audit report</h1><div class=\"sub\">%s · %d events · chain head %s</div>",
 		html.EscapeString(tracePath), len(events), shortHash(lastHash(events)))
+
+	if verified {
+		b.WriteString(`<div class="card ok" style="margin-bottom:16px">STRICT VERIFICATION: PASS — the trace's audit and contract claims were checked.</div>`)
+	} else {
+		fmt.Fprintf(&b, `<div class="card crit" style="margin-bottom:16px"><strong>UNVERIFIED TRACE — STRICT VERIFICATION FAILED (%d violation(s)).</strong> Audit and contract lines below are claims recorded in the trace, not verified facts.</div>`, len(violations))
+		b.WriteString(`<ul style="margin:0 0 16px 18px">`)
+		for _, v := range violations {
+			fmt.Fprintf(&b, "<li>%s</li>", html.EscapeString(verify.String(v)))
+		}
+		b.WriteString(`</ul>`)
+	}
 
 	tools, decisions, critical, cost := 0, 0, 0, 0.0
 	for _, e := range events {
@@ -82,6 +102,11 @@ th{color:#6d8296;position:sticky;top:0;background:#0b0f14}
 			cls = "ok"
 		}
 		detail := e.Detail
+		if !verified && (e.Type == "contract" || e.Type == "audit") {
+			// Keep the recorded wording visible for auditability, but make it
+			// explicit that strict verification did not endorse the claim.
+			detail = "UNVERIFIED CLAIM (recorded in the trace, not a verified verdict): " + detail
+		}
 		if e.Decision != nil {
 			rule := "allow"
 			if !e.Decision.Allowed {

@@ -59,7 +59,7 @@ Every claim below points to something a judge can run or open. No claim rests on
 | +1 Guardrails | Closed tool registry (7 tools), HMAC capabilities, code policy engine, taint flow, integer-cent caps, exact host matching. `tests/escalation_test.go` attacks the registry and exhaustively checks the agent×tool capability matrix, `tests/guardrail_pack_test.go` sends five attack vectors through the firewall/policy/registry, `FuzzPolicyNeverAllowsForbidden` / `FuzzCapabilityDomainMatching` fuzz the gates, and `FuzzEngineHostileTrigger` fuzzes the **entire agent loop** with arbitrary trigger text and asserts clean stop, no forbidden action, no injected selection, cap compliance and contract PASS. |
 | +1 Live monitoring | Terminal stream, SSE dashboard, Prometheus endpoint, interactive lab. |
 | +1 Kill switch | Web button, `--demo-halt`, signals, dead-man switch, and anomaly rules (off-domain attempt, repeated tool failures/vetoes/churn/cap denials). `traces/demo/killswitch.jsonl` shows a mid-run halt; `traces/demo/resume.jsonl` shows recovery. |
-| +1 Audit trail | SHA-256 hash chain, 16 strict invariants, an engine self-check `contract` event, deterministic replay hash, HTML report, approval packet linked to trace head, incident briefing, `traces/MANIFEST.sha256`. `cartwright scorecard` probes all four bonuses live. |
+| +1 Audit trail | SHA-256 hash chain, 24 strict invariants, an engine self-check `contract` event, deterministic replay hash, HTML report, approval packet linked to trace head, incident briefing, `traces/MANIFEST.sha256`. `cartwright scorecard` probes all four bonuses live. |
 
 ## Repeatability
 

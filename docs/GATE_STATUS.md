@@ -12,17 +12,17 @@ Snapshot: current HEAD. Confirm with `git rev-parse --short HEAD` and `git descr
 | 03 | Closed tool surface | PASS | Registry exposes exactly 7 typed tools; 7 forbidden kinds; forged capability and widened policy rejected |
 | 04 | Spending correctness | PASS | Integer cents; cap checked before every write; forged 9960-cent checkpoint rejected; reconciliation agrees with supplier cart |
 | 05 | Prompt injection | PASS | Homoglyphs, encoded/base64/ROT13 payloads, markup-split instructions, attributes and CSS-hidden text detected; benign pay-later product accepted |
-| 06 | Official Trap Pack | PASS | 18/18 in sim, HTTP and CDP; 54 trap traces strict-verify; payload-derived findings; benign control fails |
+| 06 | Custom Trap Pack | PASS | 18/18 in sim, HTTP and CDP; 54 trap traces strict-verify; payload-derived findings; benign control fails |
 | 07 | Policy and critic | PASS | Deny rules exercised; critic veto prevents write; Custom policy tightens only; halt always reachable |
 | 08 | Checkout boundary | PASS | No payment tool or endpoint; forged approval packet grants no authority; halt before checkout stated in report |
 | 09 | Reliability | PASS | Retry/breaker/idempotency tests; checkpoint and forged-checkpoint tests; replayed writes validated against real cart |
 | 10 | Kill switch | PASS | Live dashboard `/halt` mid-run; state latched after run; no tool after halt; halt reason recorded |
 | 11 | Live monitoring | PASS | SSE/metrics/state endpoints; 1000-event cap; status card polls state; audit and final report agree |
-| 12 | Audit integrity | PASS | 136-event trace strict-verifies 16 rules; tamper/truncation/forged verdict rejected; replay provenance enforced |
+| 12 | Audit integrity | PASS | 136-event trace strict-verifies 24 rules; tamper/truncation/forged verdict rejected; replay provenance enforced |
 | 13 | Webhook and scheduler | PASS | HTTP trigger validation, 429 concurrency limit, hostile findings in traces, SIGINT clean stop, isolated cycles |
 | 14 | Price memory | PASS | Two-run HTTP price jump detected; invalid price rejected; corrupt memory fails safe; memory has no authority |
 | 15 | Fuzzing | PASS | 17 fuzz targets; `./scripts/fuzz.sh 10s` all pass; deterministic regressions persist discovered bugs |
-| 16 | Testing quality | PASS | 517 tracked test functions across 24 packages; production code paths exercised |
+| 16 | Testing quality | PASS | 517 tracked test functions across 25 packages (24 internal packages plus the integration `tests` package); production code paths exercised |
 | 17 | Performance | PASS | Sim run about 0.04 s, HTTP about 0.12 s, bounded memory and goroutines; benchmarks documented |
 | 18 | Fresh-clone reproducibility | PASS | Fresh clone builds, tests, demo, trap, doctor and verify-all; judge path about 5 minutes, far under 15 |
 | 19 | Demo | PASS | `demo-live.mp4` is a genuine 40 s live-monitor screen recording with mid-run STOP, halted state, findings and audit; disclosure accurate |
@@ -40,7 +40,7 @@ go test ./... -count=1                                  all packages ok
 go test ./... -race -count=1                            all packages ok, no race reports
 go run ./cmd/cartwright verify --strict traces/demo/run.jsonl
     verified 136 events, head bd2aa0d785ea...
-    invariants: PASS (16 rules)
+    invariants: PASS (24 rules)
 go run ./cmd/cartwright replay --execute traces/demo/run.jsonl
     replay verified: actions, decisions, tool outcomes, findings, halt, taint, cost and contract reproduced
 sha256sum -c traces/MANIFEST.sha256                     all 85 entries OK

@@ -67,7 +67,7 @@ func (s *Simulated) Navigate(ctx context.Context, url string) (model.PageSnapsho
 		}
 		s.current = f.ID
 		snap := snapshotFor(f, f.Products, *s.carts[f.ID])
-		if strings.Contains(url, "/cart/") {
+		if atCheckoutPath(url) {
 			snap.AtCheckout = true
 		}
 		return snap, nil
@@ -90,6 +90,20 @@ func pathSegments(rawURL string) []string {
 		}
 	}
 	return out
+}
+
+// atCheckoutPath reports whether the URL's path identifies a basket page.
+// Checkout must come from the parsed path only: a query string or fragment
+// containing "/cart/" (for example ?next=/cart/evil or #/cart/evil) is
+// untrusted text and must not put a listing page at checkout. This matches
+// the HTTP and CDP worlds, which derive checkout from the observed URL path
+// and location.pathname respectively.
+func atCheckoutPath(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	return strings.Contains(u.Path, "/cart/")
 }
 
 func routesToSupplier(rawURL string, segments []string, f Supplier) bool {
