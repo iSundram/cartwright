@@ -28,7 +28,7 @@ go run ./cmd/cartwright serve --replay traces/demo/run.jsonl
 make verify-all
 ```
 
-Expected last line: `verify_all: ALL CHECKS PASSED`. It builds both variants, vets, runs `-race` tests, fuzzes four targets, re-runs the agent, verifies the hash chain and 11 invariants, checks deterministic replay, runs the 18-case trap pack in **sim**, validates committed trace events against a JSON schema, checks docs links, commit identity, artifact checksums and secrets. If `supplierd` (`:8081`) and Chromium (`:9222`) are running — `scripts/cdp.sh` starts both — it also runs the trap pack and cross-world agreement test in HTTP and real Chromium; otherwise those steps print `SKIP` rather than failing.
+Expected last line: `verify_all: ALL CHECKS PASSED`. It builds both variants, vets, runs `-race` tests, fuzzes four targets, re-runs the agent, verifies the hash chain and 14 invariants, checks deterministic replay, runs the 18-case trap pack in **sim**, validates committed trace events against a JSON schema, checks docs links, commit identity, artifact checksums and secrets. If `supplierd` (`:8081`) and Chromium (`:9222`) are running — `scripts/cdp.sh` starts both — it also runs the trap pack and cross-world agreement test in HTTP and real Chromium; otherwise those steps print `SKIP` rather than failing.
 
 ## 4. Read what it did
 

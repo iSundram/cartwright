@@ -233,7 +233,7 @@ Committed results: `tests/trap_results{,_http,_cdp}.json`, with matching traces.
 
 ```bash
 go run ./cmd/cartwright verify traces/demo/run.jsonl            # hash chain
-go run ./cmd/cartwright verify --strict traces/demo/run.jsonl   # + 11 invariants
+go run ./cmd/cartwright verify --strict traces/demo/run.jsonl   # + 14 invariants
 go run ./cmd/cartwright replay traces/demo/run.jsonl            # decision list
 go run ./cmd/cartwright replay --execute traces/demo/run.jsonl  # re-run and compare outcomes
 ```

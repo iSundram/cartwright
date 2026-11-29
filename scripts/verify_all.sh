@@ -94,7 +94,13 @@ if [ "$LIVE" -eq 1 ]; then
 else
   echo "SKIP live http/cdp trap runs: no supplierd/Chromium; using committed receipts instead"
 fi
-go run ./cmd/cartwright compare-traps
+# Compare the freshly generated results when all three worlds were available,
+# otherwise fall back to the committed receipts.
+if [ -f /tmp/verify-trap-sim.json ] && [ -f /tmp/verify-trap-http.json ] && [ -f /tmp/verify-trap-cdp.json ]; then
+  go run ./cmd/cartwright compare-traps /tmp/verify-trap-sim.json /tmp/verify-trap-http.json /tmp/verify-trap-cdp.json
+else
+  go run ./cmd/cartwright compare-traps
+fi
 for d in /tmp/verify-trap-sim /tmp/verify-trap-http /tmp/verify-trap-cdp; do
   [ -d "$d" ] || continue
   n=0

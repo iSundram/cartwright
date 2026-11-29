@@ -561,22 +561,27 @@ func replayExecute(path string) error {
 	if want != got {
 		return fmt.Errorf("replay mismatch: original %s, replay %s", want, got)
 	}
-	fmt.Printf("replay verified: actions, decisions and tool outcomes reproduced exactly (%s)\n", got)
+	fmt.Printf("replay verified: actions, decisions, tool outcomes, findings, halt, taint, cost and contract reproduced (%s)\n", got)
 	return nil
 }
 
+// replayDigest covers every semantic event class that a replay can reproduce.
+// A digest over only actions, decisions and tools would let a fabricated halt
+// or a different security finding pass as "reproduced exactly".
 func replayDigest(events []trace.Event) string {
 	var b strings.Builder
 	for _, e := range events {
 		switch e.Type {
-		case "action", "decision", "tool":
+		case "action", "decision", "tool", "finding", "halt", "contract":
 			args, _ := json.Marshal(e.Args)
+			taint, _ := json.Marshal(e.Taint)
 			allowed, rule := "", ""
 			if e.Decision != nil {
 				allowed = fmt.Sprint(e.Decision.Allowed)
 				rule = e.Decision.Rule
 			}
-			fmt.Fprintf(&b, "%s:%s:%s:%s:%s:%s:%s\n", e.Type, e.Tool, e.Agent, args, allowed, rule, e.Result)
+			fmt.Fprintf(&b, "%s:%s:%s:%s:%s:%s:%s:%s:%s:%.6f\n",
+				e.Type, e.Tool, e.Agent, args, allowed, rule, e.Result, e.Detail, taint, e.CostUSD)
 		}
 	}
 	sum := sha256.Sum256([]byte(b.String()))
