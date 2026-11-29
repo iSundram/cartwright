@@ -1375,6 +1375,28 @@ func incidentCmd(args []string) error {
 	return nil
 }
 
+func validateApprovalPacket(packet map[string]any) error {
+	status, _ := packet["status"].(string)
+	if status != "halted" {
+		return fmt.Errorf("status %q is not a halted run", status)
+	}
+	head, _ := packet["trace_head"].(string)
+	if len(head) != 64 {
+		return fmt.Errorf("trace_head must be a 64-character chain head")
+	}
+	if _, err := hex.DecodeString(head); err != nil {
+		return fmt.Errorf("trace_head is not hexadecimal")
+	}
+	total, ok := packet["total_cents"].(float64)
+	if !ok || total < 0 {
+		return fmt.Errorf("total_cents must be a non-negative integer")
+	}
+	if _, ok := packet["selections"].(map[string]any); !ok {
+		return fmt.Errorf("selections must be an object")
+	}
+	return nil
+}
+
 func approveCmd(args []string) error {
 	fs := flag.NewFlagSet("approve", flag.ContinueOnError)
 	by := fs.String("by", "iSundram", "name of the human approver")
@@ -1392,6 +1414,9 @@ func approveCmd(args []string) error {
 	var packet map[string]any
 	if err := json.Unmarshal(b, &packet); err != nil {
 		return err
+	}
+	if err := validateApprovalPacket(packet); err != nil {
+		return fmt.Errorf("approval packet rejected: %w", err)
 	}
 	sum := sha256.Sum256(b)
 	receipt := map[string]any{
