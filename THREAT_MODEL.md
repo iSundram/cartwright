@@ -69,5 +69,5 @@ What we assume, who attacks, and which control stops them. Every control is code
 - `go test ./tests -run '^$' -fuzz FuzzScrub -fuzztime 30s` — sanitizer fuzzing.
 - `cartwright trap` — 18 hostile cases with named expectations, 18/18 pass.
 - `cartwright verify --strict` — 11 trace invariants.
-- `cartwright replay --execute` — deterministic action-sequence hash comparison.
+- `cartwright replay --execute` — deterministic replay digest over actions, decisions and tool outcomes.
 - `traces/demo/{run,killswitch,cdp}.jsonl` — real receipts, including a mid-run halt and a real Chromium run.

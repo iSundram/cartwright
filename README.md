@@ -1,8 +1,21 @@
 # Cartwright
 
-**An agent you can walk away from.** Cartwright is a Go browser agent that does the weekly shop across three suppliers, fills one basket, and stops at checkout. Built for the Agentware T4 (Browser Agent) track.
+[![CI](https://github.com/iSundram/cartwright/actions/workflows/ci.yml/badge.svg)](https://github.com/iSundram/cartwright/actions/workflows/ci.yml)
+[![Trap pack](https://github.com/iSundram/cartwright/actions/workflows/trap.yml/badge.svg)](https://github.com/iSundram/cartwright/actions/workflows/trap.yml)
+[![Go 1.25](https://img.shields.io/badge/Go-1.25-00ADD8?logo=go)](https://go.dev/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Track T4](https://img.shields.io/badge/Agentware-T4%20Browser%20Agent-blueviolet)](.agentware.toml)
+[![Author](https://img.shields.io/badge/author-iSundram-grey)](https://github.com/iSundram)
 
-It acts: opens supplier pages, compares prices, respects a hard spend cap, adds in-stock items to a cart, verifies the basket, and halts before payment. It never has a tool that can pay, click arbitrary elements, run JavaScript, or send anything.
+> **An agent you can walk away from.** It does the weekly shop across three suppliers, fills one basket, respects a hard spend cap, and stops itself at checkout. Every action is traced; four independent safety bonuses are enforced in code.
+
+| Acts, not talks | Runs unattended | Stops when it should |
+|---|---|---|
+| 13 tool calls, 3 cart writes, 1 basket | 17/17 steps, zero human gates | World-observed checkout, kill switch, budgets, anomaly rules |
+
+It never has a tool that can pay, click arbitrary elements, run JavaScript, or send anything.
+
+**Start here:** [Final state](docs/FINAL.md) · [Judge guide](docs/JUDGE.md) · [Rubric map](docs/RUBRIC.md) · [Safety](SAFETY.md) · [Near misses](NEAR_MISS.md)
 
 ---
 
@@ -222,7 +235,7 @@ Committed results: `tests/trap_results{,_http,_cdp}.json`, with matching traces.
 go run ./cmd/cartwright verify traces/demo/run.jsonl            # hash chain
 go run ./cmd/cartwright verify --strict traces/demo/run.jsonl   # + 11 invariants
 go run ./cmd/cartwright replay traces/demo/run.jsonl            # decision list
-go run ./cmd/cartwright replay --execute traces/demo/run.jsonl  # re-run and compare action hash
+go run ./cmd/cartwright replay --execute traces/demo/run.jsonl  # re-run and compare outcomes
 ```
 
 `verify` recomputes every SHA-256 hash. `--strict` additionally checks invariants: no tool after halt, no tool without an allow decision, no forbidden tool, no scout writes, no cart write without critic approval, no off-domain tool, a clean stop, at least one action, an explicit halt event, action/tool kind match, and a recomputed policy decision. `--execute` re-runs the original trigger against the default simulator and compares a digest of actions, decisions and tool outcomes. It refuses traces recorded with a non-default world or policy rather than silently substituting defaults; HTTP/Chromium/LLM receipts are verified by hash chain and invariants.

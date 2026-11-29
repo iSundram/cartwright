@@ -20,8 +20,16 @@ func cli(args ...string) (string, error) {
 func TestCLIMidRunCheckpointAndResume(t *testing.T) {
 	dir := t.TempDir()
 	cp := filepath.Join(dir, "checkpoint.json")
+	// A small step budget produces a deterministic partial checkpoint; using
+	// --demo-halt here made the test depend on machine speed and broke CI.
+	policyPath := filepath.Join(dir, "policy.json")
+	policyJSON := `{"max_steps":3,"max_tool_calls":200,"max_total_cents":8000,"max_unit_cents":3000,"forbid_payment":true,"stop_at_checkout":true,"forbid_kinds":["pay","checkout","deploy","execute_js","click","send","delete"]}`
+	if err := os.WriteFile(policyPath, []byte(policyJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	_, err := cli("run", "--input", "examples/weekly_shop.txt",
-		"--checkpoint", cp, "--demo-halt", "12ms",
+		"--policy", policyPath,
+		"--checkpoint", cp,
 		"--out", filepath.Join(dir, "halted.jsonl"),
 		"--approval", filepath.Join(dir, "approval.json"))
 	if err != nil {
@@ -37,7 +45,7 @@ func TestCLIMidRunCheckpointAndResume(t *testing.T) {
 	if err := json.Unmarshal(b, &state); err != nil {
 		t.Fatal(err)
 	}
-	if state.Step < 0 || state.Step >= 10 {
+	if state.Step < 1 || state.Step > 3 {
 		t.Fatalf("checkpoint was not written mid-run: step %d", state.Step)
 	}
 	out, err := cli("run", "--resume", cp, "--out", filepath.Join(dir, "resumed.jsonl"),
