@@ -491,6 +491,23 @@ func TestReadEmptyFileIsNotAnError(t *testing.T) {
 // CHARACTERIZATION (bug): blank lines are skipped only when they are zero
 // bytes long; a whitespace-only record is fed to the JSON decoder and fails
 // with EOF. See internal/trace/trace.go:169.
+func TestInvalidUTF8FieldsKeepChainVerifiable(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "invalid.jsonl")
+	writeTrace(t, p, Event{
+		Type: "finding", Agent: "firewall", Tool: "scrub",
+		Detail: "bad byte \xac here", Result: "\xff result",
+		Args:   map[string]any{"query": "bad \x80 byte"},
+		Taint:  []string{"untrusted:\xfe"},
+	})
+	events, err := Read(p)
+	if err != nil {
+		t.Fatalf("invalid UTF-8 broke the hash chain: %v", err)
+	}
+	if len(events) != 1 || !strings.Contains(events[0].Detail, "bad byte") {
+		t.Fatalf("unexpected events: %+v", events)
+	}
+}
+
 func TestWhitespaceOnlyLinesAreSkipped(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "spaces.jsonl")
 	if err := os.WriteFile(p, []byte("   \n  \n"), 0o644); err != nil {

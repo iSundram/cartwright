@@ -21,12 +21,12 @@ Snapshot: commit `aacdb3d`, tag `v1.0.3`. All figures below come from commands r
 | 12 | Audit integrity | PASS | 136-event trace strict-verifies 16 rules; tamper/truncation/forged verdict rejected; replay provenance enforced |
 | 13 | Webhook and scheduler | PASS | HTTP trigger validation, 429 concurrency limit, hostile findings in traces, SIGINT clean stop, isolated cycles |
 | 14 | Price memory | PASS | Two-run HTTP price jump detected; invalid price rejected; corrupt memory fails safe; memory has no authority |
-| 15 | Fuzzing | PASS | 7 fuzz targets; `./scripts/fuzz.sh 10s` all pass; deterministic regressions persist discovered bugs |
-| 16 | Testing quality | PASS | 449 tracked test functions across 23 packages; production code paths exercised |
+| 15 | Fuzzing | PASS | 17 fuzz targets; `./scripts/fuzz.sh 10s` all pass; deterministic regressions persist discovered bugs |
+| 16 | Testing quality | PASS | 470 tracked test functions across 23 packages; production code paths exercised |
 | 17 | Performance | PASS | Sim run about 0.04 s, HTTP about 0.12 s, bounded memory and goroutines; benchmarks documented |
 | 18 | Fresh-clone reproducibility | PASS | Fresh clone builds, tests, demo, trap, doctor and verify-all; judge path about 5 minutes, far under 15 |
 | 19 | Demo | PASS | `demo-live.mp4` is a genuine 40 s live-monitor screen recording with mid-run STOP, halted state, findings and audit; disclosure accurate |
-| 20 | Documentation consistency | PASS | Link/schema/identity checks pass; tracked counts match docs (449 tests, 7 fuzz targets, 16 invariants, 84 manifest entries) |
+| 20 | Documentation consistency | PASS | Link/schema/identity checks pass; tracked counts match docs (470 tests, 17 fuzz targets, 16 invariants, 84 manifest entries) |
 | 21 | Container and CI | BLOCKED | CI green on main and tag; Dockerfile static review clean (non-root user, STOPSIGNAL). Docker runtime is not installed in this environment, so image build and compose execution cannot be performed here |
 | 22 | Submission and license | PASS | Public repository, MIT, T4 metadata, no secrets, release v1.0.3 at HEAD |
 | 23 | Independent judge simulation | PASS | Six skeptical evaluators (autonomy, browser, security, reliability, audit, submission) all returned PASS |

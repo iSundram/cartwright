@@ -29,4 +29,4 @@ Hosted OpenAI-compatible or Anthropic Messages planner with closed-kind validati
 
 ## Verification
 
-`make verify-all` builds both variants with an empty module cache, repeats race tests, fuzzes seven targets (including the entire agent loop), re-runs the agent, verifies hash chain + 16 invariants, checks deterministic replay, runs all trap cases in three worlds, validates all traces and JSON, checks docs links, commit identities, artifact checksums and secrets. Expected final line: `verify_all: ALL CHECKS PASSED`.
+`make verify-all` builds both variants with an empty module cache, repeats race tests, fuzzes seventeen targets (including the entire agent loop), re-runs the agent, verifies hash chain + 16 invariants, checks deterministic replay, runs all trap cases in three worlds, validates all traces and JSON, checks docs links, commit identities, artifact checksums and secrets. Expected final line: `verify_all: ALL CHECKS PASSED`.

@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -95,14 +96,14 @@ func redactArgs(args map[string]any) map[string]any {
 		}
 		switch n := v.(type) {
 		case string:
-			out[k] = model.Redact(n)
+			out[k] = normaliseText(model.Redact(n))
 		case map[string]any:
 			out[k] = redactArgs(n)
 		case []any:
 			items := make([]any, len(n))
 			for i, item := range n {
 				if s, ok := item.(string); ok {
-					items[i] = model.Redact(s)
+					items[i] = normaliseText(model.Redact(s))
 				} else {
 					items[i] = item
 				}
@@ -115,11 +116,29 @@ func redactArgs(args map[string]any) map[string]any {
 	return out
 }
 
+// normaliseText makes a string deterministic across hash computation and JSON
+// decoding. An unnormalised invalid byte becomes U+FFFD on decode, so the
+// re-marshalled digest would differ from the stored one.
+func normaliseText(s string) string {
+	return strings.ToValidUTF8(s, "\uFFFD")
+}
+
 func (w *Writer) Emit(e Event) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	e.Detail = model.Redact(e.Detail)
-	e.Result = model.Redact(e.Result)
+	e.Agent = normaliseText(e.Agent)
+	e.Tool = normaliseText(e.Tool)
+	e.Detail = normaliseText(model.Redact(e.Detail))
+	e.Result = normaliseText(model.Redact(e.Result))
+	if e.Decision != nil {
+		e.Decision.Rule = normaliseText(e.Decision.Rule)
+		for i := range e.Decision.Reasons {
+			e.Decision.Reasons[i] = normaliseText(e.Decision.Reasons[i])
+		}
+	}
+	for i := range e.Taint {
+		e.Taint[i] = normaliseText(e.Taint[i])
+	}
 	e.Args = redactArgs(e.Args)
 	w.seq++
 	e.Seq = w.seq

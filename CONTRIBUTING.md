@@ -41,7 +41,7 @@ Commit the results file and all three trace directories.
 make verify-all
 ```
 
-It builds both variants with an empty module cache, repeats race tests, fuzzes seven targets, runs the trap pack in three worlds, validates every trace event against its schema, checks docs links, commit identities, artifact checksums and secrets. If it prints `verify_all: ALL CHECKS PASSED`, the submission is consistent.
+It builds both variants with an empty module cache, repeats race tests, fuzzes seventeen targets, runs the trap pack in three worlds, validates every trace event against its schema, checks docs links, commit identities, artifact checksums and secrets. If it prints `verify_all: ALL CHECKS PASSED`, the submission is consistent.
 
 ## Rules for claims
 

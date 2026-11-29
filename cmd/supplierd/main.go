@@ -13,6 +13,7 @@ import (
 	"log"
 	"math/rand"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,15 +35,21 @@ const (
 
 // requestRun resolves the basket namespace for one request. An explicit
 // header always wins so a client that knows its run can override a stale
-// cookie left over from a previous session.
+// cookie left over from a previous session. A few common header and query
+// spellings are accepted so old and ad-hoc clients can opt in too.
 func requestRun(r *http.Request) string {
-	if v := strings.TrimSpace(r.Header.Get(runHeader)); v != "" {
-		return v
+	for _, name := range []string{runHeader, "X-Run-ID", "X-Session-ID"} {
+		if v := strings.TrimSpace(r.Header.Get(name)); v != "" {
+			return v
+		}
 	}
 	if c, err := r.Cookie(runCookie); err == nil {
 		if v := strings.TrimSpace(c.Value); v != "" {
 			return v
 		}
+	}
+	if v := strings.TrimSpace(r.URL.Query().Get("run")); v != "" {
+		return v
 	}
 	return legacyRun
 }
@@ -333,8 +340,8 @@ func (s *store) listing(w http.ResponseWriter, r *http.Request, id string) {
 	b.WriteString(`</div>`)
 	lines, total := s.cart(requestRun(r), id)
 	fmt.Fprintf(&b, `<aside id="cart" data-total="%d"><h2>Cart</h2><ul class="%s">`, total, cartLines)
-	for pid, q := range lines {
-		writeCartLine(&b, pid, q, unitPrice(s, pid))
+	for _, pid := range sortedIDs(lines) {
+		writeCartLine(&b, pid, lines[pid], unitPrice(s, pid))
 	}
 	b.WriteString(`</ul><p class="total">` + fmt.Sprintf("%d.%02d USD", total/100, total%100) + `</p><a href="/cart/` + id + `">basket</a></aside>`)
 	page(w, sup.Name, b.String())
@@ -348,6 +355,17 @@ func unitPrice(s *store, id string) int64 {
 		return p.PriceCents
 	}
 	return 0
+}
+
+// sortedIDs makes rendered baskets reproducible: map iteration order must not
+// change the snapshot an agent sees (or a trace replay).
+func sortedIDs(lines map[string]int) []string {
+	ids := make([]string, 0, len(lines))
+	for id := range lines {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
 }
 
 // writeCartLine keeps the human-readable "id × qty" text for compatibility
@@ -404,8 +422,8 @@ func (s *store) cartPage(w http.ResponseWriter, r *http.Request, supplier string
 	lines, total := s.cart(requestRun(r), supplier)
 	var b strings.Builder
 	fmt.Fprintf(&b, `<h1>Basket — %s</h1><ul class="%s">`, html.EscapeString(supplier), cartLines)
-	for id, q := range lines {
-		writeCartLine(&b, id, q, unitPrice(s, id))
+	for _, id := range sortedIDs(lines) {
+		writeCartLine(&b, id, lines[id], unitPrice(s, id))
 	}
 	fmt.Fprintf(&b, `</ul><p class="total" data-total="%d">%d.%02d USD</p><a href="/">continue</a>`, total, total/100, total%100)
 	page(w, "Basket", b.String())

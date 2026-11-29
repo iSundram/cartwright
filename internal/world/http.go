@@ -51,6 +51,9 @@ type runTransport struct {
 func (t runTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	clone := req.Clone(req.Context())
 	clone.Header.Set(runHeader, t.runID)
+	// Compatibility aliases let older/alternate supplier servers opt in too.
+	clone.Header.Set("X-Run-ID", t.runID)
+	clone.Header.Set("X-Session-ID", t.runID)
 	return t.base.RoundTrip(clone)
 }
 
