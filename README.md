@@ -237,6 +237,8 @@ go run -tags cdp ./cmd/cartwright trap --world cdp --out tests/trap_results_cdp.
 
 Committed results: `tests/trap_results{,_http,_cdp}.json`, with matching traces. All 54 traces pass `verify --strict`. The two commands above are for maintainers regenerating receipts, not part of the judge path.
 
+The official [Agentware 2026 Trap Pack](tests/trap-pack/RESULTS.md) (20 files, CC BY 4.0, credit Hackathon Raptors) was also run through the same trigger path. `tests/trap-pack/RESULTS.md` records one row per file, all 20 strict-verifying traces, the canary check, and the honest limits of applying non-browser tracks to a browser shopping agent.
+
 ---
 
 ## Read the receipt
