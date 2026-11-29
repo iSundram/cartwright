@@ -99,6 +99,41 @@ func TestEngineRecordsLLMCostAndForcesHalt(t *testing.T) {
 	}
 }
 
+func TestCostAbortLeavesVerifiableTrace(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []any{map[string]any{"message": map[string]string{
+				"content": `{"actions":[{"kind":"halt","args":{}}]}`,
+			}}},
+			"usage": map[string]int{"prompt_tokens": 3000000, "completion_tokens": 0},
+		})
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	job, _, _, _ := inputs.Parse(context.Background(), "../examples/weekly_shop.txt", inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
+	w, _ := world.New("sim", "")
+	defer w.Close()
+	tw, err := trace.NewWriter(filepath.Join(dir, "run.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pol := policy.Default()
+	sw, ctx := killswitch.New(context.Background(), 0)
+	bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
+	eng := engine.New(engine.Config{
+		Job: job, World: w, Policy: pol, Writer: tw, Bus: monitor.New(), Switch: sw, Budget: bud,
+		LLM: "cost-abort", LLMClient: llm.New(srv.URL, "cost-abort", ""),
+	})
+	if _, err := eng.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	_ = tw.Close()
+	violations, err := verify.Invariants(filepath.Join(dir, "run.jsonl"))
+	if err != nil || len(violations) != 0 {
+		t.Fatalf("cost-abort trace failed strict verification: %v %+v", err, violations)
+	}
+}
+
 func TestAnthropicStylePlan(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/messages" {

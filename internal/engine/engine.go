@@ -241,7 +241,16 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 			cost := e.cfg.LLMClient.Cost(usage)
 			if costErr := e.cfg.Budget.Cost(cost); costErr != nil {
 				e.record("budget", "critical", costErr.Error())
+				_ = e.emit("action", "engine", model.ActHalt,
+					map[string]any{"reason": costErr.Error()}, "cost cap reached before execution", "", "")
+				d := model.Decision{Allowed: true, Rule: "halt-always-allowed"}
+				_ = e.cfg.Writer.Emit(trace.Event{
+					Type: "decision", Agent: "policy", Tool: model.ActHalt,
+					Decision: &d, Detail: "halt-always-allowed allowed=true",
+				})
 				e.halt("budget", costErr.Error())
+				_ = e.emit("tool", "engine", model.ActHalt, nil, "halted before any tool", "", "")
+				_ = e.emit("halt", "engine", model.ActHalt, nil, "halted before any tool", "", "")
 				return e.state, nil
 			}
 			_ = e.cfg.Writer.Emit(trace.Event{
