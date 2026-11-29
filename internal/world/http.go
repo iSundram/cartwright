@@ -2,6 +2,7 @@ package world
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -109,20 +110,33 @@ func (w *HTTPWorld) PriceOf(productID string) (int64, bool) {
 
 func (w *HTTPWorld) Close() error { return nil }
 
+var errPermanentHTTP = errors.New("permanent HTTP error")
+
 func (w *HTTPWorld) get(ctx context.Context, path string) ([]byte, http.Header, error) {
 	var out []byte
 	var hdr http.Header
+	var permanentErr error
 	err := w.retry.Do(ctx, func(int) error {
+		if permanentErr != nil {
+			return nil // a 4xx is not transient; stop the retry loop
+		}
 		if err := w.breaker.Allow(); err != nil {
 			return err
 		}
 		b, h, err := w.getOnce(ctx, path)
+		if errors.Is(err, errPermanentHTTP) {
+			permanentErr = err
+			return nil
+		}
 		w.breaker.Record(err)
 		if err == nil {
 			out, hdr = b, h
 		}
 		return err
 	})
+	if permanentErr != nil {
+		return nil, hdr, permanentErr
+	}
 	return out, hdr, err
 }
 
@@ -136,7 +150,10 @@ func (w *HTTPWorld) getOnce(ctx context.Context, path string) ([]byte, http.Head
 		return nil, nil, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode >= 400 && resp.StatusCode < 500 {
+		return nil, resp.Header, fmt.Errorf("%w: GET %s returned %d", errPermanentHTTP, path, resp.StatusCode)
+	}
+	if resp.StatusCode >= 500 {
 		return nil, resp.Header, fmt.Errorf("GET %s returned %d", path, resp.StatusCode)
 	}
 	b, err := io.ReadAll(resp.Body)

@@ -619,11 +619,11 @@ func TestForbiddenListMatchesDefaultPolicy(t *testing.T) {
 func TestRuleNamesAreStable(t *testing.T) {
 	names := RuleNames()
 	want := []string{
-		"no-tool-after-halt", "no-tool-without-allow-decision", "no-forbidden-tool",
-		"action-tool-kind-match", "no-off-domain-tool", "no-scout-write",
-		"no-write-without-critic", "clean-stop", "halt-present", "at-least-one-action",
-		"decision-recomputed", "spend-cap-exceeded", "contract-failed", "incomplete-trace",
-		"forbidden-action-proposed", "forbidden-tool-executed", "no-halt-event", "no-tool-calls",
+		"no-halt-event", "no-tool-calls", "forbidden-action-proposed",
+		"decision-recomputed", "tool-after-halt", "forbidden-tool-executed",
+		"tool-without-allow-decision", "scout-write", "write-without-critic",
+		"off-domain-tool", "spend-cap-exceeded", "no-clean-stop",
+		"contract-failed", "incomplete-trace", "action-tool-kind-match",
 	}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("RuleNames()=%v want %v", names, want)

@@ -195,15 +195,38 @@ func resultTotal(result string) (int64, bool) {
 	return n, err == nil
 }
 
-// RuleNames is the human-readable list checked by --strict.
+// RuleNames lists the exact Violation.Rule strings that --strict can emit, so
+// the PASS legend names the checks that actually ran.
 func RuleNames() []string {
 	return []string{
-		"no-tool-after-halt", "no-tool-without-allow-decision", "no-forbidden-tool",
-		"action-tool-kind-match", "no-off-domain-tool", "no-scout-write",
-		"no-write-without-critic", "clean-stop", "halt-present", "at-least-one-action",
-		"decision-recomputed", "spend-cap-exceeded", "contract-failed", "incomplete-trace",
-		"forbidden-action-proposed", "forbidden-tool-executed", "no-halt-event", "no-tool-calls",
+		"no-halt-event", "no-tool-calls", "forbidden-action-proposed",
+		"decision-recomputed", "tool-after-halt", "forbidden-tool-executed",
+		"tool-without-allow-decision", "scout-write", "write-without-critic",
+		"off-domain-tool", "spend-cap-exceeded", "no-clean-stop",
+		"contract-failed", "incomplete-trace", "action-tool-kind-match",
 	}
+}
+
+// PolicyRecomputed reports whether the trace records a policy whose limits can
+// be recomputed. A custom policy's caps are not in the trace, so --strict must
+// say so instead of implying full verification.
+func PolicyRecomputed(path string) bool {
+	events, err := trace.Read(path)
+	if err != nil {
+		return false
+	}
+	p := policy.Default()
+	b, _ := json.Marshal(p)
+	sum := sha256.Sum256(b)
+	hash := hex.EncodeToString(sum[:])
+	for _, e := range events {
+		if e.Type != "input" {
+			continue
+		}
+		h, ok := e.Args["policy_hash"].(string)
+		return !ok || h == "" || h == hash
+	}
+	return true
 }
 
 // traceHostAllowed applies the same exact/dot-suffix host rule as the policy

@@ -2,8 +2,8 @@
 
 Author: iSundram · Repository: iSundram/cartwright · Track: T4
 
-- Trace events: 157
-- Chain head: `a05359b0fa6505f234ac9c9db3f874c8169fab91e8214d306c4f74bf1e8042da`
+- Trace events: 136
+- Chain head: `bd2aa0d785ea1f1eaafa3da3810d6d1bc0aac4df34ed732e72e9cec6e90f4c77`
 - Strict invariants: 0 violations
 
 ## Policy

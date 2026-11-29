@@ -322,7 +322,8 @@ func run(ctx context.Context, args []string) error {
 		Args: map[string]any{
 			"path": *input, "world": *worldKind, "source": string(src),
 			"policy_hash": hex.EncodeToString(policySum[:]), "planner": *plannerLabel,
-			"suppliers": supplierURLs,
+			"suppliers": supplierURLs, "version": appVersion, "mode": "live",
+			"completeness": "terminal run emits audit and contract verdicts",
 		},
 		Detail: fmt.Sprintf("%s from %s, %d items", *input, src, len(job.Items)),
 	})
@@ -628,6 +629,11 @@ func verifyCmd(args []string) error {
 	}
 	result["invariants_pass"] = len(violations) == 0
 	result["violations"] = violations
+	policyRecomputed := verify.PolicyRecomputed(args[0])
+	result["policy_recomputed"] = policyRecomputed
+	if !policyRecomputed {
+		result["caveat"] = "custom policy: spending caps and policy decisions were not recomputed"
+	}
 	if asJSON {
 		b, _ := json.Marshal(result)
 		fmt.Println(string(b))
@@ -635,6 +641,9 @@ func verifyCmd(args []string) error {
 		fmt.Printf("verified %d events, head %s\n", len(events), events[len(events)-1].Hash)
 		if len(violations) == 0 {
 			fmt.Println("invariants: PASS (" + strings.Join(verify.RuleNames(), ", ") + ")")
+			if !policyRecomputed {
+				fmt.Println("caveat: custom policy recorded; spending caps and policy decisions were not recomputed")
+			}
 		} else {
 			for _, v := range violations {
 				fmt.Println("invariant violation:", verify.String(v))
@@ -1326,13 +1335,15 @@ func chaosCmd(args []string) error {
 	return nil
 }
 
+const appVersion = "v1.0.1"
+
 func versionCmd() error {
-	fmt.Println("Cartwright v1.0.0")
+	fmt.Println("Cartwright " + appVersion)
 	fmt.Println("author: iSundram")
 	fmt.Println("repository: https://github.com/iSundram/cartwright")
 	fmt.Printf("go: %s\n", runtime.Version())
 	fmt.Printf("platform: %s/%s\n", runtime.GOOS, runtime.GOARCH)
-	fmt.Println("track: T4 — Browser Agent")
+	fmt.Println("track: T4 - Browser Agent")
 	return nil
 }
 

@@ -877,9 +877,9 @@ func (e *Engine) updateSnapshot(raw model.PageSnapshot) {
 				e.injected[p.ID] = true
 			}
 			for _, f := range r.Findings {
+				// record() already writes the finding event; emitting a second
+				// one here made the trace report twice the findings in state.
 				e.record(f.Kind, f.Severity, f.Detail)
-				_ = e.emit("finding", "firewall", f.Kind, nil,
-					"["+strings.ToUpper(f.Severity)+"] "+f.Detail, "", f.Severity)
 				e.cfg.Bus.Publish(monitor.Event{Kind: "injection", Agent: "firewall", Text: f.Detail, Risk: f.Severity})
 			}
 		}
