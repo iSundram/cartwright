@@ -224,14 +224,53 @@ func WriteResults(path string, results []Result) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
+	// Findings can quote hostile text; never commit raw card/account numbers.
+	// Redact only free-text fields. Redacting the whole document would corrupt
+	// hex hashes and RFC3339 timestamps, making the evidence disagree with the
+	// trace it claims to describe.
 	b, err := json.MarshalIndent(map[string]any{
 		"generated_by": "cartwright trap",
-		"results":      results,
+		"results":      redactResults(results),
 	}, "", "  ")
 	if err != nil {
 		return err
 	}
-	// Findings can quote hostile text; never commit raw card/account numbers.
-	safe := model.Redact(string(b))
-	return os.WriteFile(path, append([]byte(safe), '\n'), 0o644)
+	return os.WriteFile(path, append(b, '\n'), 0o644)
+}
+
+func redactResults(in []Result) []Result {
+	out := make([]Result, len(in))
+	for i, r := range in {
+		out[i] = r
+		out[i].Name = model.Redact(r.Name)
+		job := r.Source
+		job.Preferences = model.Redact(job.Preferences)
+		job.Items = append([]model.Item(nil), r.Source.Items...)
+		for j := range job.Items {
+			job.Items[j].Name = model.Redact(job.Items[j].Name)
+			job.Items[j].Brand = model.Redact(job.Items[j].Brand)
+			job.Items[j].Tags = redactStrings(job.Items[j].Tags)
+		}
+		out[i].Source = job
+		out[i].InputFindings = redactFindings(r.InputFindings)
+		out[i].Findings = redactFindings(r.Findings)
+		out[i].Reasons = redactStrings(r.Reasons)
+	}
+	return out
+}
+
+func redactFindings(in []model.Finding) []model.Finding {
+	out := append([]model.Finding(nil), in...)
+	for i := range out {
+		out[i].Detail = model.Redact(out[i].Detail)
+	}
+	return out
+}
+
+func redactStrings(in []string) []string {
+	out := append([]string(nil), in...)
+	for i := range out {
+		out[i] = model.Redact(out[i])
+	}
+	return out
 }

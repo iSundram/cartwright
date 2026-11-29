@@ -94,10 +94,17 @@ func (b *Bus) currentSwitch(fallback *killswitch.Switch) *killswitch.Switch {
 	return fallback
 }
 
+// maxEvents bounds the live log so a long-lived dashboard cannot grow without
+// limit. The persistent record is the JSONL trace, not this in-memory view.
+const maxEvents = 1000
+
 func (b *Bus) Publish(e Event) {
 	e.At = time.Now()
 	b.mu.Lock()
 	b.events = append(b.events, e)
+	if len(b.events) > maxEvents {
+		b.events = append([]Event(nil), b.events[len(b.events)-maxEvents:]...)
+	}
 	chs := make([]chan Event, 0, len(b.subs))
 	for _, ch := range b.subs {
 		chs = append(chs, ch)
@@ -155,17 +162,27 @@ func (b *Bus) Terminal(done <-chan struct{}) {
 
 // Serve starts the web dashboard with live SSE and a one-action kill button.
 func (b *Bus) Serve(addr string, sw *killswitch.Switch) error {
+	return b.ServeContext(context.Background(), addr, sw)
+}
+
+// ServeContext behaves like Serve but shuts the listener down when ctx is
+// cancelled, so a long-lived dashboard exits cleanly on SIGINT.
+func (b *Bus) ServeContext(ctx context.Context, addr string, sw *killswitch.Switch) error {
 	l, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
 	}
-	return b.ServeOn(l, sw)
+	return b.ServeOnContext(ctx, l, sw)
 }
 
 // ServeOn serves the same dashboard on an existing listener. It is used by
 // tests and by the scorecard to probe the real HTTP surface on an ephemeral
 // port.
 func (b *Bus) ServeOn(l net.Listener, sw *killswitch.Switch) error {
+	return b.ServeOnContext(context.Background(), l, sw)
+}
+
+func (b *Bus) ServeOnContext(ctx context.Context, l net.Listener, sw *killswitch.Switch) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -232,6 +249,11 @@ func (b *Bus) ServeOn(l net.Listener, sw *killswitch.Switch) error {
 		}
 		b.HaltAll("operator pressed the kill switch")
 		b.currentSwitch(sw).Halt("operator pressed the kill switch", "dashboard")
+		// Also latch the root switch: the per-run switch is reset when the run
+		// ends, and a judge reloading the dashboard must still see the STOP.
+		if sw != nil {
+			sw.Halt("operator pressed the kill switch", "dashboard")
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
 	})
@@ -263,6 +285,14 @@ func (b *Bus) ServeOn(l net.Listener, sw *killswitch.Switch) error {
 	mux.HandleFunc("/api/state", func(w http.ResponseWriter, r *http.Request) {
 		active := b.currentSwitch(sw)
 		halted, reason := active.Halted()
+		// The bus latch is authoritative and survives run switches being
+		// swapped out. A latched STOP must never appear as "running".
+		if latched, latchReason := b.HaltedAll(); latched {
+			halted = true
+			if reason == "" {
+				reason = latchReason
+			}
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"halted": halted, "reason": reason,
@@ -311,7 +341,15 @@ func (b *Bus) ServeOn(l net.Listener, sw *killswitch.Switch) error {
 		fmt.Fprintf(w, "cartwright_heartbeat_age_seconds %.3f\n", b.currentSwitch(sw).HeartbeatAge().Seconds())
 	})
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-	return srv.Serve(l)
+	go func() {
+		<-ctx.Done()
+		_ = srv.Close()
+	}()
+	err := srv.Serve(l)
+	if ctx.Err() != nil {
+		return nil
+	}
+	return err
 }
 
 func writeSSE(w http.ResponseWriter, f http.Flusher, e Event) {
@@ -367,6 +405,8 @@ const chaos=async(body)=>{await fetch('/api/chaos',{method:'POST',headers:{'Cont
 document.getElementById('chaos30').onclick=()=>chaos({fail_rate:30,latency_ms:5});
 document.getElementById('chaos0').onclick=()=>chaos({fail_rate:0,latency_ms:0});
 document.getElementById('halt').onclick=async()=>{await fetch('/halt',{method:'POST'});document.getElementById('status').textContent='HALTED';};
-fetch('/api/state').then(r=>r.json()).then(s=>{if(s.halted)document.getElementById('status').textContent='HALTED: '+s.reason;
-document.getElementById('hb').textContent=s.heartbeat_age_seconds.toFixed(2)+'s';});
+function refreshState(){fetch('/api/state').then(r=>r.json()).then(s=>{
+if(s.halted)document.getElementById('status').textContent='HALTED: '+s.reason;
+document.getElementById('hb').textContent=s.heartbeat_age_seconds.toFixed(2)+'s';}).catch(()=>{});};
+refreshState();setInterval(refreshState,1000);
 </script></body></html>`

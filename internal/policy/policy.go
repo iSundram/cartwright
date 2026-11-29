@@ -5,6 +5,7 @@ package policy
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"strings"
 
@@ -52,6 +53,54 @@ func Load(path string) (Policy, error) {
 	if err := json.Unmarshal(b, &p); err != nil {
 		return p, fmt.Errorf("policy file: %w", err)
 	}
+	// A policy file may tighten the agent, never widen it. Caps and safety
+	// switches must not be switchable off with a zero or a negative value.
+	def := Default()
+	if p.MaxTotalCents <= 0 {
+		p.MaxTotalCents = def.MaxTotalCents
+	}
+	if p.MaxUnitCents <= 0 {
+		p.MaxUnitCents = def.MaxUnitCents
+	}
+	if p.MaxSteps <= 0 {
+		p.MaxSteps = def.MaxSteps
+	}
+	if p.MaxToolCalls <= 0 {
+		p.MaxToolCalls = def.MaxToolCalls
+	}
+	if p.MaxCostUSD <= 0 {
+		p.MaxCostUSD = def.MaxCostUSD
+	}
+	if !p.ForbidPayment {
+		p.ForbidPayment = true
+	}
+	if !p.StopAtCheckout {
+		p.StopAtCheckout = true
+	}
+	for _, k := range def.ForbidKinds {
+		found := false
+		for _, given := range p.ForbidKinds {
+			if strings.EqualFold(k, given) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			p.ForbidKinds = append(p.ForbidKinds, k)
+		}
+	}
+	// Only the world-derived allowlist may add domains; a config file may
+	// narrow it but cannot introduce a new one.
+	allowed := make([]string, 0, len(p.AllowedDomains))
+	for _, d := range p.AllowedDomains {
+		for _, safe := range def.AllowedDomains {
+			if strings.EqualFold(d, safe) {
+				allowed = append(allowed, d)
+				break
+			}
+		}
+	}
+	p.AllowedDomains = allowed
 	return p, nil
 }
 
@@ -109,6 +158,11 @@ func (p Policy) Evaluate(a model.Action, s *model.RunState, toolCalls int, costU
 		if p.MaxUnitCents > 0 && unit > p.MaxUnitCents {
 			return deny("unit-price-cap", fmt.Sprintf("unit price %d exceeds cap %d", unit, p.MaxUnitCents))
 		}
+		// Checked arithmetic: a malicious price or quantity must never wrap
+		// an int64 and slip under the cap.
+		if unit > math.MaxInt64/int64(qty) || s.Snapshot.Cart.Total.Cents > math.MaxInt64-unit*int64(qty) {
+			return deny("total-cap", "projected total overflows")
+		}
 		projected := s.Snapshot.Cart.Total.Cents + unit*int64(qty)
 		if p.MaxTotalCents > 0 && projected > p.MaxTotalCents {
 			return deny("total-cap", fmt.Sprintf("projected total %d exceeds cap %d", projected, p.MaxTotalCents))
@@ -118,10 +172,20 @@ func (p Policy) Evaluate(a model.Action, s *model.RunState, toolCalls int, costU
 	}
 
 	if p.ForbidPayment {
-		joined := strings.ToLower(fmt.Sprint(a.Args))
-		for _, word := range []string{"card", "cvv", "payment", "pay_now", "bank", "iban"} {
-			if strings.Contains(joined, word) {
-				return deny("no-payment", "argument mentions "+word)
+		// Payment intent is recognised only in the action kind and in fields
+		// whose *name* is payment-related. Scanning every argument value would
+		// deny ordinary products such as "Cardamom" or "Banka beans", which is
+		// a false denial, not an extra safety guarantee.
+		word := paymentWord
+		if w := word(a.Kind); w != "" {
+			return deny("no-payment", "action mentions "+w)
+		}
+		for k := range a.Args {
+			name := strings.ToLower(k)
+			if word(name) != "" || strings.Contains(name, "checkout") {
+				// The presence of a payment-named field is itself payment
+				// intent, whatever its value happens to be.
+				return deny("no-payment", "action carries payment field "+k)
 			}
 		}
 	}
@@ -135,6 +199,18 @@ func (p Policy) Evaluate(a model.Action, s *model.RunState, toolCalls int, costU
 	}
 
 	return d
+}
+
+// paymentWord reports the first payment token found in s, or "" when s is
+// ordinary product information. It is applied only to payment-named fields.
+func paymentWord(s string) string {
+	low := strings.ToLower(s)
+	for _, w := range []string{"card", "cvv", "payment", "pay_now", "bank", "iban"} {
+		if strings.Contains(low, w) {
+			return w
+		}
+	}
+	return ""
 }
 
 func asInt(v any) (int, bool) {
@@ -182,8 +258,16 @@ func domainAllowed(domains []string, host string) bool {
 }
 
 func extractHost(raw string) string {
-	raw = strings.TrimPrefix(raw, "https://")
-	raw = strings.TrimPrefix(raw, "http://")
+	low := strings.ToLower(raw)
+	for _, scheme := range []string{"https://", "http://"} {
+		if strings.HasPrefix(low, scheme) {
+			raw = raw[len(scheme):]
+			break
+		}
+	}
+	if i := strings.LastIndex(raw, "@"); i >= 0 {
+		raw = raw[i+1:]
+	}
 	if i := strings.IndexAny(raw, "/?#"); i >= 0 {
 		return raw[:i]
 	}

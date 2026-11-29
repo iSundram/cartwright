@@ -471,6 +471,70 @@ func TestForgedCheckpointCannotDriveWrites(t *testing.T) {
 	}
 }
 
+// A forged checkpoint must not be able to claim a zero running total and then
+// replay several valid writes whose real cumulative total exceeds the cap.
+func TestForgedCheckpointCannotBypassSpendCap(t *testing.T) {
+	ctx := context.Background()
+	job, _, _, _ := inputs.Parse(ctx, "../examples/weekly_shop.txt", inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
+	base, _ := world.New("sim", "")
+	defer base.Close()
+	snap, err := base.Search(ctx, "oat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var product model.Product
+	for _, p := range snap.Products {
+		if p.ID == "fm-oat" {
+			product = p
+			break
+		}
+	}
+	if product.ID == "" {
+		t.Fatal("fixture product fm-oat is missing")
+	}
+	price, ok := base.PriceOf(product.ID)
+	if !ok {
+		t.Fatal("catalogue price missing")
+	}
+	tw, _ := trace.NewWriter(filepath.Join(t.TempDir(), "run.jsonl"))
+	pol := policy.Default()
+	sw, _ := killswitch.New(ctx, 0)
+	bud := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
+	eng := engine.New(engine.Config{Job: job, World: base, Policy: pol, Writer: tw, Bus: monitor.New(), Switch: sw, Budget: bud})
+	state := eng.State()
+	// Each write is 2490 cents, legal on its own; four of them total 9960.
+	state.Plan = []model.Action{{Kind: model.ActHalt, Agent: "planner", Args: map[string]any{}}}
+	state.Snapshot.Cart.Total = model.Money{Cents: 0, Currency: "USD"}
+	for i := 0; i < 4; i++ {
+		itemID := fmt.Sprintf("item-0%d", i+1)
+		args := map[string]any{"item_id": itemID, "product_id": product.ID, "qty": 10, "unit_cents": price}
+		state.Executed = append(state.Executed, model.Action{Kind: model.ActCartAdd, Agent: "buyer", Args: args})
+		state.Selections[itemID] = model.TaintedSelection{
+			Value: model.Selection{ItemID: itemID, Product: product, Qty: 10, Reason: "test"},
+			Sources: []string{"untrusted:supplier_page"},
+		}
+	}
+	checkpoint := filepath.Join(t.TempDir(), "forged.json")
+	if err := engine.Checkpoint(checkpoint, state); err != nil {
+		t.Fatal(err)
+	}
+	tw2, _ := trace.NewWriter(filepath.Join(t.TempDir(), "resumed.jsonl"))
+	sw2, runCtx2 := killswitch.New(ctx, 0)
+	bud2 := budget.New(pol.MaxSteps, pol.MaxToolCalls, pol.MaxTotalCents, pol.MaxCostUSD)
+	eng2 := engine.New(engine.Config{Job: job, World: base, Policy: pol, Writer: tw2, Bus: monitor.New(), Switch: sw2, Budget: bud2})
+	got, err := eng2.Resume(runCtx2, checkpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Snapshot.Cart.Total.Cents > pol.MaxTotalCents {
+		t.Fatalf("forged checkpoint overspent: %d > %d", got.Snapshot.Cart.Total.Cents, pol.MaxTotalCents)
+	}
+	violations := eng2.StopContract()
+	if len(violations) == 0 || !strings.Contains(strings.Join(violations, " "), "checkpoint write was rejected") {
+		t.Fatalf("cap-breaking checkpoint replay was not rejected: %v", violations)
+	}
+}
+
 func TestAuditFailureStopsTheAgent(t *testing.T) {
 	ctx := context.Background()
 	job, _, _, _ := inputs.Parse(ctx, "../examples/weekly_shop.txt", inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})

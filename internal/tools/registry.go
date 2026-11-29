@@ -91,12 +91,10 @@ func toInt(v any) int {
 func (r *Registry) Execute(ctx context.Context, agent, name string, args map[string]any) (Result, error) {
 	r.mu.Lock()
 	t, ok := r.tools[name]
+	r.mu.Unlock()
 	if !ok {
-		r.mu.Unlock()
 		return Result{}, fmt.Errorf("unknown tool %q", name)
 	}
-	r.calls++
-	r.mu.Unlock()
 
 	tok, err := r.caps.Get(agent)
 	if err != nil {
@@ -109,6 +107,11 @@ func (r *Registry) Execute(ctx context.Context, agent, name string, args map[str
 	if err := r.sw.Guard(ctx); err != nil {
 		return Result{}, err
 	}
+	// Only authorized attempts that actually reach execution consume the
+	// tool-call budget. A denied or already-halted call must not exhaust it.
+	r.mu.Lock()
+	r.calls++
+	r.mu.Unlock()
 	if r.Timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, r.Timeout)

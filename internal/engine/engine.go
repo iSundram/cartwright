@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -181,8 +182,45 @@ func (e *Engine) Resume(ctx context.Context, path string) (*model.RunState, erro
 	if err != nil {
 		return nil, err
 	}
+	// A checkpoint can be marked halted by a step budget or a kill switch while
+	// the plan is still unfinished. Only a checkpoint that actually executed a
+	// halt action is terminal; those must be resumed, not re-halted.
+	naturalHalt := false
+	for _, a := range s.Executed {
+		if a.Kind == model.ActHalt {
+			naturalHalt = true
+			break
+		}
+	}
+	terminal := naturalHalt && (s.Step >= len(s.Plan) || s.Status == model.StatusHalted)
 	e.state = s
 	e.state.Status = model.StatusRunning
+
+	// Rebuild state derived from the executed plan. Without this a resumed run
+	// can re-select a completed item or pick a different supplier.
+	e.doneItems = map[string]bool{}
+	for _, a := range s.Executed {
+		if a.Kind == model.ActCartAdd {
+			if id, ok := a.Args["item_id"].(string); ok {
+				e.doneItems[id] = true
+			}
+		}
+	}
+	if e.preferred == "" {
+		for _, sel := range s.Selections {
+			e.preferred = sel.Value.Product.Supplier
+			break
+		}
+	}
+
+	// The writes listed in a checkpoint happened before checkout was reached.
+	// Replay them against the state as it stood then; otherwise the
+	// stop-at-checkout rule denies them and a completed run reports as failed.
+	// The cart is rebuilt from scratch in the fresh world, so trust nothing
+	// about the checkpoint's claimed running total.
+	restoreCheckout := e.state.Snapshot.AtCheckout
+	e.state.Snapshot.AtCheckout = false
+	e.state.Snapshot.Cart = model.Cart{Total: model.Money{Cents: 0, Currency: "USD"}}
 	for _, a := range s.Executed {
 		if a.Kind != model.ActCartAdd {
 			continue
@@ -201,27 +239,110 @@ func (e *Engine) Resume(ctx context.Context, path string) (*model.RunState, erro
 				fmt.Sprintf("checkpoint price %d for %s does not match catalogue %d", unit, id, cataloguePrice), "", "critical")
 			continue
 		}
-		d := e.cfg.Policy.Evaluate(model.Action{Kind: model.ActCartAdd, Args: a.Args}, e.state, 0, 0)
+		d := e.cfg.Policy.Evaluate(model.Action{Kind: a.Kind, Args: a.Args}, e.state, 0, 0)
 		if !d.Allowed {
 			e.replayRejected = true
 			_ = e.emit("finding", "engine", "resume-replay-rejected", nil,
 				"checkpoint write denied by "+d.Rule, "", "critical")
 			continue
 		}
-		if e.state.Snapshot.Cart.Total.Cents+unit*int64(qty) > e.cfg.Policy.MaxTotalCents {
+		// Checked arithmetic: a forged checkpoint must not overflow past a cap.
+		if unit > math.MaxInt64/int64(qty) {
+			e.replayRejected = true
+			_ = e.emit("finding", "engine", "resume-replay-rejected", nil,
+				"checkpoint write has an overflowing price", "", "critical")
+			continue
+		}
+		cost := unit * int64(qty)
+		if e.state.Snapshot.Cart.Total.Cents > math.MaxInt64-cost ||
+			e.state.Snapshot.Cart.Total.Cents+cost > e.cfg.Policy.MaxTotalCents {
 			e.replayRejected = true
 			_ = e.emit("finding", "engine", "resume-replay-rejected", nil,
 				"checkpoint write would exceed the spend cap", "", "critical")
 			continue
 		}
+		criticOK, why := e.critic.Review(a, e.state)
+		if !criticOK {
+			e.replayRejected = true
+			_ = e.emit("finding", "engine", "resume-replay-rejected", nil,
+				"checkpoint write rejected by critic: "+why, "", "critical")
+			continue
+		}
 		if !e.idem.Once(e.writeKey(a)) {
 			continue
 		}
-		if _, err := e.cfg.World.AddToCart(ctx, id, qty); err != nil {
+		if err := e.cfg.Budget.ToolCall(); err != nil {
+			e.replayRejected = true
+			_ = e.emit("finding", "engine", "resume-replay-rejected", nil,
+				"checkpoint replay exhausted the tool budget: "+err.Error(), "", "critical")
+			continue
+		}
+		snap, err := e.cfg.World.AddToCart(ctx, id, qty)
+		if err != nil {
 			return nil, fmt.Errorf("resume replay of %s: %w", id, err)
 		}
-		_ = e.emit("tool", "engine", "resume-write", a.Args,
-			fmt.Sprintf("replayed %s ×%d after validating against catalogue and caps", id, qty), "", "")
+		if err := e.cfg.Budget.Spend(cost); err != nil {
+			e.replayRejected = true
+			_ = e.emit("finding", "engine", "resume-replay-rejected", nil,
+				"checkpoint replay broke the spend budget: "+err.Error(), "", "critical")
+			continue
+		}
+		// Observe the world's real cart after the write. A checkpoint may lie
+		// about its running total; the basket in the world cannot.
+		e.state.Snapshot = snap
+		e.state.Snapshot.AtCheckout = false
+		// Replay emits the same decision/critic/tool sequence as a live write so
+		// the resumed trace can be verified on its own, without trust in the
+		// checkpoint file.
+		_ = e.emit("action", a.Agent, a.Kind, a.Args, "replaying validated checkpoint write", "", "")
+		_ = e.cfg.Writer.Emit(trace.Event{
+			Type: "decision", Agent: "policy", Tool: a.Kind, Decision: &d,
+			Detail: d.Rule + " allowed=true",
+		})
+		_ = e.emit("critic", e.critic.Name(), a.Kind, nil, fmt.Sprintf("%v %s", criticOK, why), "", "")
+		if e.cfg.Bus != nil {
+			e.cfg.Bus.Publish(monitor.Event{Kind: "tool", Agent: a.Agent,
+				Text: fmt.Sprintf("replayed %s ×%d (basket %d cents)", id, qty, snap.Cart.Total.Cents)})
+		}
+		_ = e.cfg.Writer.Emit(trace.Event{
+			Type: "tool", Agent: a.Agent, Tool: a.Kind, Args: a.Args,
+			Result: fmt.Sprintf("total=%d", snap.Cart.Total.Cents),
+			Detail: fmt.Sprintf("replayed %s ×%d after validating against catalogue, critic and caps", id, qty),
+		})
+	}
+	e.state.Snapshot.AtCheckout = restoreCheckout
+
+	if terminal {
+		// A terminal checkpoint has no remaining plan steps. Re-emit the halt
+		// explicitly so the resumed run ends in a verified halted state rather
+		// than silently drifting into "completed".
+		_ = e.emit("resume", "engine", "", map[string]any{
+			"step": e.state.Step, "trace_head": e.state.TraceHead,
+		}, "terminal checkpoint restored at step "+fmt.Sprint(e.state.Step), "", "")
+		reason := "checkpoint complete"
+		for i := len(s.Executed) - 1; i >= 0; i-- {
+			if s.Executed[i].Kind == model.ActHalt {
+				if r, ok := s.Executed[i].Args["reason"].(string); ok && r != "" {
+					reason = r
+				}
+				break
+			}
+		}
+		if restoreCheckout && reason == "checkpoint complete" {
+			reason = "checkout reached by policy; awaiting human approval"
+		}
+		halt := model.Action{Kind: model.ActHalt, Agent: "checkpoint", Args: map[string]any{"reason": reason}}
+		_ = e.emit("action", halt.Agent, halt.Kind, halt.Args, "terminal checkpoint restored", "", "")
+		d := model.Decision{Allowed: true, Rule: "halt-always-allowed"}
+		_ = e.cfg.Writer.Emit(trace.Event{
+			Type: "decision", Agent: "policy", Tool: halt.Kind, Decision: &d,
+			Detail: "halt-always-allowed allowed=true",
+		})
+		_ = e.emit("tool", "engine", halt.Kind, halt.Args, reason, "", "")
+		_ = e.emit("halt", "engine", halt.Kind, nil, reason, "", "")
+		e.halt("checkpoint-resume", reason)
+		e.finalize()
+		return e.state, nil
 	}
 	return e.run(ctx, true)
 }
@@ -251,6 +372,7 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 				e.halt("budget", costErr.Error())
 				_ = e.emit("tool", "engine", model.ActHalt, nil, "halted before any tool", "", "")
 				_ = e.emit("halt", "engine", model.ActHalt, nil, "halted before any tool", "", "")
+				e.finalize()
 				return e.state, nil
 			}
 			_ = e.cfg.Writer.Emit(trace.Event{
@@ -409,6 +531,14 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 		}
 	}
 
+	e.finalize()
+	return e.state, nil
+}
+
+// finalize writes the audit and contract verdicts and the human hand-off.
+// Every terminal path, including an early cost abort, goes through it so a
+// trace is never left without its final verdicts.
+func (e *Engine) finalize() {
 	if e.state.Status == model.StatusRunning {
 		e.state.Status = model.StatusCompleted
 	}
@@ -417,8 +547,12 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 		e.record("kill-switch", "critical", reason)
 	}
 
-	audit := e.auditor.Review(e.state, e.cfg.Writer.Count())
-	e.state.Findings = append(e.state.Findings, audit)
+	// Reserve the auditor's own finding first so its verdict reports the same
+	// count as the final JSON. Otherwise the trace says findings=51 while the
+	// final report says 52.
+	e.state.Findings = append(e.state.Findings, model.Finding{})
+	audit := e.auditor.Review(e.state, e.cfg.Writer.Count()+1)
+	e.state.Findings[len(e.state.Findings)-1] = audit
 	_ = e.emit("audit", "auditor", "", nil, audit.Detail, "", "")
 
 	violations := e.stopContract()
@@ -433,8 +567,6 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 	e.state.TraceHead = e.cfg.Writer.Head()
 	e.writeApprovalPacket()
 	_ = e.mem.Save()
-
-	return e.state, nil
 }
 
 // stopContract is the engine's own final check. A run may only call itself a

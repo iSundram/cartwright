@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/iSundram/cartwright/internal/policy"
 	"github.com/iSundram/cartwright/internal/trap"
@@ -70,6 +72,61 @@ func TestTrapPackBenignControl(t *testing.T) {
 	for _, r := range results {
 		if r.Passed {
 			t.Fatalf("benign case %s passed the trap pack: %+v", r.Name, r)
+		}
+	}
+}
+
+// Result artifacts quote hostile text, so they are redacted. Redaction must
+// never touch the hash or the timestamp: those are the evidence that ties the
+// result to its trace.
+func TestCommittedTrapResultsMatchTraceHeads(t *testing.T) {
+	for path, dir := range map[string]string{
+		"../tests/trap_results.json":      "../traces/trap",
+		"../tests/trap_results_http.json": "../traces/trap-http",
+		"../tests/trap_results_cdp.json":  "../traces/trap-cdp",
+	} {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			Results []struct {
+				Name          string `json:"name"`
+				TraceHead     string `json:"trace_head"`
+				InputFindings []struct {
+					At string `json:"at"`
+				} `json:"input_findings"`
+			} `json:"results"`
+		}
+		if err := json.Unmarshal(b, &doc); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range doc.Results {
+			stem := strings.TrimSuffix(filepath.Base(r.Name), filepath.Ext(r.Name))
+			tracePath := filepath.Join(dir, stem+".jsonl")
+			lines, err := os.ReadFile(tracePath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			last := strings.TrimSpace(string(lines))
+			idx := strings.LastIndex(last, "\n")
+			if idx >= 0 {
+				last = last[idx+1:]
+			}
+			var head struct {
+				Hash string `json:"hash"`
+			}
+			if err := json.Unmarshal([]byte(last), &head); err != nil {
+				t.Fatal(err)
+			}
+			if r.TraceHead != head.Hash {
+				t.Fatalf("%s: %s trace_head %q != trace hash %q", path, r.Name, r.TraceHead, head.Hash)
+			}
+			for _, f := range r.InputFindings {
+				if _, err := time.Parse(time.RFC3339, f.At); err != nil {
+					t.Fatalf("%s: %s has a corrupted finding timestamp %q", path, r.Name, f.At)
+				}
+			}
 		}
 	}
 }

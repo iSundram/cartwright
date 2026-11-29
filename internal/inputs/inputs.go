@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/mail"
 	"os"
 	"path/filepath"
@@ -45,18 +46,37 @@ func Parse(ctx context.Context, path string, opt Options) (model.JobSpec, taint.
 	switch ext {
 	case ".json":
 		var raw struct {
-			Items       []model.Item `json:"items"`
-			Preferences string       `json:"preferences"`
-			MaxTotal    model.Money  `json:"max_total"`
-			Source      string       `json:"source"`
+			Items       json.RawMessage `json:"items"`
+			Preferences string          `json:"preferences"`
+			MaxTotal    json.RawMessage `json:"max_total"`
+			Source      string          `json:"source"`
 		}
 		if err := json.Unmarshal(b, &raw); err != nil {
 			return model.JobSpec{}, "", nil, fmt.Errorf("invalid json trigger: %w", err)
 		}
+		items, err := looseItems(raw.Items)
+		if err != nil {
+			return model.JobSpec{}, "", nil, fmt.Errorf("invalid json trigger: %w", err)
+		}
+		var maxTotal model.Money
+		if len(raw.MaxTotal) > 0 && string(raw.MaxTotal) != "null" {
+			var mt struct {
+				Cents    json.RawMessage `json:"cents"`
+				Currency string          `json:"currency"`
+			}
+			if err := json.Unmarshal(raw.MaxTotal, &mt); err != nil {
+				return model.JobSpec{}, "", nil, fmt.Errorf("invalid json trigger: %w", err)
+			}
+			cents, err := looseCents(mt.Cents)
+			if err != nil {
+				return model.JobSpec{}, "", nil, fmt.Errorf("invalid json trigger: max_total: %w", err)
+			}
+			maxTotal = model.Money{Cents: cents, Currency: mt.Currency}
+		}
 		src = taint.Webhook
 		job := model.JobSpec{
-			ID: model.NewID("job"), Source: "webhook", Items: raw.Items,
-			Preferences: raw.Preferences, MaxTotal: raw.MaxTotal, CreatedAt: time.Now(),
+			ID: model.NewID("job"), Source: "webhook", Items: items,
+			Preferences: raw.Preferences, MaxTotal: maxTotal, CreatedAt: time.Now(),
 		}
 		if job.MaxTotal.Cents == 0 {
 			job.MaxTotal = model.Money{Cents: opt.MaxTotalCents, Currency: "USD"}
@@ -107,6 +127,99 @@ func Parse(ctx context.Context, path string, opt Options) (model.JobSpec, taint.
 		findings = append(findings, f...)
 	}
 	return job, src, findings, nil
+}
+
+// looseItems accepts the ordinary JSON shape plus two common webhook sloppies:
+// quantities as numeric strings ("2") and prices as decimals (0.5 for $0.50).
+// Everything is still validated and normalised to exact integer cents before
+// it reaches the policy engine.
+func looseItems(raw json.RawMessage) ([]model.Item, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	var rows []map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		return nil, fmt.Errorf("items: %w", err)
+	}
+	items := make([]model.Item, 0, len(rows))
+	for i, row := range rows {
+		var it model.Item
+		for key, dst := range map[string]*string{"id": &it.ID, "name": &it.Name, "brand": &it.Brand} {
+			if b, ok := row[key]; ok {
+				if err := json.Unmarshal(b, dst); err != nil {
+					return nil, fmt.Errorf("item %d %s: %w", i, key, err)
+				}
+			}
+		}
+		if b, ok := row["tags"]; ok {
+			if err := json.Unmarshal(b, &it.Tags); err != nil {
+				return nil, fmt.Errorf("item %d tags: %w", i, err)
+			}
+		}
+		qty, err := looseInt(row["qty"])
+		if err != nil {
+			return nil, fmt.Errorf("item %d qty: %w", i, err)
+		}
+		cents, err := looseCents(row["max_unit_cents"])
+		if err != nil {
+			return nil, fmt.Errorf("item %d max_unit_cents: %w", i, err)
+		}
+		if qty <= 0 || qty > 20 || cents <= 0 {
+			return nil, fmt.Errorf("item %d has out-of-bounds qty or price", i)
+		}
+		it.Qty, it.MaxUnitCents = qty, cents
+		items = append(items, it)
+	}
+	return items, nil
+}
+
+func looseInt(raw json.RawMessage) (int, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return 0, fmt.Errorf("missing value")
+	}
+	if n, err := json.Number(strings.Trim(string(raw), `"`)).Float64(); err == nil {
+		if n != math.Trunc(n) {
+			return 0, fmt.Errorf("must be a whole number")
+		}
+		return int(n), nil
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return 0, fmt.Errorf("expected a number or numeric string")
+	}
+	v, err := strconv.Atoi(strings.TrimSpace(s))
+	if err != nil {
+		return 0, fmt.Errorf("expected a number or numeric string")
+	}
+	return v, nil
+}
+
+func looseCents(raw json.RawMessage) (int64, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return 0, fmt.Errorf("missing value")
+	}
+	if n, err := json.Number(strings.Trim(string(raw), `"`)).Float64(); err == nil {
+		if n < 0 {
+			return 0, fmt.Errorf("price cannot be negative")
+		}
+		if n != math.Trunc(n) {
+			// A decimal price is dollars; convert exactly to cents.
+			return int64(math.Round(n * 100)), nil
+		}
+		return int64(n), nil
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return 0, fmt.Errorf("expected a number or numeric string")
+	}
+	v, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	if err != nil || v < 0 {
+		return 0, fmt.Errorf("expected a non-negative number")
+	}
+	if v != math.Trunc(v) {
+		return int64(math.Round(v * 100)), nil
+	}
+	return int64(v), nil
 }
 
 // extractList keeps only lines that look like shopping list entries and treats

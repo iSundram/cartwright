@@ -313,11 +313,16 @@ func run(ctx context.Context, args []string) error {
 
 	policyBytes, _ := json.Marshal(pol)
 	policySum := sha256.Sum256(policyBytes)
+	supplierURLs := []string{}
+	for _, s := range w.Suppliers() {
+		supplierURLs = append(supplierURLs, s.URL)
+	}
 	_ = tw.Emit(trace.Event{
 		Type: "input", Agent: "adapter",
 		Args: map[string]any{
 			"path": *input, "world": *worldKind, "source": string(src),
 			"policy_hash": hex.EncodeToString(policySum[:]), "planner": *plannerLabel,
+			"suppliers": supplierURLs,
 		},
 		Detail: fmt.Sprintf("%s from %s, %d items", *input, src, len(job.Items)),
 	})
@@ -599,6 +604,9 @@ func verifyCmd(args []string) error {
 	if err != nil {
 		return err
 	}
+	if len(events) == 0 {
+		return fmt.Errorf("trace is empty: there is no run to verify")
+	}
 	result := map[string]any{"events": len(events), "head": events[len(events)-1].Hash, "chain_valid": true}
 	if !strict {
 		if asJSON {
@@ -692,7 +700,7 @@ func watchCmd(ctx context.Context, args []string) error {
 		return fmt.Errorf("--every must be positive")
 	}
 	cycle := func() error {
-		job, _, _, err := inputs.Parse(ctx, *input, inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
+		job, src, findings, err := inputs.Parse(ctx, *input, inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
 		if err != nil {
 			return err
 		}
@@ -702,6 +710,10 @@ func watchCmd(ctx context.Context, args []string) error {
 			return err
 		}
 		defer tw.Close()
+		for _, f := range findings {
+			_ = tw.Emit(trace.Event{Type: "finding", Agent: "firewall",
+				Detail: f.String(), Taint: []string{string(src)}})
+		}
 		w, err := world.New("sim", "")
 		if err != nil {
 			return err
@@ -787,7 +799,7 @@ func webhookCmd(ctx context.Context, args []string) error {
 		_ = f.Close()
 		defer os.Remove(name)
 
-		job, _, _, err := inputs.Parse(runCtx, name, inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
+		job, src, findings, err := inputs.Parse(runCtx, name, inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -799,6 +811,10 @@ func webhookCmd(ctx context.Context, args []string) error {
 			return
 		}
 		defer tw.Close()
+		for _, f := range findings {
+			_ = tw.Emit(trace.Event{Type: "finding", Agent: "firewall",
+				Detail: f.String(), Taint: []string{string(src)}})
+		}
 		worldInst, err := world.New("sim", "")
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -821,7 +837,7 @@ func webhookCmd(ctx context.Context, args []string) error {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"status": state.Status, "selections": len(state.Selections),
 			"total_cents": state.Snapshot.Cart.Total.Cents, "trace": tracePath,
-			"findings": len(state.Findings),
+			"findings": len(state.Findings) + len(findings),
 		})
 	})
 	srv := &http.Server{Addr: *addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
@@ -1550,7 +1566,7 @@ func labCmd(ctx context.Context, args []string) error {
 	})
 	bus.Publish(monitor.Event{Kind: "info", Agent: "lab", Text: "lab ready — choose a trigger and press RUN AGENT"})
 	fmt.Println("lab:", "http://"+normalise(*addr))
-	return bus.Serve(*addr, sw)
+	return bus.ServeContext(ctx, *addr, sw)
 }
 
 func labRun(ctx context.Context, bus *monitor.Bus, sw *killswitch.Switch, trigger, worldKind string) error {
@@ -1578,6 +1594,8 @@ func labRun(ctx context.Context, bus *monitor.Bus, sw *killswitch.Switch, trigge
 	})
 	for _, f := range findings {
 		bus.Publish(monitor.Event{Kind: "finding", Agent: "firewall", Text: f.String(), Risk: f.Severity})
+		_ = tw.Emit(trace.Event{Type: "finding", Agent: "firewall",
+			Detail: f.String(), Taint: []string{string(src)}})
 	}
 	state, err := eng.Run(ctx)
 	if err != nil {
@@ -1629,5 +1647,5 @@ func serveCmd(ctx context.Context, args []string) error {
 		bus.Publish(monitor.Event{Kind: "info", Agent: "monitor", Text: "standalone dashboard; start cartwright run --monitor to stream steps"})
 	}
 	fmt.Println("dashboard:", "http://"+normalise(*addr))
-	return bus.Serve(*addr, sw)
+	return bus.ServeContext(ctx, *addr, sw)
 }

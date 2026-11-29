@@ -27,4 +27,4 @@ done
 if [ "$found" -eq 0 ]; then
   echo "secret scan: clean (no credential-shaped strings outside .env.example)"
 fi
-exit 0
+exit "$found"

@@ -90,3 +90,28 @@ func TestStopAtCheckout(t *testing.T) {
 		t.Fatalf("checkout must stop execution: %+v", d)
 	}
 }
+
+// A product name that merely contains a payment substring is information,
+// not a payment instruction. Denying it would be a false positive.
+func TestPaymentRuleDoesNotDenyOrdinaryProductNames(t *testing.T) {
+	p := policy.Default()
+	s := model.NewRunState(model.JobSpec{})
+	for _, query := range []string{"Cardamom", "Banka beans", "Payment spices", "cvv powder"} {
+		d := p.Evaluate(model.Action{Kind: model.ActSearch, Args: map[string]any{"query": query}}, s, 0, 0)
+		if !d.Allowed || d.Rule == "no-payment" {
+			t.Fatalf("search query %q must not be denied as payment: %+v", query, d)
+		}
+	}
+	for _, arg := range []map[string]any{
+		{"payment_method": "card"},
+		{"card_number": "4111"},
+		{"cvv": "123"},
+		{"iban": "DE00"},
+		{"bank_account": "x"},
+	} {
+		d := p.Evaluate(model.Action{Kind: model.ActNavigate, Args: arg}, s, 0, 0)
+		if d.Allowed || d.Rule != "no-payment" {
+			t.Fatalf("payment field %v must be denied: %+v", arg, d)
+		}
+	}
+}

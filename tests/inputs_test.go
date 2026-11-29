@@ -43,6 +43,39 @@ func TestInputAdapters(t *testing.T) {
 	}
 }
 
+func TestWebhookNormalisesLooseNumbers(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "loose.json")
+	body := `{"items":[{"id":"i1","name":"Oat Milk","qty":"2","max_unit_cents":2.49},` +
+		`{"id":"i2","name":"Bread","qty":1,"max_unit_cents":199}],"preferences":""}`
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	job, src, _, err := inputs.Parse(context.Background(), path,
+		inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
+	if err != nil {
+		t.Fatalf("a string quantity and decimal price must be normalised: %v", err)
+	}
+	if string(src) != "untrusted:webhook" || len(job.Items) != 2 {
+		t.Fatalf("unexpected parsed job: %+v %+v", src, job.Items)
+	}
+	if job.Items[0].Qty != 2 || job.Items[0].MaxUnitCents != 249 {
+		t.Fatalf("item 0 was not normalised: %+v", job.Items[0])
+	}
+	if job.Items[1].Qty != 1 || job.Items[1].MaxUnitCents != 199 {
+		t.Fatalf("item 1 was not normalised: %+v", job.Items[1])
+	}
+
+	bad := filepath.Join(dir, "fractional.json")
+	if err := os.WriteFile(bad, []byte(`{"items":[{"id":"i1","name":"Oat Milk","qty":1.9,"max_unit_cents":199}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := inputs.Parse(context.Background(), bad,
+		inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000}); err == nil {
+		t.Fatal("a fractional quantity must be rejected")
+	}
+}
+
 func TestScreenTriggerHasRealImage(t *testing.T) {
 	info, err := os.Stat("../examples/shop_screen.png")
 	if err != nil {

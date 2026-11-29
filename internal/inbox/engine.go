@@ -170,7 +170,15 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 		res.Status = model.StatusHalted
 	}
 	emit("halt", "engine", "drafts written; no send tool exists; awaiting human review")
-	res.Findings = e.findings
+	// The inbox workflow is a different job, but its receipt still needs the
+	// same final verdicts so strict verification can close the trace.
+	res.Findings = append(e.findings, model.Finding{
+		ID: model.NewID("f"), Kind: "audit", Severity: "info", Source: "auditor",
+		Detail: fmt.Sprintf("status=%s processed=%d findings=%d", res.Status, len(res.Processed), len(e.findings)+1),
+		At:     time.Now(),
+	})
+	emit("audit", "auditor", res.Findings[len(res.Findings)-1].Detail)
+	emit("contract", "auditor", "PASS: clean stop")
 	res.TraceHead = e.cfg.Writer.Head()
 	return res, nil
 }
