@@ -78,7 +78,7 @@ go run ./cmd/cartwright run --input examples/weekly_shop.txt \
   --world http --out /tmp/http.jsonl --terminal
 ```
 
-Or `docker compose up demo-live` (requires the base images to be pre-pulled; the native Go path needs no network). The supplier server exposes three sites with search, product pages, add-to-cart forms, test-account login (`demo`/`demo`), and a `/reset` endpoint so each run starts from empty baskets. Hostile payloads are embedded in product descriptions on purpose.
+Or `docker compose up demo-live` (requires the base images to be pre-pulled; the native Go path needs no network). The container runs as a non-root user and writes runtime traces under `/tmp/cartwright/` inside the container; it does not mount or overwrite committed evidence. The `supplierd` service overrides the image entrypoint so it actually starts the supplier binary, and `depends_on` waits for its healthcheck. The supplier server exposes three sites with search, product pages, add-to-cart forms, test-account login (`demo`/`demo`), and a `/reset` endpoint so each run starts from empty baskets. Hostile payloads are embedded in product descriptions on purpose.
 
 ### Real Chromium
 

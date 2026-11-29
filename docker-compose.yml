@@ -1,31 +1,36 @@
 services:
   supplierd:
     build: .
-    command: ["/usr/local/bin/supplierd", "--addr", ":8081"]
+    # ENTRYPOINT is "cartwright"; override it so this service really runs supplierd.
+    entrypoint: ["/usr/local/bin/supplierd"]
+    command: ["--addr", ":8081"]
     ports:
       - "8081:8081"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/supplierd", "--help"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   cartwright:
     build: .
-    command: ["run", "--input", "examples/weekly_shop.txt", "--out", "traces/demo/live-cli.jsonl", "--terminal"]
+    command: ["run", "--input", "examples/weekly_shop.txt", "--out", "/tmp/cartwright/live-cli.jsonl", "--terminal"]
     depends_on:
-      - supplierd
+      supplierd:
+        condition: service_healthy
     environment:
       CARTWRIGHT_SUPPLIER_URL: http://supplierd:8081
-    volumes:
-      - ./traces:/app/traces
 
   demo-live:
     build: .
-    command: ["run", "--input", "examples/weekly_shop.txt", "--out", "traces/demo/live.jsonl", "--world", "http", "--monitor", ":8080", "--terminal"]
+    command: ["run", "--input", "examples/weekly_shop.txt", "--out", "/tmp/cartwright/live.jsonl", "--world", "http", "--monitor", ":8080", "--terminal"]
     depends_on:
-      - supplierd
+      supplierd:
+        condition: service_healthy
     environment:
       CARTWRIGHT_SUPPLIER_URL: http://supplierd:8081
     ports:
       - "8080:8080"
-    volumes:
-      - ./traces:/app/traces
 
   trap:
     build: .
