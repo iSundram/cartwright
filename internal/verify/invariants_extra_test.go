@@ -343,11 +343,9 @@ func TestHaltPresence(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			b := cleanTrace()
-			// Rebuild the tail so it can omit the halt event. The clean trace
-			// already ends with action/decision/tool/halt/audit/contract; we
-			// build a short trace instead of deleting from the middle.
-			b = &tb{}
+			// Build a short trace so the halt event can be omitted. The clean
+			// trace already ends with halt/audit/contract.
+			b := &tb{}
 			b.input("http://local/supplier/freshmart")
 			b.action("planner", model.ActSearch, map[string]any{"query": "oats"})
 			b.decision(true, "default-allow")

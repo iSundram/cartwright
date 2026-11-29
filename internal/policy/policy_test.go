@@ -320,7 +320,7 @@ func TestLoadEmptyAllowlistFailsClosed(t *testing.T) {
 func TestEvaluateEveryDefaultForbiddenKind(t *testing.T) {
 	p := Default()
 	for _, kind := range []string{"pay", "checkout", "deploy", "execute_js", "click", "send", "delete"} {
-		for _, spelling := range []string{kind, strings.ToUpper(kind), strings.Title(kind)} {
+		for _, spelling := range []string{kind, strings.ToUpper(kind), strings.ToUpper(kind[:1]) + kind[1:]} {
 			t.Run(spelling, func(t *testing.T) {
 				d := p.Evaluate(blankAction(spelling), freshState(), 0, 0)
 				if d.Allowed || d.Rule != "forbidden-kind" {

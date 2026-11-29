@@ -250,7 +250,8 @@ func TestSignIsDeterministicAndJSONBased(t *testing.T) {
 	if got := sign(testSecret, s); got != want {
 		t.Fatalf("sign mismatch: %s vs %s", got, want)
 	}
-	if sign(testSecret, s) != sign(testSecret, s) {
+	first, second := sign(testSecret, s), sign(testSecret, s)
+	if first != second {
 		t.Fatal("sign is not deterministic")
 	}
 }

@@ -106,7 +106,7 @@ func TestEventsReturnsDefensiveCopy(t *testing.T) {
 	s.Halt("original", "test")
 	evs := s.Events()
 	evs[0].Reason = "tampered"
-	evs = append(evs, HaltEvent{Reason: "injected"})
+	_ = append(evs, HaltEvent{Reason: "injected"})
 	fresh := s.Events()
 	if len(fresh) != 1 || fresh[0].Reason != "original" {
 		t.Fatalf("Events() leaked internal slice: %+v", fresh)
