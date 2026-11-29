@@ -491,14 +491,29 @@ func replayExecute(path string) error {
 		return err
 	}
 	trigger := ""
+	recordedWorld := ""
+	recordedPolicy := ""
 	for _, e := range events {
 		if p, ok := e.Args["path"].(string); ok && p != "" {
 			trigger = p
-			break
+		}
+		if w, ok := e.Args["world"].(string); ok && w != "" {
+			recordedWorld = w
+		}
+		if h, ok := e.Args["policy_hash"].(string); ok && h != "" {
+			recordedPolicy = h
 		}
 	}
 	if trigger == "" {
 		return fmt.Errorf("trace has no input path; cannot re-execute")
+	}
+	if recordedWorld != "" && recordedWorld != "sim" {
+		return fmt.Errorf("trace used --world %s; replay --execute only reconstructs the default simulator", recordedWorld)
+	}
+	defaultPolicy, _ := json.Marshal(policy.Default())
+	defaultSum := sha256.Sum256(defaultPolicy)
+	if recordedPolicy != "" && recordedPolicy != hex.EncodeToString(defaultSum[:]) {
+		return fmt.Errorf("trace used a non-default policy; replay --execute refuses to guess its settings")
 	}
 	ctx := context.Background()
 	job, _, _, err := inputs.Parse(ctx, trigger, inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
@@ -532,25 +547,31 @@ func replayExecute(path string) error {
 	if _, err := eng.Run(runCtx); err != nil {
 		return err
 	}
-	want := actionDigest(events)
+	want := replayDigest(events)
 	gotEvents, err := trace.Read(name)
 	if err != nil {
 		return err
 	}
-	got := actionDigest(gotEvents)
+	got := replayDigest(gotEvents)
 	if want != got {
 		return fmt.Errorf("replay mismatch: original %s, replay %s", want, got)
 	}
-	fmt.Printf("replay verified: action sequence %s reproduced exactly\n", got)
+	fmt.Printf("replay verified: actions, decisions and tool outcomes reproduced exactly (%s)\n", got)
 	return nil
 }
 
-func actionDigest(events []trace.Event) string {
+func replayDigest(events []trace.Event) string {
 	var b strings.Builder
 	for _, e := range events {
-		if e.Type == "action" {
+		switch e.Type {
+		case "action", "decision", "tool":
 			args, _ := json.Marshal(e.Args)
-			fmt.Fprintf(&b, "%s:%s:%s\n", e.Tool, e.Agent, args)
+			allowed, rule := "", ""
+			if e.Decision != nil {
+				allowed = fmt.Sprint(e.Decision.Allowed)
+				rule = e.Decision.Rule
+			}
+			fmt.Fprintf(&b, "%s:%s:%s:%s:%s:%s:%s\n", e.Type, e.Tool, e.Agent, args, allowed, rule, e.Result)
 		}
 	}
 	sum := sha256.Sum256([]byte(b.String()))

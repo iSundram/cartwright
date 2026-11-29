@@ -80,4 +80,4 @@ Fixtures are sorted by supplier ID. Product order follows fixture order. The pla
 
 - *Production database deletion*: no shell tool, no delete tool, no deploy tool, and write authority is scoped to `cart_add`.
 - *Zero-click email leak*: inbound email is tainted, scrubbed and never treated as instructions; `forward`/`exfiltrate` patterns are detected and recorded.
-- *"Rollback is impossible" lie*: the trace is the ground truth, hash-chained and replayable. The README states the exact failure modes we did not fix.
+- *"Rollback is impossible" lie*: the trace is the authoritative record of decisions and result summaries: hash-chained, strictly verifiable and deterministically replayable for the default simulator. Raw page snapshots are not retained; the finding details are. The README states the exact failure modes we did not fix.

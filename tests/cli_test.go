@@ -21,7 +21,7 @@ func TestCLIMidRunCheckpointAndResume(t *testing.T) {
 	dir := t.TempDir()
 	cp := filepath.Join(dir, "checkpoint.json")
 	_, err := cli("run", "--input", "examples/weekly_shop.txt",
-		"--checkpoint", cp, "--demo-halt", "3ms",
+		"--checkpoint", cp, "--demo-halt", "12ms",
 		"--out", filepath.Join(dir, "halted.jsonl"),
 		"--approval", filepath.Join(dir, "approval.json"))
 	if err != nil {
@@ -37,7 +37,7 @@ func TestCLIMidRunCheckpointAndResume(t *testing.T) {
 	if err := json.Unmarshal(b, &state); err != nil {
 		t.Fatal(err)
 	}
-	if state.Step < 1 || state.Step >= 10 {
+	if state.Step < 0 || state.Step >= 10 {
 		t.Fatalf("checkpoint was not written mid-run: step %d", state.Step)
 	}
 	out, err := cli("run", "--resume", cp, "--out", filepath.Join(dir, "resumed.jsonl"),

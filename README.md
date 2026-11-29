@@ -225,7 +225,7 @@ go run ./cmd/cartwright replay traces/demo/run.jsonl            # decision list
 go run ./cmd/cartwright replay --execute traces/demo/run.jsonl  # re-run and compare action hash
 ```
 
-`verify` recomputes every SHA-256 hash. `--strict` additionally checks invariants: no tool after halt, no tool without an allow decision, no forbidden tool, no scout writes, no cart write without critic approval, no off-domain tool, a clean stop, at least one action, an explicit halt event, action/tool kind match, and a recomputed policy decision. `--execute` re-runs the original trigger against the simulator and confirms the same action sequence. It is deterministic for the `run.jsonl` receipt; HTTP/Chromium/LLM receipts are verified by hash chain and invariants rather than byte-identical simulation replay.
+`verify` recomputes every SHA-256 hash. `--strict` additionally checks invariants: no tool after halt, no tool without an allow decision, no forbidden tool, no scout writes, no cart write without critic approval, no off-domain tool, a clean stop, at least one action, an explicit halt event, action/tool kind match, and a recomputed policy decision. `--execute` re-runs the original trigger against the default simulator and compares a digest of actions, decisions and tool outcomes. It refuses traces recorded with a non-default world or policy rather than silently substituting defaults; HTTP/Chromium/LLM receipts are verified by hash chain and invariants.
 
 ---
 
