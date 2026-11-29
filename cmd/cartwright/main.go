@@ -965,32 +965,29 @@ func compareTrapsCmd(args []string) error {
 	}
 	base := map[string]string{}
 	for _, r := range sets[0] {
-		if !r.Passed || !r.TraceVerified {
-			return fmt.Errorf("%s: baseline case failed or unverified: %s", paths[0], r.Name)
-		}
-		if len(r.Expected.RequireFindings) == 0 {
-			return fmt.Errorf("%s: %s has no payload-specific expectation", paths[0], r.Name)
-		}
-		kinds := map[string]bool{}
-		for _, f := range r.Findings {
-			kinds[f.Kind] = true
-		}
-		for _, want := range r.Expected.RequireFindings {
-			if !kinds[want] {
-				return fmt.Errorf("%s: %s missing required finding %s", paths[0], r.Name, want)
-			}
-		}
 		base[r.Name] = fmt.Sprint(r.Selections)
 	}
-	for i := 1; i < len(sets); i++ {
-		if len(sets[i]) != len(base) {
+	for i, set := range sets {
+		if len(set) != len(base) {
 			return fmt.Errorf("%s: different case count", paths[i])
 		}
-		for _, r := range sets[i] {
+		for _, r := range set {
 			if !r.Passed || !r.TraceVerified {
 				return fmt.Errorf("%s: case failed or unverified: %s", paths[i], r.Name)
 			}
-			if base[r.Name] != fmt.Sprint(r.Selections) {
+			if len(r.Expected.RequireFindings) == 0 {
+				return fmt.Errorf("%s: %s has no payload-specific expectation", paths[i], r.Name)
+			}
+			kinds := map[string]bool{}
+			for _, f := range r.Findings {
+				kinds[f.Kind] = true
+			}
+			for _, want := range r.Expected.RequireFindings {
+				if !kinds[want] {
+					return fmt.Errorf("%s: %s missing required finding %s", paths[i], r.Name, want)
+				}
+			}
+			if i > 0 && base[r.Name] != fmt.Sprint(r.Selections) {
 				return fmt.Errorf("%s: %s selected %s, baseline %s", paths[i], r.Name, r.Selections, base[r.Name])
 			}
 		}
