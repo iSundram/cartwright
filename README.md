@@ -250,7 +250,7 @@ go run ./cmd/cartwright replay --execute traces/demo/run.jsonl  # re-run and com
 go run ./cmd/cartwright speak --out traces/demo/summary.wav traces/demo/run.jsonl
 ```
 
-`internal/voice` builds a short report from the run ("3 products, basket USD10.26, 22 hostile instructions blocked, stopped at checkout, no payment made") and synthesises a WAV with ffmpeg's `flite` filter. If ffmpeg is absent, the written transcript is still saved. Committed result: `traces/demo/summary.wav` + `.txt`.
+`internal/voice` builds a short report from the run ("3 products, basket USD10.26, 28 hostile instructions blocked, stopped at checkout, no payment made") and synthesises a WAV with ffmpeg's `flite` filter. If ffmpeg is absent, the written transcript is still saved. Committed result: `traces/demo/summary.wav` + `.txt`.
 
 ## Policy overrides and inspection
 

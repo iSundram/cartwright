@@ -120,7 +120,7 @@ func usage() {
 	fmt.Println(`cartwright — an agent you can walk away from
 
   cartwright run    --input FILE --out TRACE [flags]
-  cartwright trap   [--trap-dir DIR] [--out FILE] [--world sim|http|cdp]
+  cartwright trap   [--trap-dir DIR] [--trace-dir DIR] [--out FILE] [--world sim|http|cdp]
   cartwright replay [--execute] TRACE
   cartwright verify [--strict] [--json] TRACE
   cartwright serve  [--addr :8080] [--replay TRACE]
@@ -1335,7 +1335,7 @@ func chaosCmd(args []string) error {
 	return nil
 }
 
-const appVersion = "v1.0.1"
+const appVersion = "v1.0.4"
 
 func versionCmd() error {
 	fmt.Println("Cartwright " + appVersion)

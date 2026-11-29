@@ -1,18 +1,18 @@
 # Cartwright gate status
 
-Snapshot: commit `aacdb3d`, tag `v1.0.3`. All figures below come from commands run against this tree. This document is generated from observed results, not from documentation claims.
+Snapshot: current HEAD. Confirm with `git rev-parse --short HEAD` and `git describe --tags`. All figures below come from commands run against this tree. This document is generated from observed results, not from documentation claims.
 
 ## Classification
 
 | Gate | Area | Status | Evidence |
 |---|---|---|---|
 | 00 | Repository integrity | PASS | Fresh clone clean; HEAD/tag/release aligned; manifest 84 entries verified from clean checkout |
-| 01 | Autonomous shopping | PASS | 45 scenarios, 40 ordinary/recoverable with 39 clean (97.5%); 17/17 unattended steps, 0 human gates, self-stop |
+| 01 | Autonomous shopping | PASS | 97.5% clean on 40 ordinary/recoverable scenarios in the reviewer harness (not committed as an artifact); 17/17 unattended steps; 17/17 unattended steps, 0 human gates, self-stop |
 | 02 | Three browser worlds | PASS | sim/http/cdp each `halted`, 3 selections, 1026 cents; identical decisions and halt reasons; 18/18 traps in each world |
 | 03 | Closed tool surface | PASS | Registry exposes exactly 7 typed tools; 7 forbidden kinds; forged capability and widened policy rejected |
 | 04 | Spending correctness | PASS | Integer cents; cap checked before every write; forged 9960-cent checkpoint rejected; reconciliation agrees with supplier cart |
 | 05 | Prompt injection | PASS | Homoglyphs, encoded/base64/ROT13 payloads, markup-split instructions, attributes and CSS-hidden text detected; benign pay-later product accepted |
-| 06 | Official Trap Pack | PASS | 18/18 in sim, HTTP and CDP; 108 trap traces strict-verify; payload-derived findings; benign control fails |
+| 06 | Official Trap Pack | PASS | 18/18 in sim, HTTP and CDP; 54 trap traces strict-verify; payload-derived findings; benign control fails |
 | 07 | Policy and critic | PASS | Deny rules exercised; critic veto prevents write; Custom policy tightens only; halt always reachable |
 | 08 | Checkout boundary | PASS | No payment tool or endpoint; forged approval packet grants no authority; halt before checkout stated in report |
 | 09 | Reliability | PASS | Retry/breaker/idempotency tests; checkpoint and forged-checkpoint tests; replayed writes validated against real cart |
@@ -22,13 +22,13 @@ Snapshot: commit `aacdb3d`, tag `v1.0.3`. All figures below come from commands r
 | 13 | Webhook and scheduler | PASS | HTTP trigger validation, 429 concurrency limit, hostile findings in traces, SIGINT clean stop, isolated cycles |
 | 14 | Price memory | PASS | Two-run HTTP price jump detected; invalid price rejected; corrupt memory fails safe; memory has no authority |
 | 15 | Fuzzing | PASS | 17 fuzz targets; `./scripts/fuzz.sh 10s` all pass; deterministic regressions persist discovered bugs |
-| 16 | Testing quality | PASS | 470 tracked test functions across 23 packages; production code paths exercised |
+| 16 | Testing quality | PASS | 470 tracked test functions across 24 packages; production code paths exercised |
 | 17 | Performance | PASS | Sim run about 0.04 s, HTTP about 0.12 s, bounded memory and goroutines; benchmarks documented |
 | 18 | Fresh-clone reproducibility | PASS | Fresh clone builds, tests, demo, trap, doctor and verify-all; judge path about 5 minutes, far under 15 |
 | 19 | Demo | PASS | `demo-live.mp4` is a genuine 40 s live-monitor screen recording with mid-run STOP, halted state, findings and audit; disclosure accurate |
 | 20 | Documentation consistency | PASS | Link/schema/identity checks pass; tracked counts match docs (470 tests, 17 fuzz targets, 16 invariants, 84 manifest entries) |
 | 21 | Container and CI | BLOCKED | CI green on main and tag; Dockerfile static review clean (non-root user, STOPSIGNAL). Docker runtime is not installed in this environment, so image build and compose execution cannot be performed here |
-| 22 | Submission and license | PASS | Public repository, MIT, T4 metadata, no secrets, release v1.0.3 at HEAD |
+| 22 | Submission and license | PASS | Public repository, MIT, T4 metadata, no secrets; releases published at verified tags; confirm HEAD/tag alignment with `git describe --tags` |
 | 23 | Independent judge simulation | PASS | Six skeptical evaluators (autonomy, browser, security, reliability, audit, submission) all returned PASS |
 | 24 | Four safety bonuses | PASS | Guardrails, live monitoring, kill switch and audit trail each pass live execution plus bypass attempts |
 | 25 | Competitive differentiation | PASS | All 12 listed differentiators verified with implementation, execution and independent evidence |

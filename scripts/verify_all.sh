@@ -33,10 +33,10 @@ if [ -x "$SC" ]; then
 fi
 
 say "Fuzz smoke"
-GOMAXPROCS=1 go test ./tests -parallel=1 -run '^$' -fuzz FuzzScrub -fuzztime 2s >/dev/null
-GOMAXPROCS=1 go test ./tests -parallel=1 -run '^$' -fuzz FuzzPolicyNeverAllowsForbidden -fuzztime 2s >/dev/null
-GOMAXPROCS=1 go test ./tests -parallel=1 -run '^$' -fuzz FuzzCapabilityDomainMatching -fuzztime 2s >/dev/null
-GOMAXPROCS=1 go test ./tests -parallel=1 -run '^$' -fuzz FuzzEngineHostileTrigger -fuzztime 2s >/dev/null
+# Smoke every fuzz function present in the tree, not a hardcoded subset.
+for target in $(grep -rh '^func Fuzz' --include='*_test.go' . | sed -E 's/func (Fuzz[A-Za-z0-9_]+).*/\1/' | sort -u); do
+  GOMAXPROCS=1 go test ./tests -parallel=1 -run '^$' -fuzz "$target" -fuzztime 2s >/dev/null
+done
 
 say "CDP driver (fake DevTools endpoint; no browser needed)"
 go test -tags cdp ./tests -run TestCDPWorldAgainstFakeDevTools -v | tail -4
