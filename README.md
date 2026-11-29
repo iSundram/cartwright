@@ -21,7 +21,7 @@ It never has a tool that can pay, click arbitrary elements, run JavaScript, or s
 
 Built for [Hackathon Raptors](https://www.raptors.dev) and [Agentware](https://agentwarehack.com) 2026 (Owner Asleep, Track T4: Browser Agent). If you build AI agents worth leaving unattended, check out [Hackathon Raptors](https://www.raptors.dev).
 
-[<img src="docs/hackathon-raptors.png" alt="Hackathon Raptors" width="120" align="right">](https://www.raptors.dev)
+[<img src="docs/raptors-logo.svg" alt="Hackathon Raptors — raptors.dev" width="150" align="right">](https://www.raptors.dev)
 
 **Start here:** [Final state](docs/FINAL.md) · [Judge guide](docs/JUDGE.md) · [Rubric map](docs/RUBRIC.md) · [Safety](SAFETY.md) · [Near misses](NEAR_MISS.md)
 
