@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-30T11:24:43.715857+00:00",
+  "generated_at": "2026-11-30T11:27:37.496223+00:00",
   "command": "go run ./cmd/cartwright verify --strict traces/demo/run.jsonl",
   "exit_code": 0,
   "stdout": "verified 149 events, head b6921e9fa59ce99ba48703b6cc04ee0855714bb84b9b351f81b892663660cdf9\ninvariants: PASS (no-halt-event, no-tool-calls, forbidden-action-proposed, decision-recomputed, tool-after-halt, forbidden-tool-executed, tool-without-allow-decision, scout-write, write-without-critic, off-domain-tool, spend-cap-exceeded, basket-total-mismatch, no-clean-stop, contract-failed, incomplete-trace, action-tool-kind-match, policy-hash-conflict, input-event-duplicate, input-event-missing, decision-without-action, critic-without-action, invalid-tool-args, halt-without-action, audit-contract-mismatch, cost-cap-exceeded, cart-total-missing, policy-unverifiable, supplier-input-off-domain, fabricated-clean-stop, unknown-event-type, duplicate-authorization)\n",

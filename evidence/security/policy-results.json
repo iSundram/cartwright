@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-30T11:24:35.699443+00:00",
+  "generated_at": "2026-11-30T11:27:29.725860+00:00",
   "command": "go run ./cmd/cartwright policy",
   "exit_code": 0,
   "stdout": "max total:      8000 cents\nmax unit:       3000 cents\nallowed hosts:  supplier/freshmart, supplier/greenbox, supplier/pantrydirect, local\nforbid payment: true\nstop at checkout: true\nstep / tool / cost caps: 120 / 200 / $0.50\nforbidden kinds: pay, checkout, deploy, execute_js, click, send, delete\n",
