@@ -19,10 +19,22 @@ func Summary(s *model.RunState) string {
 		return "Cartwright has no run to report."
 	}
 	var b strings.Builder
+	currency := "USD"
 	fmt.Fprintf(&b, "Cartwright finished. Status: %s. ", s.Status)
 	fmt.Fprintf(&b, "I compared three suppliers and chose %d products. ", len(s.Selections))
-	if s.Snapshot.Cart.Total.Cents > 0 {
-		fmt.Fprintf(&b, "The basket total is %s. ", s.Snapshot.Cart.Total)
+	// Sum every successful selection: Snapshot.Cart.Total is only the last
+	// supplier's basket and understates a multi-supplier run.
+	var cents int64
+	for _, sel := range s.Selections {
+		cents += sel.Value.Product.Price.Cents * int64(sel.Value.Qty)
+	}
+	// Tests and early-abort traces may carry a snapshot but no selections.
+	if cents == 0 {
+		cents = s.Snapshot.Cart.Total.Cents
+		currency = s.Snapshot.Cart.Total.Currency
+	}
+	if cents > 0 {
+		fmt.Fprintf(&b, "The basket total is %s. ", model.Money{Cents: cents, Currency: currency})
 	}
 	critical := 0
 	for _, f := range s.Findings {

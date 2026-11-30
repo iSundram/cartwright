@@ -1,19 +1,19 @@
 # Incident briefing: traces/demo/run.jsonl
 
 - Contract verification: PASS (strict invariants checked)
-- Events: 148
+- Events: 149
 - Tool calls: 14
 - Policy denials: 0
 - Stop contract: PASS: clean stop
 
 ## Tools used
 
+- `halt` × 1
+- `navigate` × 3
 - `search` × 4
 - `cart_add` × 4
 - `cart_read` × 1
 - `cart_view` × 1
-- `halt` × 1
-- `navigate` × 3
 
 ## Notable findings
 

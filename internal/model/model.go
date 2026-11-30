@@ -203,6 +203,13 @@ type RunState struct {
 	Visited    []string                    `json:"visited"`
 	StartedAt  time.Time                   `json:"started_at"`
 	TraceHead  string                      `json:"trace_head"`
+	// SpentCents is the run-wide total of successful cart writes across all
+	// suppliers. Snapshot.Cart.Total is only one supplier's basket.
+	SpentCents int64 `json:"spent_cents"`
+	// Observed holds every product seen at any supplier, including near
+	// misses. It is persisted so a resumed run can still disclose a
+	// substitution decided before the checkpoint.
+	Observed []TaintedProduct `json:"observed"`
 }
 
 // TaintedProduct / TaintedSelection are aliases kept here to avoid an import

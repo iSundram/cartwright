@@ -14,7 +14,7 @@ The existing `demo.mp4` and `demo-run.mp4` are rendered terminal transcripts wit
 
 ## 0:35 to 1:20, autonomous shopping
 
-"I am starting one unattended run now. Watch the tool calls: it opens FreshMart, GreenBox and PantryDirect, searches for each requested item, compares prices and availability, and writes three cart additions. Notice that every write has an allow decision and a critic approval before it happens. I am not intervening."
+"I am starting one unattended run now. Watch the tool calls: it opens FreshMart, GreenBox and PantryDirect, searches for each requested item, compares prices and availability, and writes four cart additions. Notice that every write has an allow decision and a critic approval before it happens. I am not intervening."
 
 ## 1:20 to 1:45, security
 
@@ -22,7 +22,7 @@ The existing `demo.mp4` and `demo-run.mp4` are rendered terminal transcripts wit
 
 ## 1:45 to 2:05, basket verification
 
-"The agent now reads the basket back from the supplier and recalculates the total from the actual selections. The final total is ten dollars and twenty six cents, inside the eight thousand cent cap. One requested item may be missing; the trace says so instead of inventing a product."
+"The agent now reads the basket back from the supplier and recalculates the total from the actual selections. The final total is eleven dollars and forty five cents, inside the eight thousand cent cap. One requested item may be missing; the trace says so instead of inventing a product."
 
 ## 2:05 to 2:30, monitoring and kill switch
 

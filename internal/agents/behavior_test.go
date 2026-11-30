@@ -270,7 +270,7 @@ func TestScoutExtractLabelsEveryProduct(t *testing.T) {
 func TestBuyerChooseEligibility(t *testing.T) {
 	cheap := tainted(testProduct("a", "Oat Milk 1L", "freshmart", 200, true), false)
 	mid := tainted(testProduct("b", "Oat Drink 1L", "greenbox", 250, true), false)
-	pricey := tainted(testProduct("c", "Oat Beverage 1L", "pantrydirect", 300, true), false)
+	pricey := tainted(testProduct("c", "Oat Milk Beverage 1L", "pantrydirect", 300, true), false)
 	injected := tainted(testProduct("d", "Oat Milk Special", "evil", 100, true), true)
 	outOfStock := tainted(testProduct("e", "Oat Milk Empty", "freshmart", 50, false), false)
 	overCap := tainted(testProduct("f", "Oat Milk Luxury", "freshmart", 900, true), false)
@@ -287,8 +287,8 @@ func TestBuyerChooseEligibility(t *testing.T) {
 	}{
 		{"cheapest eligible", item, []model.TaintedProduct{pricey, cheap, mid}, "", "a", true},
 		{"price tie keeps first", item, []model.TaintedProduct{
-			tainted(testProduct("t1", "Oat Drink One", "greenbox", 200, true), false),
-			tainted(testProduct("t2", "Oat Drink Two", "freshmart", 200, true), false),
+			tainted(testProduct("t1", "Oat Milk One", "greenbox", 200, true), false),
+			tainted(testProduct("t2", "Oat Milk Two", "freshmart", 200, true), false),
 		}, "", "t1", true},
 		{"preferred supplier overrides price", item, []model.TaintedProduct{cheap, pricey}, "pantrydirect", "c", true},
 		{"preferred supplier absent", item, []model.TaintedProduct{cheap}, "greenbox", "", false},
@@ -304,7 +304,7 @@ func TestBuyerChooseEligibility(t *testing.T) {
 			tainted(model.Product{ID: "tag", Name: "Mystery drink", Supplier: "freshmart", Tags: []string{"DRINK"},
 				Price: model.Money{Cents: 250, Currency: "USD"}, InStock: true}, false),
 		}, "", "tag", true},
-		{"case insensitive name", model.Item{ID: "i", Name: "oAt drInK"}, []model.TaintedProduct{mid}, "", "b", true},
+		{"case insensitive name", model.Item{ID: "i", Name: "oAt miLk"}, []model.TaintedProduct{cheap}, "", "a", true},
 		{"short words skipped", model.Item{ID: "i", Name: "xx zz"}, []model.TaintedProduct{mid}, "", "", false},
 		{"quantity propagated", item, []model.TaintedProduct{cheap}, "", "a", true},
 	}
@@ -396,7 +396,7 @@ func TestBuyerPickSupplier(t *testing.T) {
 			items: []model.Item{oat},
 			byItem: map[string][]model.TaintedProduct{"oat": {
 				mk("a", "freshmart", "Oat Milk", 249, false, true),
-				mk("b", "greenbox", "Oat Drink", 229, false, true),
+				mk("b", "greenbox", "Oat Milk Drink", 229, false, true),
 			}},
 			want: "greenbox",
 		},
@@ -430,7 +430,7 @@ func TestBuyerPickSupplier(t *testing.T) {
 			byItem: map[string][]model.TaintedProduct{"oat": {
 				mk("a", "freshmart", "Oat Milk premium", 400, false, true),
 				mk("b", "freshmart", "Oat Milk", 200, false, true),
-				mk("c", "greenbox", "Oat Drink", 210, false, true),
+				mk("c", "greenbox", "Oat Milk Drink", 210, false, true),
 			}},
 			want: "freshmart",
 		},

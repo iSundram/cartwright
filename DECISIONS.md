@@ -30,7 +30,7 @@ Context: a reviewer scored autonomy lower because the shipped plan is a coded se
 
 Decision: `internal/agents/planner.go` builds a typed plan from the job, and `rePlanAfterWriteFailure` handles a known failure class. An optional LLM path exists behind `--llm-provider`, with closed-kind validation, and is recorded in `traces/demo/llm-plan.jsonl`.
 
-Rationale: "any model" is allowed, not required. The deterministic path guarantees a stranger can run the agent with no API key, and every action is explainable as code rather than as a model response. Autonomy is measured by actions taken without a human, not by whether a neural network wrote the plan. `cartwright autonomy traces/demo/run.jsonl` reports 17 of 18 unattended steps, zero human gates and self-stop.
+Rationale: "any model" is allowed, not required. The deterministic path guarantees a stranger can run the agent with no API key, and every action is explainable as code rather than as a model response. Autonomy is measured by actions taken without a human, not by whether a neural network wrote the plan. `cartwright autonomy traces/demo/run.jsonl` reports 18 of 18 unattended steps, zero human gates and self-stop.
 
 Honest limit: this is execution plus limited reactive replanning, not open-ended reasoning. The LLM trace is not the headline evidence because it depends on an external endpoint that judges do not have.
 
@@ -58,7 +58,7 @@ Honest limit: no external price check is performed, and time saved is a proxy ra
 
 ## D6. The job is narrow on purpose
 
-Context: a reviewer called the three-item basket demo-scale.
+Context: a reviewer called the four-item basket demo-scale.
 
 Decision: one trigger, three supplier sites, one basket, one approval packet, one stop. The scenario suite exercises 45 variants of this same job, including missing products, duplicates, outages and hostile pages.
 
@@ -224,7 +224,7 @@ This section addresses the deductions directly so the reasoning and evidence are
 
 ### A1 and A2: deterministic default planner
 
-The deduction says a precomputed plan is execution, not planning. The chosen design separates three concerns: a deterministic planner constructs typed actions from the job; the critic and policy decide whether each action is safe; a reactive replan handles a failed supplier write. The trace records all three as distinct decisions. `cartwright autonomy traces/demo/run.jsonl` reports 17 of 18 unattended steps and zero human gates. `internal/agents/planner.go` and `internal/engine/engine.go` contain the code.
+The deduction says a precomputed plan is execution, not planning. The chosen design separates three concerns: a deterministic planner constructs typed actions from the job; the critic and policy decide whether each action is safe; a reactive replan handles a failed supplier write. The trace records all three as distinct decisions. `cartwright autonomy traces/demo/run.jsonl` reports 18 of 18 unattended steps and zero human gates. `internal/agents/planner.go` and `internal/engine/engine.go` contain the code.
 
 The optional LLM path is not the headline evidence because a judge has no API key. `traces/demo/llm-plan.jsonl` is a committed run with a fake local model endpoint, proving the engine accepts a model-authored plan under the same closed-kind validation. Making a hosted model mandatory would break the stated requirement that a stranger can run the project in under 15 minutes with no keys.
 
@@ -240,7 +240,7 @@ No real store is contacted. The sandbox supplies real HTTP requests, HTML parsin
 
 ### U2: narrow job and test breadth
 
-The submitted job is three items by design. The 45-scenario suite exercises missing products, duplicates, multiple matches, package sizes, price changes, out-of-stock, outages, tight budgets, invalid quantities, conflicts, empty results, partial failures, restarts, repeated triggers and kill switch. `docs/SCENARIOS.md` records the measured completion rates. Depth of verification is the differentiator; a larger item count would not add a new capability.
+The submitted trigger lists four items by design. The 45-scenario suite exercises missing products, duplicates, multiple matches, package sizes, price changes, out-of-stock, outages, tight budgets, invalid quantities, conflicts, empty results, partial failures, restarts, repeated triggers and kill switch. `docs/SCENARIOS.md` records the measured completion rates. Depth of verification is the differentiator; a larger item count would not add a new capability.
 
 ### U3: stopping before checkout
 

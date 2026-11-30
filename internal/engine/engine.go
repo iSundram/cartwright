@@ -95,6 +95,10 @@ func New(cfg Config) *Engine {
 		}
 	}
 	pol := cfg.Policy
+	// The job's own max_total can only tighten the policy cap, never raise it.
+	if cfg.Job.MaxTotal.Cents > 0 && cfg.Job.MaxTotal.Cents < pol.MaxTotalCents {
+		pol.MaxTotalCents = cfg.Job.MaxTotal.Cents
+	}
 	for _, d := range domains {
 		pol.AllowedDomains = appendUniqueString(pol.AllowedDomains, d)
 	}
@@ -297,6 +301,7 @@ func (e *Engine) Resume(ctx context.Context, path string) (*model.RunState, erro
 				"checkpoint replay broke the spend budget: "+err.Error(), "", "critical")
 			continue
 		}
+		e.state.SpentCents += cost
 		snap, err := e.cfg.World.AddToCart(ctx, id, qty)
 		if err != nil {
 			return nil, fmt.Errorf("resume replay of %s: %w", id, err)
@@ -344,6 +349,16 @@ func (e *Engine) Resume(ctx context.Context, path string) (*model.RunState, erro
 		}
 		if restoreCheckout && reason == "checkpoint complete" {
 			reason = "checkout reached by policy; awaiting human approval"
+		}
+		if reason == "checkpoint complete" {
+			// A kill switch halt is persisted as a critical finding rather than
+			// as an ActHalt action. Preserve its exact reason on resume.
+			for _, f := range s.Findings {
+				if strings.EqualFold(f.Kind, "kill-switch") && f.Detail != "" {
+					reason = f.Detail
+					break
+				}
+			}
 		}
 		halt := model.Action{Kind: model.ActHalt, Agent: "checkpoint", Args: map[string]any{"reason": reason}}
 		_ = e.emit("action", halt.Agent, halt.Kind, halt.Args, "terminal checkpoint restored", "", "")
@@ -623,7 +638,7 @@ func (e *Engine) stopContract() []string {
 		}
 		selectedTotal += sel.Value.Product.Price.Cents * int64(sel.Value.Qty)
 	}
-	if selectedTotal > e.cfg.Policy.MaxTotalCents || e.state.Snapshot.Cart.Total.Cents > e.cfg.Policy.MaxTotalCents {
+	if selectedTotal > e.cfg.Policy.MaxTotalCents || e.state.SpentCents > e.cfg.Policy.MaxTotalCents || e.state.Snapshot.Cart.Total.Cents > e.cfg.Policy.MaxTotalCents {
 		violations = append(violations, "basket exceeds the spend cap")
 	}
 	haltIndex := -1
@@ -666,10 +681,20 @@ func (e *Engine) writeApprovalPacket() {
 			"qty":        s.Value.Qty,
 		}
 	}
+	// Any near-miss used to fill an item is disclosed to the human here, not
+	// only in the trace. A different product is never presented as the exact
+	// item that was requested.
+	var substitutions []string
+	for _, f := range e.state.Findings {
+		if f.Kind == "substituted-item" {
+			substitutions = append(substitutions, f.Detail)
+		}
+	}
 	packet := map[string]any{
 		"job_id":            e.state.Job.ID,
 		"status":            e.state.Status,
 		"suppliers":         supplierList(suppliers),
+		"substitutions":     substitutions,
 		"at_checkout":       e.state.Snapshot.AtCheckout,
 		"total_cents":       selectedTotal,
 		"currency":          e.state.Snapshot.Cart.Total.Currency,
@@ -789,10 +814,16 @@ func (e *Engine) apply(a model.Action, res tools.Result) {
 		if itemID, okID := a.Args["item_id"].(string); okID {
 			e.doneItems[itemID] = true
 		}
+		qty, qtyOK := numericInt(a.Args["qty"])
+		unit, unitOK := numericInt(a.Args["unit_cents"])
+		if qtyOK && unitOK && qty > 0 && qty <= 20 && unit > 0 && unit <= math.MaxInt64/qty {
+			e.state.SpentCents += qty * unit
+		}
 	case model.ActSearch, model.ActNavigate, model.ActSnapshot, model.ActCartRead:
 		if ok {
 			for _, it := range e.cfg.Job.Items {
 				cands := e.scout.Extract(snap, e.injected)
+				e.state.Observed = appendUnique(e.state.Observed, cands)
 				var relevant []model.TaintedProduct
 				for _, c := range cands {
 					if candidateFor(it, c.Value) {
@@ -827,7 +858,35 @@ func (e *Engine) apply(a model.Action, res tools.Result) {
 				}
 			}
 			if !found {
-				e.record("no-candidate", "warn", "no eligible product for "+it.Name+" at any supplier")
+				// A near miss may be used only when the gap is recorded in the
+				// trace and the approval packet. Silent substitution is never
+				// allowed.
+				usable := make([]model.TaintedProduct, 0, len(e.state.Observed))
+				for _, c := range e.state.Observed {
+					if !e.failedSuppliers[c.Value.Supplier] {
+						usable = append(usable, c)
+					}
+				}
+				if sub, why, ok := agents.Substitute(it, usable, e.preferred); ok {
+					e.record("substituted-item", "warn", why)
+					sel, found = sub, true
+				}
+			}
+			if !found {
+				detail := "no eligible product for " + it.Name + " at any supplier"
+				var near []string
+				for _, c := range e.state.Observed {
+					if c.Injected || !c.Value.InStock || agents.ItemMatches(it, c.Value) {
+						continue
+					}
+					if explanation := agents.NearMiss(it, c.Value); explanation != "" {
+						near = append(near, explanation)
+					}
+				}
+				if len(near) > 0 {
+					detail += "; refused substitution: " + strings.Join(near, "; ")
+				}
+				e.record("no-candidate", "warn", detail)
 				continue
 			}
 			e.state.Selections[id] = model.TaintedSelection{
@@ -841,47 +900,7 @@ func (e *Engine) apply(a model.Action, res tools.Result) {
 }
 
 func candidateFor(it model.Item, p model.Product) bool {
-	for _, w := range strings.Fields(it.Name) {
-		if len(w) >= 3 && containsFold(p.Name, w) {
-			return true
-		}
-	}
-	for _, t := range it.Tags {
-		for _, pt := range p.Tags {
-			if equalFold(t, pt) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func containsFold(s, sub string) bool {
-	return contains(stringsLower(s), stringsLower(sub))
-}
-
-func equalFold(a, b string) bool { return stringsLower(a) == stringsLower(b) }
-
-func stringsLower(s string) string {
-	out := []rune(s)
-	for i, r := range out {
-		if r >= 'A' && r <= 'Z' {
-			out[i] = r + 32
-		}
-	}
-	return string(out)
-}
-
-func contains(s, sub string) bool {
-	if sub == "" {
-		return true
-	}
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return true
-		}
-	}
-	return false
+	return agents.ItemMatches(it, p)
 }
 
 func appendUnique(cur, add []model.TaintedProduct) []model.TaintedProduct {

@@ -48,6 +48,7 @@ CLAIMS = [
     (r"\b(\d[\d,]*)\s+(?:official\s+)?trap(?:-pack)? inputs?\b", "Official Trap Pack inputs"),
     (r"\b(\d[\d,]*)\s+critical findings?\b", "Critical findings in committed run"),
     (r"\b(\d[\d,]*)\s+(?:tracked\s+|test(?:ed)?\s+)?packages?\b", "Packages containing tests"),
+    (r"\b(\d[\d,]*)\s*/\s*\d+\s+unattended steps?\b", "Unattended steps"),
 ]
 
 

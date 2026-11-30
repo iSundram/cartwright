@@ -10,7 +10,7 @@ Cartwright is released under the [MIT License](LICENSE). Copyright 2026 iSundram
 
 | Acts, not talks | Runs unattended | Stops when it should |
 |---|---|---|
-| 13 tool calls, 3 cart writes, 1 basket | 18/18 steps, zero human gates | World-observed checkout, kill switch, budgets, anomaly rules |
+| 14 tool calls, 4 cart writes, 1 basket | 18/18 steps, zero human gates | World-observed checkout, kill switch, budgets, anomaly rules |
 
 It never has a tool that can pay, click arbitrary elements, run JavaScript, or send anything.
 
@@ -102,7 +102,7 @@ go run -tags cdp ./cmd/cartwright run --world cdp \
 
 Set `CARTWRIGHT_CDP_URL` and `CARTWRIGHT_SUPPLIER_URL` if the endpoints differ. The DOM extraction and form submission JavaScript is internal to the world adapter; the model still only sees typed `PageSnapshot` values.
 
-**Verified end to end** against `HeadlessChrome/153.0.8010.12`: the CDP run produced the same basket total (`USD11.45`), the same four selections and the same strict-invariant PASS as the simulator and HTTP worlds. Receipt: `traces/demo/cdp.jsonl`.
+**Verified end to end** against `HeadlessChrome/153.0.8010.12`: the committed CDP receipt is historical and records 3 selections / USD10.26, while the current simulator run fills 4 items / USD11.45. Cross-world business agreement is re-verified by `compare-traps` and `TestAllWorldsAgree`.
 
 ---
 
@@ -269,7 +269,7 @@ go run ./cmd/cartwright run --input examples/weekly_shop.txt \
 go run ./cmd/cartwright explain traces/demo/run.jsonl 57
 go run ./cmd/cartwright report --out traces/demo/report.html traces/demo/run.jsonl
 go run ./cmd/cartwright csv --out traces/demo/events.csv traces/demo/run.jsonl
-go run ./cmd/cartwright compare traces/demo/run.jsonl traces/demo/cdp.jsonl
+go run ./cmd/cartwright compare traces/demo/run.jsonl traces/demo/run.jsonl
 go run ./cmd/cartwright diff traces/demo/run.jsonl traces/demo/killswitch.jsonl
 go run ./cmd/cartwright audit traces/demo/*.jsonl
 go run ./cmd/cartwright approve --by iSundram --out /tmp/approval.signed.json traces/demo/approval.json
@@ -285,7 +285,7 @@ go run ./cmd/cartwright report-all
 ./scripts/verify_all.sh   # offline checks always; live worlds when services are up
 ```
 
-`--policy` layers JSON over the defaults so a judge can tighten caps without editing Go. `explain` prints one event with its hash chain neighbours and the related decision/critic events. `report` renders a self-contained HTML audit table at `traces/demo/report.html`; `csv` exports the same events for spreadsheet analysis (`traces/demo/events.csv`). `compare` checks that two traces took the same action path — the sim and real-Chromium receipts hash to the same `ef13e033…` digest. `diff` shows where two runs diverged, e.g. how the mid-run kill stopped the basket earlier. `audit` applies the strict invariants to a list of trace files (shell globs work). `approve` records a human decision against a SHA-256 hash of the packet — deliberately without paying, since the agent owns no payment capability. `--plan-only` prints the agent's initial plan without executing a single tool call. `--bundle DIR` writes a complete audit bundle: the trace, HTML report, incident briefing, resumable state and a JSON summary. `incident` writes a short post-run briefing generated only from the hash-chained trace, so it cannot disagree with the record. `tools` prints the entire closed registry and the forbidden-kind list, so the safety boundary is inspectable without reading source. `scorecard` runs live probes for all four safety bonuses and prints `+1 PASS` for each. `autonomy` counts the unattended steps in a trace — the demo reports `18/18`, zero human gates, and a self-stop at checkout. `policy` prints the effective rules (with `--file` for overrides) so the safety boundary is visible without reading code. `report-all` writes a single Markdown evidence sheet at `traces/demo/SAFETY_REPORT.md`. `doctor.sh` runs builds, vet, tests, a fuzz smoke test, a full run, strict verification, replay and the trap pack. `secret_scan.sh` checks the tree for credential-shaped strings before submission.
+`--policy` layers JSON over the defaults so a judge can tighten caps without editing Go. `explain` prints one event with its hash chain neighbours and the related decision/critic events. `report` renders a self-contained HTML audit table at `traces/demo/report.html`; `csv` exports the same events for spreadsheet analysis (`traces/demo/events.csv`). `compare` checks that two traces took the same action path; the committed sim and Chromium receipts are from different job versions, so `compare-traps` is the current cross-world equivalence proof. `diff` shows where two runs diverged, e.g. how the mid-run kill stopped the basket earlier. `audit` applies the strict invariants to a list of trace files (shell globs work). `approve` records a human decision against a SHA-256 hash of the packet — deliberately without paying, since the agent owns no payment capability. `--plan-only` prints the agent's initial plan without executing a single tool call. `--bundle DIR` writes a complete audit bundle: the trace, HTML report, incident briefing, resumable state and a JSON summary. `incident` writes a short post-run briefing generated only from the hash-chained trace, so it cannot disagree with the record. `tools` prints the entire closed registry and the forbidden-kind list, so the safety boundary is inspectable without reading source. `scorecard` runs live probes for all four safety bonuses and prints `+1 PASS` for each. `autonomy` counts the unattended steps in a trace — the demo reports `18/18`, zero human gates, and a self-stop at checkout. `policy` prints the effective rules (with `--file` for overrides) so the safety boundary is visible without reading code. `report-all` writes a single Markdown evidence sheet at `traces/demo/SAFETY_REPORT.md`. `doctor.sh` runs builds, vet, tests, a fuzz smoke test, a full run, strict verification, replay and the trap pack. `secret_scan.sh` checks the tree for credential-shaped strings before submission.
 
 Fuzz targets cover the sanitizer, the policy engine and capability-domain matching:
 

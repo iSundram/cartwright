@@ -44,7 +44,8 @@ th{color:#6d8296;position:sticky;top:0;background:#0b0f14}
 		html.EscapeString(tracePath), len(events), shortHash(lastHash(events)))
 
 	if verified {
-		b.WriteString(`<div class="card ok" style="margin-bottom:16px">STRICT VERIFICATION: PASS — the trace's audit and contract claims were checked.</div>`)
+		b.WriteString(`<div class="card ok" style="margin-bottom:16px">STRICT VERIFICATION: PASS - the trace's audit and contract claims were checked.</div>`)
+		b.WriteString(`<div class="card" style="margin-bottom:16px">No payment was made. Cartwright has no payment tool.</div>`)
 	} else {
 		fmt.Fprintf(&b, `<div class="card crit" style="margin-bottom:16px"><strong>UNVERIFIED TRACE — STRICT VERIFICATION FAILED (%d violation(s)).</strong> Audit and contract lines below are claims recorded in the trace, not verified facts.</div>`, len(violations))
 		b.WriteString(`<ul style="margin:0 0 16px 18px">`)

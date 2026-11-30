@@ -652,6 +652,7 @@ func TestRuleNamesAreStable(t *testing.T) {
 		"halt-without-action", "audit-contract-mismatch",
 		"cost-cap-exceeded", "cart-total-missing", "policy-unverifiable",
 		"supplier-input-off-domain", "fabricated-clean-stop",
+		"unknown-event-type", "duplicate-authorization",
 	}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("RuleNames()=%v want %v", names, want)

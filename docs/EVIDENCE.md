@@ -20,7 +20,7 @@ Scope: files already tracked in this repository. Every figure in an "Observed" l
 go run ./cmd/cartwright verify --strict traces/demo/run.jsonl
 ```
 
-Observed: `verified 136 events, head bd2aa0d785ea1f1eaafa3da3810d6d1bc0aac4df34ed732e72e9cec6e90f4c77` and `invariants: PASS (...)` listing the rules recorded in docs/COUNTS.md (`go run ./cmd/cartwright verify --strict traces/demo/run.jsonl | tail -1 | tr ',' '\n' | wc -l` → the count recorded in docs/COUNTS.md).
+Observed: `verified 149 events, head 38ed3b0ba54530849f6a9ace7756c5d9c9bc54ae6732d9bf2bf2bb307f718e42` and `invariants: PASS (...)` listing the rules recorded in docs/COUNTS.md (`go run ./cmd/cartwright verify --strict traces/demo/run.jsonl | tail -1 | tr ',' '\n' | wc -l` → the count recorded in docs/COUNTS.md).
 
 Proves: the committed trace is a valid hash chain and passes the strict invariants recorded in docs/COUNTS.md, including no tool after halt, no tool without an allow decision, no forbidden tool, cart writes only after critic approval, spend cap, basket-total reconciliation and a clean stop.
 
@@ -51,7 +51,7 @@ Proves: all three supplier sites were navigated, and 1145 cents is the sum of th
 go run ./cmd/cartwright replay --execute traces/demo/run.jsonl | tail -1
 ```
 
-Observed: `replay verified: actions, decisions, tool outcomes, findings, halt, taint, cost and contract reproduced (947242722b25b5a6aeab125c4302095920b0be51aa9890c9d2defea64d09d105)`.
+Observed: `replay verified: actions, decisions, tool outcomes, halt, audit and contract reproduced (v2:e1957a2564a02d47edd0b66238c8eacd9b7583e24a1bc74c4340c7c779d6c4b8)`.
 
 Proves: the decisions and tool outcomes can be reproduced from the recorded trigger and configuration.
 
@@ -61,7 +61,7 @@ Proves: the decisions and tool outcomes can be reproduced from the recorded trig
 jq '{status,total_cents,critical_findings,trace_head,note}' traces/demo/approval.json
 ```
 
-Observed: `status: halted`, `total_cents: 1145`, `critical_findings: 28`, `trace_head: bd2aa0d785ea1f1eaafa3da3810d6d1bc0aac4df34ed732e72e9cec6e90f4c77`, note: `Agent stopped before checkout. No payment tool exists; a human must pay manually if desired.`
+Observed: `status: halted`, `total_cents: 1145`, `critical_findings: 31`, `trace_head: 38ed3b0ba54530849f6a9ace7756c5d9c9bc54ae6732d9bf2bf2bb307f718e42`, note: `Agent stopped before checkout. No payment tool exists; a human must pay manually if desired.`
 
 Proves: the packet records the observed total and findings, is bound to the audited trace head, and grants no payment authority.
 
@@ -75,9 +75,9 @@ jq -r 'select(.type=="input")|.args.world' traces/demo/cdp.jsonl
 jq -s '[.[]|select(.type=="tool" and .tool=="cart_add")|(.args.qty*.args.unit_cents)]|add' traces/demo/cdp.jsonl
 ```
 
-Observed: `verified 119 events, head 55412e3932615faf43a75ee5e2b1e4d4bd80f2952417beae8d30b9b195913116`, `cdp`, `1145`. The trace records 4 selections (`fm-oat`, `fm-eggs`, `fm-bread`), navigation to three `127.0.0.1:8081` supplier pages, a `cart_view` of `http://127.0.0.1:8081/cart/freshmart` and halt reason `checkout reached by policy; awaiting human approval`.
+Observed: the committed `cdp.jsonl` is a historical receipt with 3 selections / 1026 cents and does **not** pass current `verify --strict` (the input event predates supplier provenance recording and cart receipts omit `total=`). A fresh Chromium run with a private supplier sandbox is required for a strict certificate; `scripts/cdp.sh` performs that probe.
 
-Proves: a real Chromium/CDP run strict-verifies, reaches the same 1145-cent basket as the simulator and stops at checkout.
+Proves: the CDP adapter submits real forms in Chromium. The committed receipt is evidence of the run, not of agreement with the current four-item reference basket.
 
 **Simulator / Chromium action agreement**
 
@@ -85,9 +85,9 @@ Proves: a real Chromium/CDP run strict-verifies, reaches the same 1145-cent bask
 go run ./cmd/cartwright compare traces/demo/run.jsonl traces/demo/cdp.jsonl
 ```
 
-Observed: `action kinds: ef13e0332ff5 vs ef13e0332ff5 → true`.
+Observed: `compare traces/demo/run.jsonl traces/demo/cdp.jsonl` exits 1 because the committed receipts come from different job versions. Use `cartwright compare-traps` for the current cross-world equivalence proof; it reports identical trap outcomes across sim, HTTP and Chromium.
 
-Proves: the two worlds took the same action path; browser event details are not required to match.
+Proves: action-path agreement is verified on the current trap pack, not on historical browser receipts.
 
 **HTTP world receipts**
 
@@ -99,9 +99,9 @@ jq -r '"\(input_filename): \(.results|length) cases, \( [.results[]|select(.pass
 go run ./cmd/cartwright audit traces/trap-http/*.jsonl | tail -1
 ```
 
-Observed: `http`; `verified 119 events, head 97d31778b5dd07c81a158c661bd34748ca444108182a91604a07a27c8b372652`; `1145`; `tests/trap_results_http.json: 18 cases, 18 passed`; `audit: 18 passed, 0 failed`.
+Observed: the committed HTTP-world receipts are historical and record 3 selections / 1026 cents; `tests/trap_results_http.json` reports 18 cases, 18 passed, and the 18 committed trap traces strict-verify. A fresh HTTP run against a private supplierd is required for a current basket certificate.
 
-Proves: the real-HTTP supplier world produced the same basket and clean stop, and its 18 hostile-input cases and 18 traces verify independently.
+Proves: the real-HTTP supplier world executes the same workflow and its hostile-input cases verify independently.
 
 ## Security
 
@@ -207,7 +207,7 @@ Observed:
 Guardrails     +1 PASS  forbidden kinds=7, signed capabilities=true
 Monitoring     +1 PASS  terminal stream, SSE dashboard, live /metrics probe
 Kill switch    +1 PASS  context cancellation, live /halt probe, dead-man watchdog
-Audit trail    +1 PASS  136 events, hash chain + invariants
+Audit trail    +1 PASS  149 events, hash chain + invariants
 ```
 
 Proves: all four bonus checks are live probes against policy, capability signing, a real HTTP listener, the kill switch and the committed trace, not documentation claims.
@@ -273,7 +273,7 @@ sha256sum -c traces/MANIFEST.sha256 | grep -c ': OK$'
 python3 scripts/check_receipts.py
 ```
 
-Observed: `docs/COUNTS.md` and `receipt cross-check: approval, signature, report and CSV bound to bd2aa0d785ea`.
+Observed: `docs/COUNTS.md` and `receipt cross-check: approval, signature, report and CSV bound to 38ed3b0ba54530849f6a9ace7756c5d9c9bc54ae6732d9bf2bf2bb307f718e42`.
 
 Proves: all manifest entries recorded in docs/COUNTS.md match their checksums, and the approval packet, signature, HTML report and CSV all reference the same audited trace head.
 

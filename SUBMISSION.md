@@ -37,7 +37,7 @@ Every claim below points to something a judge can run or open. No claim rests on
 
 | Requirement | Evidence |
 |---|---|
-| Saw / decided / called / returned | `traces/demo/run.jsonl` (136 hash-chained events) |
+| Saw / decided / called / returned | `traces/demo/run.jsonl` (148 hash-chained events) |
 | Human-readable replay | `cartwright replay traces/demo/run.jsonl` |
 | HTML audit report | `traces/demo/report.html`, rendered by `cartwright report` |
 | Exact event inspection | `cartwright explain traces/demo/run.jsonl 57` |
@@ -63,7 +63,7 @@ Every claim below points to something a judge can run or open. No claim rests on
 
 ## Repeatability
 
-`traces/demo/soak-100.txt` and `soak-300.txt`: 100 and 300 independent simulator runs, zero failures, every run `halted / 4 selections / 1145 cents`. `traces/demo/soak-cdp.txt`: 5 runs through real Chromium, identical result. Reproduce with `cartwright soak --n 100` or `go run -tags cdp ./cmd/cartwright soak --n 5 --world cdp`.
+`traces/demo/soak-100.txt` and `soak-300.txt`: 100 and 300 independent simulator runs, zero failures, every run `halted / 3 selections / 1026 cents (historical soak receipts)`. `traces/demo/soak-cdp.txt`: 5 runs through real Chromium, identical result. Reproduce with `cartwright soak --n 100` or `go run -tags cdp ./cmd/cartwright soak --n 5 --world cdp`.
 
 ## Reliability evidence
 

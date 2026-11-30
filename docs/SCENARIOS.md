@@ -21,7 +21,7 @@ go test ./... -count=1
 
 Observed output of the full check on this tree: every package `ok`, no failures.
 `go test ./... -count=1` completes in about 53–54 seconds in this environment;
-the scenario test itself takes about 4 seconds. The suite needs no network,
+the scenario test itself takes about 30 seconds, environment dependent. The suite needs no network,
 API keys, browser, fixtures on disk beyond what it writes to `t.TempDir()`, or
 external dependencies.
 

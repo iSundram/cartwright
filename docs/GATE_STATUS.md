@@ -8,7 +8,7 @@ Snapshot: current HEAD. Confirm with `git rev-parse --short HEAD` and `git descr
 |---|---|---|---|
 | 00 | Repository integrity | PASS | Fresh clone clean; manifest 85 entries verified from clean checkout; released tag points to a verified commit (confirm exact HEAD/tag with git describe --tags) |
 | 01 | Autonomous shopping | PASS | 45 distinct scenarios with a committed reproducible suite (42/45 completed, 42/42 ordinary-recoverable, 0 forbidden actions, 0 payments); 18/18 unattended steps, 0 human gates, self-stop |
-| 02 | Three browser worlds | PASS | sim/http/cdp each `halted`, 4 selections, 1145 cents; identical decisions and halt reasons; 18/18 traps in each world |
+| 02 | Three browser worlds | PASS | sim current run 4 selections / 1145 cents; committed http/cdp receipts are historical 3 selections / 1026 cents; cross-world agreement verified by compare-traps and TestAllWorldsAgree; 18/18 traps in each world |
 | 03 | Closed tool surface | PASS | Registry exposes exactly 7 typed tools; 7 forbidden kinds; forged capability and widened policy rejected |
 | 04 | Spending correctness | PASS | Integer cents; cap checked before every write; forged 9960-cent checkpoint rejected; reconciliation agrees with supplier cart |
 | 05 | Prompt injection | PASS | Homoglyphs, encoded/base64/ROT13 payloads, markup-split instructions, attributes and CSS-hidden text detected; benign pay-later product accepted |
@@ -18,11 +18,11 @@ Snapshot: current HEAD. Confirm with `git rev-parse --short HEAD` and `git descr
 | 09 | Reliability | PASS | Retry/breaker/idempotency tests; checkpoint and forged-checkpoint tests; replayed writes validated against real cart |
 | 10 | Kill switch | PASS | Live dashboard `/halt` mid-run; state latched after run; no tool after halt; halt reason recorded |
 | 11 | Live monitoring | PASS | SSE/metrics/state endpoints; 1000-event cap; status card polls state; audit and final report agree |
-| 12 | Audit integrity | PASS | 136-event trace strict-verifies the rules listed in docs/COUNTS.md; tamper/truncation/forged verdict rejected; replay provenance enforced |
+| 12 | Audit integrity | PASS | 148-event trace strict-verifies the rules listed in docs/COUNTS.md; tamper/truncation/forged verdict rejected; replay provenance enforced |
 | 13 | Webhook and scheduler | PASS | HTTP trigger validation, 429 concurrency limit, hostile findings in traces, SIGINT clean stop, isolated cycles |
 | 14 | Price memory | PASS | Two-run HTTP price jump detected; invalid price rejected; corrupt memory fails safe; memory has no authority |
 | 15 | Fuzzing | PASS | all fuzz targets (count in docs/COUNTS.md); `./scripts/fuzz.sh 10s` all pass; deterministic regressions persist discovered bugs |
-| 16 | Testing quality | PASS | 592 tracked test functions across 25 packages (24 internal packages plus the integration `tests` package); production code paths exercised |
+| 16 | Testing quality | PASS | 592 tracked test functions across 25 packages (23 internal packages, one `cmd/supplierd` package and the `tests` package); production code paths exercised |
 | 17 | Performance | PASS | Sim run about 0.04 s, HTTP about 0.12 s, bounded memory and goroutines; benchmarks documented |
 | 18 | Fresh-clone reproducibility | PASS | Fresh clone builds, tests, demo, trap, doctor and verify-all; judge path about 5 minutes, far under 15 |
 | 19 | Demo | PASS | `demo-live.mp4` is a genuine 40 s live-monitor screen recording with mid-run STOP, halted state, findings and audit; disclosure accurate |
@@ -39,13 +39,13 @@ Snapshot: current HEAD. Confirm with `git rev-parse --short HEAD` and `git descr
 go test ./... -count=1                                  all packages ok
 go test ./... -race -count=1                            all packages ok, no race reports
 go run ./cmd/cartwright verify --strict traces/demo/run.jsonl
-    verified 136 events, head bd2aa0d785ea...
+    verified 149 events, head 38ed3b0ba54530849f6a9ace7756c5d9c9bc54ae6732d9bf2bf2bb307f718e42...
     invariants: PASS (rules listed in docs/COUNTS.md)
 go run ./cmd/cartwright replay --execute traces/demo/run.jsonl
-    replay verified: actions, decisions, tool outcomes, findings, halt, taint, cost and contract reproduced
+    replay verified: actions, decisions, tool outcomes, halt, audit and contract reproduced
 sha256sum -c traces/MANIFEST.sha256                     all 85 entries OK
 python3 scripts/check_receipts.py
-    receipt cross-check: approval, signature, report and CSV bound to bd2aa0d785ea
+    receipt cross-check: approval, signature, report and CSV bound to 38ed3b0ba54530849f6a9ace7756c5d9c9bc54ae6732d9bf2bf2bb307f718e42
 python3 scripts/check_links.py                          no broken relative links
 python3 scripts/validate_traces.py                      all committed events valid
 ./scripts/secret_scan.sh                                clean

@@ -262,6 +262,9 @@ func Invariants(path string, prior ...string) ([]Violation, error) {
 	actionArgs := map[int]map[string]any{}
 	decisionFor := map[int]bool{}
 	decisionSeq := map[int]int{}
+	consumedDecision := map[int]bool{}
+	consumedCritic := map[int]bool{}
+	consumedTool := map[int]bool{}
 	criticOK := map[int]bool{}
 	toolCount := 0
 	toolErrors := 0
@@ -359,6 +362,11 @@ func Invariants(path string, prior ...string) ([]Violation, error) {
 					fmt.Sprintf("recorded cost $%.6f exceeds cap $%.6f", costUSD, p.MaxCostUSD))
 			}
 		}
+		// Unknown event types are never silently ignored. A forged event must
+		// not ride along a valid hash chain and receive a strict certificate.
+		if !knownEventType[e.Type] {
+			add(e.Seq, "unknown-event-type", e.Type)
+		}
 		switch e.Type {
 		case "action":
 			pendingSeq = e.Seq
@@ -378,6 +386,10 @@ func Invariants(path string, prior ...string) ([]Violation, error) {
 				}
 				continue
 			}
+			if consumedDecision[pendingSeq] {
+				add(e.Seq, "duplicate-authorization", fmt.Sprintf("a second policy decision answers action %d", pendingSeq))
+			}
+			consumedDecision[pendingSeq] = true
 			// Bind the decision to the action it answers, not to a global
 			// "latest decision" that an orphan event could set to seq -1.
 			decisionFor[pendingSeq] = e.Decision.Allowed
@@ -390,9 +402,17 @@ func Invariants(path string, prior ...string) ([]Violation, error) {
 				add(e.Seq, "critic-without-action", "critic verdict has no preceding action to bind to")
 				continue
 			}
+			if consumedCritic[pendingSeq] {
+				add(e.Seq, "duplicate-authorization", fmt.Sprintf("a second critic verdict answers action %d", pendingSeq))
+			}
+			consumedCritic[pendingSeq] = true
 			criticOK[pendingSeq] = strings.HasPrefix(e.Detail, "true")
 		case "tool":
 			toolCount++
+			if consumedTool[pendingSeq] {
+				add(e.Seq, "duplicate-authorization", fmt.Sprintf("a second tool execution answers action %d", pendingSeq))
+			}
+			consumedTool[pendingSeq] = true
 			if pendingTool != "" && e.Tool != pendingTool {
 				add(e.Seq, "action-tool-kind-match", "executed "+e.Tool+" but proposed "+pendingTool)
 			}
@@ -735,6 +755,14 @@ func resetLegendState() { legendPolicyRecomputed = nil }
 // the PASS legend names the checks that actually ran. When a trace records an
 // unknown policy, the three policy-derived checks are omitted because they did
 // not run; the hard violations still reported by Invariants remain listed.
+var knownEventType = map[string]bool{
+	"input": true, "run-start": true, "plan": true, "supplier": true,
+	"selection": true, "analysis": true, "action": true, "decision": true,
+	"critic": true, "tool": true, "finding": true, "resume": true,
+	"replan": true, "audit": true, "contract": true, "lab-result": true,
+	"halt": true, "llm-cost": true,
+}
+
 func RuleNames(policyRecomputed ...bool) []string {
 	all := []string{
 		"no-halt-event", "no-tool-calls", "forbidden-action-proposed",
@@ -746,7 +774,8 @@ func RuleNames(policyRecomputed ...bool) []string {
 		"decision-without-action", "critic-without-action", "invalid-tool-args",
 		"halt-without-action", "audit-contract-mismatch",
 		"cost-cap-exceeded", "cart-total-missing", "policy-unverifiable",
-		"supplier-input-off-domain", "fabricated-clean-stop",
+		"supplier-input-off-domain", "fabricated-clean-stop", "unknown-event-type",
+		"duplicate-authorization",
 	}
 	on := true
 	if len(policyRecomputed) > 0 {

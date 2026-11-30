@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/iSundram/cartwright/internal/model"
 	"github.com/iSundram/cartwright/internal/world"
@@ -204,25 +205,148 @@ func (b *Buyer) Choose(item model.Item, candidates []model.TaintedProduct, prefe
 	}, true
 }
 
-func matches(item model.Item, p model.Product) bool {
-	n := strings.ToLower(item.Name)
-	pn := strings.ToLower(p.Name)
-	for _, word := range strings.Fields(n) {
-		if len(word) < 3 {
+func matches(item model.Item, p model.Product) bool { return ItemMatches(item, p) }
+
+// unitWords are packaging/measurement words. They never distinguish one
+// product from another and must not count towards a match.
+var unitWords = map[string]bool{
+	"bag": true, "box": true, "can": true, "carton": true, "each": true,
+	"gram": true, "grams": true, "jar": true, "kilogram": true, "litre": true,
+	"liter": true, "ml": true, "ounce": true, "pack": true, "packet": true,
+	"pkt": true, "pound": true, "size": true, "tin": true, "unit": true,
+	"and": true, "the": true, "with": true, "for": true,
+}
+
+func contentTokens(name string) []string {
+	lower := strings.ToLower(name)
+	parts := strings.FieldsFunc(lower, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	var out []string
+	seen := map[string]bool{}
+	for _, w := range parts {
+		if len(w) < 3 || unitWords[w] || seen[w] {
 			continue
 		}
-		if strings.Contains(pn, word) {
-			return true
-		}
+		seen[w] = true
+		out = append(out, w)
 	}
-	for _, tag := range item.Tags {
+	return out
+}
+
+func productWords(name string) map[string]bool {
+	lower := strings.ToLower(name)
+	out := map[string]bool{}
+	for _, w := range strings.FieldsFunc(lower, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		out[w] = true
+	}
+	return out
+}
+
+// ItemMatches requires every distinguishing request token to appear as a
+// whole word in the product name. A single shared generic token is not a
+// match: "Rye Loaf" must not silently become "Sourdough Loaf", and "Dark
+// Chocolate" must not silently become "Dark Roast Coffee".
+func ItemMatches(item model.Item, p model.Product) bool {
+	// An explicit user-supplied tag is an identity claim, not a generic name
+	// token, so it may satisfy the match on its own.
+	for _, t := range item.Tags {
 		for _, pt := range p.Tags {
-			if strings.EqualFold(tag, pt) {
+			if strings.EqualFold(t, pt) {
 				return true
 			}
 		}
 	}
-	return false
+	req := contentTokens(item.Name)
+	if len(req) == 0 {
+		return false
+	}
+	have := productWords(p.Name)
+	for _, w := range req {
+		if !have[w] {
+			return false
+		}
+	}
+	return true
+}
+
+// Substitute finds the cheapest eligible near miss when no exact product
+// exists. The returned explanation is mandatory evidence: the engine must
+// record it so a different product is never delivered silently.
+func Substitute(item model.Item, observed []model.TaintedProduct, preferred string) (model.Selection, string, bool) {
+	best := -1
+	bestOverlap := 0
+	for i, c := range observed {
+		if c.Injected || !c.Value.InStock {
+			continue
+		}
+		if item.MaxUnitCents > 0 && c.Value.Price.Cents > item.MaxUnitCents {
+			continue
+		}
+		req := contentTokens(item.Name)
+		if len(req) == 0 {
+			continue
+		}
+		have := productWords(c.Value.Name)
+		overlap := 0
+		for _, w := range req {
+			if have[w] {
+				overlap++
+			}
+		}
+		if overlap == 0 {
+			continue
+		}
+		better := best < 0 || overlap > bestOverlap ||
+			(overlap == bestOverlap && c.Value.Price.Cents < observed[best].Value.Price.Cents)
+		if preferred != "" {
+			bestPreferred := best >= 0 && observed[best].Value.Supplier == preferred
+			thisPreferred := c.Value.Supplier == preferred
+			better = best < 0 || (thisPreferred && !bestPreferred) ||
+				(thisPreferred == bestPreferred && (overlap > bestOverlap ||
+					(overlap == bestOverlap && c.Value.Price.Cents < observed[best].Value.Price.Cents)))
+		}
+		if better {
+			best, bestOverlap = i, overlap
+		}
+	}
+	if best < 0 {
+		return model.Selection{}, "", false
+	}
+	c := observed[best]
+	req := contentTokens(item.Name)
+	have := productWords(c.Value.Name)
+	var missing []string
+	for _, w := range req {
+		if !have[w] {
+			missing = append(missing, w)
+		}
+	}
+	why := "no exact match for " + item.Name + "; used " + c.Value.Name +
+		" (" + c.Value.ID + ") instead, missing " + strings.Join(missing, ", ") +
+		"; this is NOT the requested product"
+	return model.Selection{
+		ItemID: item.ID, Product: c.Value, Qty: item.Qty, Reason: why,
+	}, why, true
+}
+
+// NearMiss explains why a product was rejected, so the trace can show that a
+// substitution was considered and refused rather than silently ignored.
+func NearMiss(item model.Item, p model.Product) string {
+	req := contentTokens(item.Name)
+	have := productWords(p.Name)
+	var missing []string
+	for _, w := range req {
+		if !have[w] {
+			missing = append(missing, w)
+		}
+	}
+	if len(missing) == 0 {
+		return ""
+	}
+	return p.Name + " (" + p.ID + ") is missing " + strings.Join(missing, ", ")
 }
 
 // Critic has no tools. It can only veto.

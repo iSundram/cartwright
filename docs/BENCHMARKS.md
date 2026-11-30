@@ -1,22 +1,22 @@
 # Benchmarks
 
-Measured on the build host (linux/arm64, Go 1.25.4) on the current tree with the host quiet. Values are the median of five runs (`-count=5`), each with a 1 s benchmark window (`-benchtime 1s`). Reproduce with:
+Measured on the build host (linux/arm64, Go 1.25.4) with `-benchtime 1s -count=3` and the median reported. Reproduce with:
 
 ```bash
-go test ./tests -run '^$' -bench . -benchtime 1s -count=5
+go test ./tests -run '^$' -bench . -benchtime 1s -count=3
 ```
 
 | Function | Median ns/op | Allocs/op | Notes |
 |---|---:|---:|---|
-| `taint.Scrub` on a hostile product description | 401,985 ns/op (~402 µs) | 123 | Regex scans plus decoding and normalisation for homoglyphs, encoded payloads, attributes and CSS-hidden text; runs per product per snapshot |
-| `policy.Evaluate` on a `cart_add` | 867 ns/op (~0.87 µs) | 4 | Integer-cent projections, no allocations from maps |
+| `taint.Scrub` on a hostile product description | 1,811,727 ns/op (~1.8 ms) | 1314 | Regex scans plus decoding, homoglyph and entity normalisation for every observation. Input is bounded to 64 KiB before scanning. |
+| `policy.Evaluate` on a `cart_add` | 774 ns/op (~0.77 µs) | 4 | Integer-cent projections against a run-wide spend accumulator, no map allocations. |
 
-The five `BenchmarkScrub` samples were 421,925 / 410,525 / 401,674 / 401,985 / 400,475 ns/op, and the five `BenchmarkPolicyEvaluate` samples were 890.9 / 863.9 / 854.5 / 867.4 / 918.8 ns/op (allocs/op stayed at 123 and 4 respectively). Earlier figures taken under heavier load (~403–412 µs and ~0.85–0.89 µs) agree with these medians to within run-to-run noise; the quiet-host remeasurement confirms them rather than replacing them with materially different values.
+The three `BenchmarkScrub` samples were 1,811,727 / 1,789,943 / 1,831,152 ns/op; the three `BenchmarkPolicyEvaluate` samples were 785.2 / 769.3 / 774.1 ns/op. Allocations stayed at 1314 and 4 respectively. Earlier numbers in this file (~402 µs / 123 allocs) were taken before the nested-encoding decoder and the 64 KiB work bound were added; they are not the current cost.
 
-A full unattended browser run completes in roughly 5 ms in the simulator, ~80 ms through the HTTP sandbox and ~1.3 s through real Chromium (the CDP run includes 16 page loads and form submissions).
+A full unattended run completes in roughly 1 to 2 seconds in the simulator. HTTP and real Chromium runs are slower and depend on the local supplier sandbox; measure them with `scripts/cdp.sh` rather than quoting a fixed number.
 
-Cross-world agreement test (`go test -tags cdp ./tests -run TestAllWorldsAgree`): simulator, HTTP sandbox and real Chromium select the same three products (`fm-oat`, `fm-eggs`, `fm-bread`) for the same basket total (`USD11.45`).
+Cross-world agreement is exercised by `TestAllWorldsAgree` against the simulator, HTTP sandbox and a real Chromium instance. The committed world receipts are historical and must not be cited as equal action paths; use `compare-traps` for the current trap-level equivalence proof.
 
 ## Why the numbers matter
 
-The safety checks are not the expensive part of the system. A hostile description costs about 0.4 ms to scrub and a policy decision costs under 1 µs. There is no plausible performance excuse to skip them.
+The safety checks are bounded and cheap enough per decision to run every time. Scrubbing is the expensive step, which is why hostile input is capped at 64 KiB before scanning; a policy decision stays below one microsecond, so there is no performance excuse to skip it.

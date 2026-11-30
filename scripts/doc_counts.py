@@ -84,6 +84,16 @@ def test_packages():
     return len(dirs)
 
 
+def unattended_steps():
+    result = subprocess.run(
+        ["go", "run", "./cmd/cartwright", "autonomy", "traces/demo/run.jsonl"],
+        cwd=root, capture_output=True, text=True)
+    for line in result.stdout.splitlines():
+        if line.startswith("unattended steps:"):
+            return int(line.split()[2].split("/")[0])
+    return 0
+
+
 def render():
     counts = [
         ("Test functions", count_decls(r"^func Test[A-Za-z0-9_]+\(")),
@@ -95,6 +105,7 @@ def render():
         ("Official Trap Pack inputs", official_inputs()),
         ("Critical findings in committed run", critical_findings()),
         ("Packages containing tests", test_packages()),
+        ("Unattended steps", unattended_steps()),
         ("Release version", version()),
     ]
     lines = [
@@ -114,7 +125,8 @@ def render():
         "| Official Trap Pack inputs | %d | `tests/trap-pack/traps/*/*` |" % counts[6][1],
         "| Critical findings in committed run | %d | `traces/demo/approval.json` |" % counts[7][1],
         "| Packages containing tests | %d | directories with tracked `*_test.go` |" % counts[8][1],
-        "| Release version | %s | `appVersion` in `cmd/cartwright/main.go` |" % counts[9][1],
+        "| Unattended steps | %d | `cartwright autonomy traces/demo/run.jsonl` |" % counts[9][1],
+        "| Release version | %s | `appVersion` in `cmd/cartwright/main.go` |" % counts[10][1],
         "",
         "Reproduce: `python3 scripts/doc_counts.py --check`.",
     ]

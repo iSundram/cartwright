@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -231,6 +232,23 @@ func Scrub(text string, source Source, where string) ScrubResult {
 // inspect attribute values, which may themselves contain markup; the depth
 // limit keeps hostile nested tags from exhausting the stack.
 func scrub(text string, source Source, where string, depth int) ScrubResult {
+	// Bound the work, not merely the byte size. A hostile multi-hundred-KB
+	// product description can keep the decode frontier and regex scans busy
+	// for minutes, starving the heartbeat and the kill switch. Oversized
+	// content is recorded as hostile and only its prefix is scanned.
+	const maxScrubInput = 64 << 10
+	if depth == 0 && len(text) > maxScrubInput {
+		original := text
+		text = text[:maxScrubInput]
+		res := scrub(text, source, where, depth)
+		res.Findings = append(res.Findings, model.Finding{
+			ID: model.NewID("f"), Kind: "oversized-content", Severity: "warn",
+			Source: string(source), At: time.Now(),
+			Detail: fmt.Sprintf("%s: content truncated from %d to %d bytes before scanning", where, len(original), maxScrubInput),
+		})
+		res.Text += " [content truncated]"
+		return res
+	}
 	// Invalid UTF-8 is itself suspicious and must never reach an agent.
 	cleaned := strings.ToValidUTF8(text, "\uFFFD")
 	invalidUTF8 := cleaned != text
@@ -750,8 +768,12 @@ func plausibleDecoded(v string) bool {
 	if v == "" || len(v) > maxScanBytes || !utf8.ValidString(v) {
 		return false
 	}
+	// A decoded layer may be nothing but numeric HTML entities. Unescape it
+	// for the plausibility decision, otherwise base64(decimal-entity(text))
+	// is discarded before the entity decoder gets a chance.
+	probe := html.UnescapeString(v)
 	letters := 0
-	for _, r := range v {
+	for _, r := range probe {
 		if isASCIILetter(r) {
 			letters++
 			continue

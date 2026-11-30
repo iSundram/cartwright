@@ -182,10 +182,15 @@ func (p Policy) Evaluate(a model.Action, s *model.RunState, toolCalls int, costU
 		}
 		// Checked arithmetic: a malicious price or quantity must never wrap
 		// an int64 and slip under the cap.
-		if unit > math.MaxInt64/int64(qty) || s.Snapshot.Cart.Total.Cents > math.MaxInt64-unit*int64(qty) {
+		// The run-wide spend, not one supplier's cart, is the cap base.
+		base := s.SpentCents
+		if s.Snapshot.Cart.Total.Cents > base {
+			base = s.Snapshot.Cart.Total.Cents
+		}
+		if unit > math.MaxInt64/int64(qty) || base > math.MaxInt64-unit*int64(qty) {
 			return deny("total-cap", "projected total overflows")
 		}
-		projected := s.Snapshot.Cart.Total.Cents + unit*int64(qty)
+		projected := base + unit*int64(qty)
 		if projected > p.MaxTotalCents {
 			return deny("total-cap", fmt.Sprintf("projected total %d exceeds cap %d", projected, p.MaxTotalCents))
 		}

@@ -588,9 +588,12 @@ func replayExecute(path string) error {
 // example run-start) must never substitute a different trigger, world or
 // policy when re-executing a receipt.
 type replayProvenance struct {
-	path   string
-	world  string
-	policy string
+	path    string
+	world   string
+	policy  string
+	planner string
+	version string
+	mode    string
 }
 
 func replayInputProvenance(events []trace.Event) (replayProvenance, error) {
@@ -610,12 +613,33 @@ func replayInputProvenance(events []trace.Event) (replayProvenance, error) {
 		if h, ok := e.Args["policy_hash"].(string); ok && h != "" {
 			prov.policy = h
 		}
+		if p, ok := e.Args["planner"].(string); ok && p != "" {
+			prov.planner = p
+		}
+		if v, ok := e.Args["version"].(string); ok && v != "" {
+			prov.version = v
+		}
+		if m, ok := e.Args["mode"].(string); ok && m != "" {
+			prov.mode = m
+		}
 	}
 	if count != 1 {
 		return prov, fmt.Errorf("replay requires exactly one input event for provenance; trace has %d", count)
 	}
 	if prov.path == "" {
 		return prov, fmt.Errorf("trace has no input path; cannot re-execute")
+	}
+	// replay --execute always re-runs the deterministic planner at the current
+	// build. It must not certify a run recorded with a different planner,
+	// version or execution mode.
+	if prov.planner != "" && prov.planner != "deterministic@cartwright" {
+		return prov, fmt.Errorf("trace used planner %s; replay --execute only reconstructs the deterministic planner", prov.planner)
+	}
+	if prov.version != "" && prov.version != appVersion {
+		return prov, fmt.Errorf("trace was recorded by %s; replay --execute runs %s", prov.version, appVersion)
+	}
+	if prov.mode != "" && prov.mode != "live" {
+		return prov, fmt.Errorf("trace mode %q is not a live run; replay cannot certify it", prov.mode)
 	}
 	return prov, nil
 }
@@ -1868,9 +1892,16 @@ func labCmd(ctx context.Context, args []string) error {
 		defer runSwitch.Halt("run ended", "lab")
 		bus.SetSwitch(runSwitch)
 		defer bus.SetSwitch(sw)
+		bus.SetRunStatus("running")
 		bounded, cancel := context.WithTimeout(runCtx2, 60*time.Second)
 		defer cancel()
-		return labRun(bounded, bus, runSwitch, trigger, worldKind)
+		err := labRun(bounded, bus, runSwitch, trigger, worldKind)
+		if err != nil {
+			bus.SetRunStatus("failed")
+		} else {
+			bus.SetRunStatus("completed")
+		}
+		return err
 	})
 	bus.Publish(monitor.Event{Kind: "info", Agent: "lab", Text: "lab ready — choose a trigger and press RUN AGENT"})
 	fmt.Println("lab:", "http://"+normalise(*addr))

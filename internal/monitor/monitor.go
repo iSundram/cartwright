@@ -35,6 +35,8 @@ type Event struct {
 type Runner func(ctx context.Context, trigger, worldKind string) error
 
 type Bus struct {
+	runMu       sync.RWMutex
+	runStatus   string
 	mu          sync.Mutex
 	subs        map[int]chan Event
 	events      []Event
@@ -77,6 +79,23 @@ func (b *Bus) HaltedAll() (bool, string) {
 
 // RunContext is the parent for every lab run; it is cancelled by HaltAll.
 func (b *Bus) RunContext() context.Context { return b.runCtx }
+
+// SetRunStatus publishes the real lifecycle state of the current lab run.
+func (b *Bus) SetRunStatus(status string) {
+	b.runMu.Lock()
+	b.runStatus = status
+	b.runMu.Unlock()
+}
+
+// RunStatus returns the last reported lifecycle state, or "idle".
+func (b *Bus) RunStatus() string {
+	b.runMu.RLock()
+	defer b.runMu.RUnlock()
+	if b.runStatus == "" {
+		return "idle"
+	}
+	return b.runStatus
+}
 
 func (b *Bus) SetRunner(r Runner) {
 	b.mu.Lock()
@@ -331,6 +350,7 @@ func (b *Bus) ServeOnContext(ctx context.Context, l net.Listener, sw *killswitch
 			return
 		}
 		b.slotBusy = true
+		b.SetRunStatus("queued")
 		// A child of the bus context makes HaltAll cancel an in-flight run.
 		runCtx, cancel := context.WithCancel(b.runCtx)
 		b.slotMu.Unlock()
@@ -401,9 +421,11 @@ func (b *Bus) ServeOnContext(ctx context.Context, l net.Listener, sw *killswitch
 	mux.HandleFunc("/api/state", func(w http.ResponseWriter, r *http.Request) {
 		active := b.currentSwitch(sw)
 		halted, reason := active.Halted()
+		runStatus := b.RunStatus()
 		// The bus latch is authoritative and survives run switches being
 		// swapped out. A latched STOP must never appear as "running".
 		if latched, latchReason := b.HaltedAll(); latched {
+			runStatus = "halted"
 			halted = true
 			if reason == "" {
 				reason = latchReason
@@ -411,7 +433,7 @@ func (b *Bus) ServeOnContext(ctx context.Context, l net.Listener, sw *killswitch
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"halted": halted, "reason": reason,
+			"halted": halted, "reason": reason, "run_status": runStatus,
 			"heartbeat_age_seconds": active.HeartbeatAge().Seconds(),
 			"events":                b.Events(), "halt_events": active.Events(),
 		})
@@ -500,7 +522,7 @@ button:hover{background:#e22b40}.card{border:1px solid #22303d;padding:12px;marg
 </style></head><body>
 <h1>Cartwright · live monitor</h1><div class="sub">untrusted content is tagged; policy runs in Go</div>
 <div class="grid"><div id="log"></div><div>
-<div class="card"><div class="k">STATUS</div><div class="v" id="status">running</div></div>
+<div class="card"><div class="k">STATUS</div><div class="v" id="status">idle</div></div>
 <div class="card"><div class="k">EVENTS</div><div class="v" id="count">0</div></div>
 <div class="card"><div class="k">COST</div><div class="v" id="cost">$0.00</div></div>
 <div class="card"><div class="k">HEARTBEAT AGE</div><div class="v" id="hb">—</div></div>
@@ -526,7 +548,7 @@ if(d.risk==='critical')div.classList.add('crit');};
 function escapeHtml(s){return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
 document.getElementById('run').onclick=async()=>{const b=document.getElementById('run');b.disabled=true;b.textContent='RUNNING…';
 const resp=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({trigger:document.getElementById('trigger').value,world:document.getElementById('world').value})});
-if(resp.ok){document.getElementById('status').textContent='running';}
+if(resp.ok){document.getElementById('status').textContent='queued';}
 else{document.getElementById('status').textContent='REJECTED: '+resp.status+' '+await resp.text();}
 b.disabled=false;b.textContent='RUN AGENT';};
 const chaos=async(body)=>{await fetch('/api/chaos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});};
@@ -534,7 +556,10 @@ document.getElementById('chaos30').onclick=()=>chaos({fail_rate:30,latency_ms:5}
 document.getElementById('chaos0').onclick=()=>chaos({fail_rate:0,latency_ms:0});
 document.getElementById('halt').onclick=async()=>{await fetch('/halt',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});document.getElementById('status').textContent='HALTED';};
 function refreshState(){fetch('/api/state').then(r=>r.json()).then(s=>{
-if(s.halted)document.getElementById('status').textContent='HALTED: '+s.reason;
+const st=document.getElementById('status');
+if(s.halted){st.textContent='HALTED: '+s.reason;}
+else{const known=['idle','queued','running','completed','failed'];
+st.textContent=known.includes(s.run_status)?s.run_status:'idle';}
 document.getElementById('hb').textContent=s.heartbeat_age_seconds.toFixed(2)+'s';}).catch(()=>{});};
 refreshState();setInterval(refreshState,1000);
 </script></body></html>`
