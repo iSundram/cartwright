@@ -1,0 +1,7 @@
+{
+  "generated_at": "2026-11-30T11:24:40.027895+00:00",
+  "command": "go test ./tests -run TestSelfHealing|TestAnomaly|TestHTTPWorldBreaker|TestAllWorldsAgree -count=1 -v",
+  "exit_code": 0,
+  "stdout": "=== RUN   TestAnomalyRules\n=== RUN   TestAnomalyRules/clean\n=== RUN   TestAnomalyRules/off-domain\n=== RUN   TestAnomalyRules/tool_failures\n=== RUN   TestAnomalyRules/churn\n--- PASS: TestAnomalyRules (0.00s)\n    --- PASS: TestAnomalyRules/clean (0.00s)\n    --- PASS: TestAnomalyRules/off-domain (0.00s)\n    --- PASS: TestAnomalyRules/tool_failures (0.00s)\n    --- PASS: TestAnomalyRules/churn (0.00s)\n=== RUN   TestSelfHealingReplanAfterFailedWrite\n--- PASS: TestSelfHealingReplanAfterFailedWrite (0.14s)\n=== RUN   TestAnomalyHaltsAfterRepeatedFailures\n--- PASS: TestAnomalyHaltsAfterRepeatedFailures (0.07s)\nPASS\nok  \tgithub.com/iSundram/cartwright/tests\t0.224s\n",
+  "stderr": ""
+}

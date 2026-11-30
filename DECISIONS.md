@@ -280,7 +280,7 @@ Evidence: `python3 scripts/doc_counts.py --check` prints `doc counts: up to date
 
 Context: one gate depends on Docker, which is unavailable in this environment.
 
-Decision: `docs/GATE_STATUS.md` classifies every gate as PASS, FAIL, BLOCKED or NOT_TESTED. Gate 21 is BLOCKED for container runtime execution while its static Dockerfile and Compose review is PASS. CI and `make verify-all` are green.
+Decision: `docs/GATE_STATUS.md` classifies every gate as PASS, FAIL, BLOCKED or NOT_TESTED. Gate 21 was verified with a live Docker runtime: image build, default CMD, three compose services and a monitor/kill-switch probe all passed; test containers and images were removed. CI and `make verify-all` are green.
 
 Rationale: the goal forbids silent conversion of a blocker to PASS. A precise blocker with evidence is more trustworthy than an optimistic claim.
 
@@ -400,5 +400,5 @@ Evidence: the `Response to the senior review` and `Known gaps carried forward` s
 - The default planner is deterministic; the LLM path is optional and needs an endpoint.
 - Ambiguous items are reported and skipped, not resolved by asking a human.
 - The run stops before payment by design, so the human still buys.
-- Gate 21 runtime verification of Docker Compose is BLOCKED in the development environment; static review and CI pass.
+- Gate 21 runtime verification of Docker Compose passed with a locally installed Docker 29.1.3 / Compose v5.8.1; host-port collisions were handled with a scratch compose copy and all artifacts removed.
 - A coherent attacker who can rewrite the chain and recompute every hash can still fabricate a trace; semantic verification catches classic forgeries but cannot prove physical truth.

@@ -18,18 +18,18 @@ Snapshot: current HEAD. Confirm with `git rev-parse --short HEAD` and `git descr
 | 09 | Reliability | PASS | Retry/breaker/idempotency tests; checkpoint and forged-checkpoint tests; replayed writes validated against real cart |
 | 10 | Kill switch | PASS | Live dashboard `/halt` mid-run; state latched after run; no tool after halt; halt reason recorded |
 | 11 | Live monitoring | PASS | SSE/metrics/state endpoints; 1000-event cap; status card polls state; audit and final report agree |
-| 12 | Audit integrity | PASS | 148-event trace strict-verifies the rules listed in docs/COUNTS.md; tamper/truncation/forged verdict rejected; replay provenance enforced |
+| 12 | Audit integrity | PASS | 149-event trace strict-verifies the rules listed in docs/COUNTS.md; tamper/truncation/forged verdict rejected; replay provenance enforced |
 | 13 | Webhook and scheduler | PASS | HTTP trigger validation, 429 concurrency limit, hostile findings in traces, SIGINT clean stop, isolated cycles |
 | 14 | Price memory | PASS | Two-run HTTP price jump detected; invalid price rejected; corrupt memory fails safe; memory has no authority |
 | 15 | Fuzzing | PASS | all fuzz targets (count in docs/COUNTS.md); `./scripts/fuzz.sh 10s` all pass; deterministic regressions persist discovered bugs |
-| 16 | Testing quality | PASS | 592 tracked test functions across 25 packages (23 internal packages, one `cmd/supplierd` package and the `tests` package); production code paths exercised |
+| 16 | Testing quality | PASS | Test function and package counts are generated in `docs/COUNTS.md`; production code paths exercised; every confirmed bug has a regression test |
 | 17 | Performance | PASS | Sim run about 0.04 s, HTTP about 0.12 s, bounded memory and goroutines; benchmarks documented |
 | 18 | Fresh-clone reproducibility | PASS | Fresh clone builds, tests, demo, trap, doctor and verify-all; judge path about 5 minutes, far under 15 |
 | 19 | Demo | PASS | `demo-live.mp4` is a genuine 40 s live-monitor screen recording with mid-run STOP, halted state, findings and audit; disclosure accurate |
 | 20 | Documentation consistency | PASS | Link/schema/identity checks pass; tracked counts generated in `docs/COUNTS.md` and checked by `scripts/doc_counts.py --check` |
 | 21 | Container and CI | PASS | `docker build` succeeded (21 steps); default image CMD and `cartwright version` run as non-root; compose `cartwright` (4 selections / USD11.45), `trap` (18/18) and `demo-live` (HTTP world + monitor) services exited 0; a `lab` container served `/`, `/api/state` (`run_status`), `/metrics`, latched `/halt` and returned 409 to a post-halt run. CI green on main and tag |
 | 22 | Submission and license | PASS | Public repository, MIT, T4 metadata, no secrets; releases published at verified tags; confirm HEAD/tag alignment with `git describe --tags` |
-| 23 | Independent judge simulation | PASS | Six skeptical evaluators (autonomy, browser, security, reliability, audit, submission) all returned PASS |
+| 23 | Independent judge simulation | PASS | Repeated skeptical review waves across the gate areas; confirmed defects fixed with regressions; two final independent re-reviews returned 5/5 PASS each; critical issues addressed |
 | 24 | Four safety bonuses | PASS | Guardrails, live monitoring, kill switch and audit trail each pass live execution plus bypass attempts |
 | 25 | Competitive differentiation | PASS | All 12 listed differentiators verified with implementation, execution and independent evidence |
 
@@ -39,13 +39,13 @@ Snapshot: current HEAD. Confirm with `git rev-parse --short HEAD` and `git descr
 go test ./... -count=1                                  all packages ok
 go test ./... -race -count=1                            all packages ok, no race reports
 go run ./cmd/cartwright verify --strict traces/demo/run.jsonl
-    verified 149 events, head 38ed3b0ba54530849f6a9ace7756c5d9c9bc54ae6732d9bf2bf2bb307f718e42...
+    verified 149 events, head b6921e9fa59ce99ba48703b6cc04ee0855714bb84b9b351f81b892663660cdf9...
     invariants: PASS (rules listed in docs/COUNTS.md)
 go run ./cmd/cartwright replay --execute traces/demo/run.jsonl
     replay verified: actions, decisions, tool outcomes, halt, audit and contract reproduced
 sha256sum -c traces/MANIFEST.sha256                     all 85 entries OK
 python3 scripts/check_receipts.py
-    receipt cross-check: approval, signature, report and CSV bound to 38ed3b0ba54530849f6a9ace7756c5d9c9bc54ae6732d9bf2bf2bb307f718e42
+    receipt cross-check: approval, signature, report and CSV bound to b6921e9fa59ce99ba48703b6cc04ee0855714bb84b9b351f81b892663660cdf9
 python3 scripts/check_links.py                          no broken relative links
 python3 scripts/validate_traces.py                      all committed events valid
 ./scripts/secret_scan.sh                                clean

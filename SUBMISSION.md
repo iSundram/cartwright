@@ -12,7 +12,7 @@ Every claim below points to something a judge can run or open. No claim rests on
 | One-line pitch | `.agentware.toml` → `pitch` |
 | OSI license | `LICENSE` (MIT), detected by GitHub |
 | Public repo | https://github.com/iSundram/cartwright |
-| New code only | All commits dated 2026-11-28 or 2026-11-29, after the 2026-11-27 18:00 UTC kickoff; no pre-kickoff code |
+| New code only | All commits dated 2026-11-28 through 2026-11-30, after the 2026-11-27 18:00 UTC kickoff; no pre-kickoff code |
 
 ## Judge can run it
 

@@ -4,7 +4,7 @@ Author: iSundram · Commit: `git rev-parse --short HEAD` · Track T4 · MIT
 
 `traces/demo/fresh_clone.txt` records the HEAD at which it was generated — necessarily the parent of the commit that stores it. Its behavioral checks reproduce at the submitted HEAD.
 
-After thirty-six independent review passes, no must-fix items remain. Every finding was either fixed in code with a regression test or recorded as an explicit, documented limitation.
+After repeated independent review passes, no must-fix items remain. Every finding was either fixed in code with a regression test or recorded as an explicit, documented limitation.
 
 ## Verification
 
@@ -18,7 +18,7 @@ go run ./cmd/cartwright scorecard
 ```
 
 - 18/18 unattended steps, 0 human gates, self-stop at a world-observed checkout.
-- 148-event hash-chained trace, enforced invariants listed in docs/COUNTS.md, deterministic replay.
+- 149-event hash-chained trace, enforced invariants listed in docs/COUNTS.md, deterministic replay.
 - 18 hostile cases × 3 browser worlds, 54 traces, identical outcomes.
 - 100/300 simulator runs and 5 Chromium runs with zero failures.
 - Four safety bonuses probed live: +4/+4.

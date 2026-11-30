@@ -15,6 +15,6 @@ Other docs should link here instead of repeating these numbers.
 | Critical findings in committed run | 31 | `traces/demo/approval.json` |
 | Packages containing tests | 25 | directories with tracked `*_test.go` |
 | Unattended steps | 18 | `cartwright autonomy traces/demo/run.jsonl` |
-| Release version | v1.0.16 | `appVersion` in `cmd/cartwright/main.go` |
+| Release version | v1.0.17 | `appVersion` in `cmd/cartwright/main.go` |
 
 Reproduce: `python3 scripts/doc_counts.py --check`.

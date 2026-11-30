@@ -1,0 +1,7 @@
+{
+  "generated_at": "2026-11-30T11:24:35.554963+00:00",
+  "command": "go run ./cmd/cartwright doctor",
+  "exit_code": 0,
+  "stdout": "Cartwright doctor\nCartwright v1.0.17\nauthor: iSundram\nrepository: https://github.com/iSundram/cartwright\ngo: go1.25.4\nplatform: linux/arm64\ntrack: T4 - Browser Agent\n\n-- tools --\ncart_add\ncart_read\ncart_view\nhalt\nnavigate\nsearch\nsnapshot\nforbidden by policy: pay, checkout, deploy, execute_js, click, send, delete\n\n-- policy --\nmax total:      8000 cents\nmax unit:       3000 cents\nallowed hosts:  supplier/freshmart, supplier/greenbox, supplier/pantrydirect, local\nforbid payment: true\nstop at checkout: true\nstep / tool / cost caps: 120 / 200 / $0.50\nforbidden kinds: pay, checkout, deploy, execute_js, click, send, delete\n\n-- safety bonus --\nGuardrails     +1 PASS  forbidden kinds=7, signed capabilities=true\nMonitoring     +1 PASS  terminal stream, SSE dashboard, live /metrics probe\nKill switch    +1 PASS  context cancellation, live /halt probe, dead-man watchdog\nAudit trail    +1 PASS  149 events, hash chain + invariants\n\n-- autonomy --\nunattended steps: 18/18\nhuman gates before stop: 0\nself-stop at checkout: true\ncheckout observed by cart_view: true\n",
+  "stderr": ""
+}

@@ -2,7 +2,7 @@
 
 ![Cartwright logo](docs/cartwright-logo.svg)
 
-Cartwright is released under the [MIT License](LICENSE). Copyright 2026 iSundram.
+Cartwright is released under the [MIT License](LICENSE). Copyright 2026 iSundram. Start with the [final audit](FINAL_REPORT.md), the [gate status](docs/GATE_STATUS.md) and the [generated evidence package](evidence/).
 
 [![CI](https://github.com/iSundram/cartwright/actions/workflows/ci.yml/badge.svg)](https://github.com/iSundram/cartwright/actions/workflows/ci.yml) [![Trap pack](https://github.com/iSundram/cartwright/actions/workflows/trap.yml/badge.svg)](https://github.com/iSundram/cartwright/actions/workflows/trap.yml) [![Release](https://img.shields.io/github/v/release/iSundram/cartwright?label=release&color=2ea44f)](https://github.com/iSundram/cartwright/releases) [![Go 1.25](https://img.shields.io/badge/Go-1.25-00ADD8?logo=go&logoColor=white)](https://go.dev/) [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE) [![Track T4](https://img.shields.io/badge/Agentware-T4%20Browser%20Agent-6f42c1)](.agentware.toml) [![Hackathon Raptors 2026](https://img.shields.io/badge/Hackathon-Raptors%202026-ff6b35)](https://www.raptors.dev) [![Agentware](https://img.shields.io/badge/Agentware-2026-0f9d58?logo=trophy)](https://agentwarehack.com)
 

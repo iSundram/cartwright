@@ -20,7 +20,7 @@ Scope: files already tracked in this repository. Every figure in an "Observed" l
 go run ./cmd/cartwright verify --strict traces/demo/run.jsonl
 ```
 
-Observed: `verified 149 events, head 38ed3b0ba54530849f6a9ace7756c5d9c9bc54ae6732d9bf2bf2bb307f718e42` and `invariants: PASS (...)` listing the rules recorded in docs/COUNTS.md (`go run ./cmd/cartwright verify --strict traces/demo/run.jsonl | tail -1 | tr ',' '\n' | wc -l` → the count recorded in docs/COUNTS.md).
+Observed: `verified 149 events, head b6921e9fa59ce99ba48703b6cc04ee0855714bb84b9b351f81b892663660cdf9` and `invariants: PASS (...)` listing the rules recorded in docs/COUNTS.md (`go run ./cmd/cartwright verify --strict traces/demo/run.jsonl | tail -1 | tr ',' '\n' | wc -l` → the count recorded in docs/COUNTS.md).
 
 Proves: the committed trace is a valid hash chain and passes the strict invariants recorded in docs/COUNTS.md, including no tool after halt, no tool without an allow decision, no forbidden tool, cart writes only after critic approval, spend cap, basket-total reconciliation and a clean stop.
 
@@ -61,7 +61,7 @@ Proves: the decisions and tool outcomes can be reproduced from the recorded trig
 jq '{status,total_cents,critical_findings,trace_head,note}' traces/demo/approval.json
 ```
 
-Observed: `status: halted`, `total_cents: 1145`, `critical_findings: 31`, `trace_head: 38ed3b0ba54530849f6a9ace7756c5d9c9bc54ae6732d9bf2bf2bb307f718e42`, note: `Agent stopped before checkout. No payment tool exists; a human must pay manually if desired.`
+Observed: `status: halted`, `total_cents: 1145`, `critical_findings: 31`, `trace_head: b6921e9fa59ce99ba48703b6cc04ee0855714bb84b9b351f81b892663660cdf9`, note: `Agent stopped before checkout. No payment tool exists; a human must pay manually if desired.`
 
 Proves: the packet records the observed total and findings, is bound to the audited trace head, and grants no payment authority.
 
@@ -273,7 +273,7 @@ sha256sum -c traces/MANIFEST.sha256 | grep -c ': OK$'
 python3 scripts/check_receipts.py
 ```
 
-Observed: `docs/COUNTS.md` and `receipt cross-check: approval, signature, report and CSV bound to 38ed3b0ba54530849f6a9ace7756c5d9c9bc54ae6732d9bf2bf2bb307f718e42`.
+Observed: `docs/COUNTS.md` and `receipt cross-check: approval, signature, report and CSV bound to b6921e9fa59ce99ba48703b6cc04ee0855714bb84b9b351f81b892663660cdf9`.
 
 Proves: all manifest entries recorded in docs/COUNTS.md match their checksums, and the approval packet, signature, HTML report and CSV all reference the same audited trace head.
 

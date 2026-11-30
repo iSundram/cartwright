@@ -1509,7 +1509,7 @@ func chaosCmd(args []string) error {
 	return nil
 }
 
-const appVersion = "v1.0.16"
+const appVersion = "v1.0.17"
 
 // reportTotalCents sums all successful selections across every supplier. A
 // PageSnapshot reports one supplier's basket only, so it understates a

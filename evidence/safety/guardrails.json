@@ -1,0 +1,7 @@
+{
+  "generated_at": "2026-11-30T11:24:41.922792+00:00",
+  "command": "go run ./cmd/cartwright scorecard",
+  "exit_code": 0,
+  "stdout": "Guardrails     +1 PASS  forbidden kinds=7, signed capabilities=true\nMonitoring     +1 PASS  terminal stream, SSE dashboard, live /metrics probe\nKill switch    +1 PASS  context cancellation, live /halt probe, dead-man watchdog\nAudit trail    +1 PASS  149 events, hash chain + invariants\n",
+  "stderr": ""
+}
