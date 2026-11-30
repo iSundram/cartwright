@@ -5,9 +5,25 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
+
+// sourceAppVersion reads the single source of truth so a version bump cannot
+// silently desynchronise the CLI test from the release.
+func sourceAppVersion(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile("../cmd/cartwright/main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`const appVersion = "(v[0-9.]+)"`).FindSubmatch(b)
+	if m == nil {
+		t.Fatal("appVersion not found")
+	}
+	return string(m[1])
+}
 
 func cli(args ...string) (string, error) {
 	full := append([]string{"run", "./cmd/cartwright"}, args...)
@@ -167,7 +183,7 @@ func TestCLIInspectionCommands(t *testing.T) {
 		want string
 	}{
 		{[]string{"tools"}, "execute_js"},
-		{[]string{"version"}, "Cartwright v1.0.16"},
+		{[]string{"version"}, "Cartwright " + sourceAppVersion(t)},
 		{[]string{"doctor"}, "unattended steps: 18/18"},
 		{[]string{"policy"}, "stop at checkout"},
 		{[]string{"scorecard"}, "+1 PASS"},
