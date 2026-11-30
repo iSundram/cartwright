@@ -30,7 +30,7 @@ import (
 const (
 	maxDecodeDepth = 4
 	maxScanBytes   = 1 << 20
-	maxScanVariant = 64
+	maxScanVariant = 256
 	maxAttrDepth   = 4
 	// Short benign words can accidentally decode to an instruction-shaped
 	// token under ROT13, so only strings at least this long are rotated.

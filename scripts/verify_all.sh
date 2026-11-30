@@ -37,7 +37,7 @@ say "Fuzz smoke"
 for file in $(git ls-files '*_test.go'); do
   for target in $(grep -oE '^func Fuzz[A-Za-z0-9_]+' "$file" | sed 's/func //'); do
     pkg=./$(dirname "$file")
-    GOMAXPROCS=1 go test "$pkg" -parallel=1 -run '^$' -fuzz "$target" -fuzztime 2s >/dev/null
+    GOMAXPROCS=1 go test "$pkg" -parallel=1 -run '^$' -fuzz "$target" -fuzztime 2s
   done
 done
 

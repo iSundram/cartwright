@@ -494,6 +494,9 @@ func Invariants(path string, prior ...string) ([]Violation, error) {
 				} else {
 					cartTotal = total
 					key := resultURL(e.Result)
+					if key == "" {
+						key, _ = e.Args["url"].(string)
+					}
 					if observed := supplierExpected[key]; observed > 0 && observed != total {
 						add(e.Seq, "basket-total-mismatch",
 							fmt.Sprintf("supplier %q reports total=%d but its recorded writes total %d", key, total, observed))
@@ -510,6 +513,7 @@ func Invariants(path string, prior ...string) ([]Violation, error) {
 				if pendingSeq == haltActionSeq && haltDecisionOK {
 					haltToolOK = true
 					haltEvidence = true
+					halted = true
 				}
 			}
 		case "finding":

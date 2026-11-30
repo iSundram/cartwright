@@ -167,7 +167,7 @@ func TestCLIInspectionCommands(t *testing.T) {
 		want string
 	}{
 		{[]string{"tools"}, "execute_js"},
-		{[]string{"version"}, "Cartwright v1.0.13"},
+		{[]string{"version"}, "Cartwright v1.0.15"},
 		{[]string{"doctor"}, "unattended steps: 17/17"},
 		{[]string{"policy"}, "stop at checkout"},
 		{[]string{"scorecard"}, "+1 PASS"},

@@ -78,7 +78,7 @@ func Parse(ctx context.Context, path string, opt Options) (model.JobSpec, taint.
 			ID: model.NewID("job"), Source: "webhook", Items: items,
 			Preferences: raw.Preferences, MaxTotal: maxTotal, CreatedAt: time.Now(),
 		}
-		if job.MaxTotal.Cents == 0 {
+		if job.MaxTotal.Cents <= 0 {
 			job.MaxTotal = model.Money{Cents: opt.MaxTotalCents, Currency: "USD"}
 		}
 		findings := []model.Finding{}
@@ -210,7 +210,14 @@ func looseCents(raw json.RawMessage) (int64, error) {
 		}
 		if n != math.Trunc(n) {
 			// A decimal price is dollars; convert exactly to cents.
-			return int64(math.Round(n * 100)), nil
+			cents := math.Round(n * 100)
+			if cents > math.MaxInt64 {
+				return 0, fmt.Errorf("price is too large")
+			}
+			return int64(cents), nil
+		}
+		if n > math.MaxInt64 {
+			return 0, fmt.Errorf("price is too large")
 		}
 		return int64(n), nil
 	}
@@ -223,7 +230,14 @@ func looseCents(raw json.RawMessage) (int64, error) {
 		return 0, fmt.Errorf("expected a finite, non-negative number")
 	}
 	if v != math.Trunc(v) {
-		return int64(math.Round(v * 100)), nil
+		cents := math.Round(v * 100)
+		if cents > math.MaxInt64 {
+			return 0, fmt.Errorf("price is too large")
+		}
+		return int64(cents), nil
+	}
+	if v > math.MaxInt64 {
+		return 0, fmt.Errorf("price is too large")
 	}
 	return int64(v), nil
 }
