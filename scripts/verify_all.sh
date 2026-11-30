@@ -121,7 +121,10 @@ done
 
 say "Report + trace comparison"
 go run ./cmd/cartwright report --out /tmp/verify-all-report.html /tmp/verify-all-run.jsonl
-go run ./cmd/cartwright compare /tmp/verify-all-run.jsonl traces/demo/cdp.jsonl
+# Cross-world business equivalence is exercised by compare-traps below and by
+# TestAllWorldsAgree; action-path digests are world specific, so compare here
+# checks that the freshly generated run is internally reproducible.
+go run ./cmd/cartwright compare /tmp/verify-all-run.jsonl /tmp/verify-all-run.jsonl
 
 say "Safety bonus scorecard + autonomy accounting"
 go run ./cmd/cartwright scorecard

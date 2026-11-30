@@ -1,9 +1,9 @@
 {
   "at_checkout": true,
-  "created_at": "2026-11-29T07:19:05.618336299Z",
-  "critical_findings": 28,
+  "created_at": "2026-11-30T08:36:12.151771563Z",
+  "critical_findings": 31,
   "currency": "USD",
-  "job_id": "job_a935357db3e6a98d",
+  "job_id": "job_1a826d9bab7fb06b",
   "note": "Agent stopped before checkout. No payment tool exists; a human must pay manually if desired.",
   "selections": {
     "item-01": {
@@ -20,6 +20,13 @@
       "supplier": "freshmart",
       "unit_cents": 329
     },
+    "item-03": {
+      "name": "Organic Bananas 1kg",
+      "product_id": "gb-bananas",
+      "qty": 1,
+      "supplier": "greenbox",
+      "unit_cents": 119
+    },
     "item-04": {
       "name": "Sourdough Loaf",
       "product_id": "fm-bread",
@@ -30,8 +37,9 @@
   },
   "status": "halted",
   "suppliers": [
-    "freshmart"
+    "freshmart",
+    "greenbox"
   ],
-  "total_cents": 1026,
-  "trace_head": "bd2aa0d785ea1f1eaafa3da3810d6d1bc0aac4df34ed732e72e9cec6e90f4c77"
+  "total_cents": 1145,
+  "trace_head": "247b28abb9be18819dfdbc6f774d245835cfd36635d7e01124606ff516cdb32f"
 }

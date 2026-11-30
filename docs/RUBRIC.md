@@ -4,7 +4,7 @@ Honest mapping of the published scoring criteria to runnable evidence. No score 
 
 | Criterion | Evidence in this repo |
 |---|---|
-| **Autonomy (30%)** | `cartwright autonomy traces/demo/run.jsonl` → `17/17` unattended steps, `0` human gates, self-stop at checkout. `--input -`, webhook endpoint, `watch --every`, lab RUN button, optional hosted planner. Self-healing re-plan after failed writes and checkpoint resume keep a run going without a human. |
+| **Autonomy (30%)** | `cartwright autonomy traces/demo/run.jsonl` → `18/18` unattended steps, `0` human gates, self-stop at checkout. `--input -`, webhook endpoint, `watch --every`, lab RUN button, optional hosted planner. Self-healing re-plan after failed writes and checkpoint resume keep a run going without a human. |
 | **Usefulness (25%)** | A concrete job: weekly shop across three real HTTP supplier sites with search, carts, spend cap, approval packet and a `.ics`/inbox variant. `--plan-only` shows the work before it happens. `examples/` contains triggers for every input type. |
 | **Reliability (20%)** | 18 trap cases × 3 worlds; 100 sim + 5 Chromium soak runs; chaos injection with retries, breaker, per-tool timeout, anomaly stops; idempotency; audit-failure halt; checkpoint resume; bounded webhook/lab concurrency. `make verify-all` and `scripts/fuzz.sh`. |
 | **Engineering (15%)** | Stdlib-only Go core, empty-module-cache build, one-directional dependencies, closed typed tool registry, scoped HMAC capabilities, declarative policy with named rules, JSON trace schema, AGENT/SAFETY/ARCHITECTURE/THREAT_MODEL/NEAR_MISS docs, staticcheck clean, `-race` clean, test and fuzz counts in docs/COUNTS.md. |

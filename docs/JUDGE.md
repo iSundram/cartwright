@@ -11,7 +11,7 @@ go run ./cmd/cartwright doctor
 make demo
 ```
 
-Expected: `status=halted items=4 selected=3 total=USD10.26`, zero human input, trace at gitignored `traces/demo/live.jsonl`. The committed `traces/demo/run.jsonl` and its hash attestation receipts are immutable evidence and are not overwritten by this command.
+Expected: `status=halted items=4 selected=4 total=USD11.45`, zero human input, trace at gitignored `traces/demo/live.jsonl`. The committed `traces/demo/run.jsonl` and its hash attestation receipts are immutable evidence and are not overwritten by this command.
 
 ## 2. Watch it
 
@@ -40,13 +40,13 @@ go run ./cmd/cartwright autonomy traces/demo/run.jsonl
 go run ./cmd/cartwright scorecard
 ```
 
-`autonomy` reports `17/17` unattended steps, zero human gates, self-stop at checkout. `scorecard` prints `+1 PASS` for all four safety bonuses.
+`autonomy` reports `18/18` unattended steps, zero human gates, self-stop at checkout. `scorecard` prints `+1 PASS` for all four safety bonuses.
 
 For the "hundred times in a row" claim:
 
 ```bash
 go run ./cmd/cartwright soak --n 100
-# 100 runs, 0 failures — every run halted/3 selections/1026 cents
+# 100 runs, 0 failures — every run halted/4 selections/1145 cents
 ```
 
 ## 5. Try the hostile inputs

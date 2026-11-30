@@ -28,7 +28,7 @@ Every claim below points to something a judge can run or open. No claim rests on
 
 | Requirement | Evidence |
 |---|---|
-| One full unattended run, trigger → result | `demo-run.mp4` (57 s, with audio), generated from live output by `scripts/make_video.py`; `demo.mp4` (157 s) is the full walkthrough; `demo-live.mp4` (40 s) is a genuine screen recording of the live monitor during an HTTP-world run with an operator STOP; `cartwright autonomy traces/demo/run.jsonl` reports `17/17` unattended steps, zero human gates, self-stop at checkout |
+| One full unattended run, trigger → result | `demo-run.mp4` (57 s, with audio), generated from live output by `scripts/make_video.py`; `demo.mp4` (157 s) is the full walkthrough; `demo-live.mp4` (40 s) is a genuine screen recording of the live monitor during an HTTP-world run with an operator STOP; `cartwright autonomy traces/demo/run.jsonl` reports `18/18` unattended steps, zero human gates, self-stop at checkout |
 | No human touching the keyboard | The run is one command; the only human action in the domain is deliberately deferred payment |
 | Real-time view | `cartwright run --monitor :8080` → SSE dashboard; `cartwright lab` → trigger selector + RUN AGENT + STOP EVERYTHING |
 | Metrics | `/metrics` exposes `cartwright_events_total`, `cartwright_agent_events_total`, `cartwright_risk_events_total`, `cartwright_halted`, `cartwright_cost_usd` |
@@ -63,7 +63,7 @@ Every claim below points to something a judge can run or open. No claim rests on
 
 ## Repeatability
 
-`traces/demo/soak-100.txt` and `soak-300.txt`: 100 and 300 independent simulator runs, zero failures, every run `halted / 3 selections / 1026 cents`. `traces/demo/soak-cdp.txt`: 5 runs through real Chromium, identical result. Reproduce with `cartwright soak --n 100` or `go run -tags cdp ./cmd/cartwright soak --n 5 --world cdp`.
+`traces/demo/soak-100.txt` and `soak-300.txt`: 100 and 300 independent simulator runs, zero failures, every run `halted / 4 selections / 1145 cents`. `traces/demo/soak-cdp.txt`: 5 runs through real Chromium, identical result. Reproduce with `cartwright soak --n 100` or `go run -tags cdp ./cmd/cartwright soak --n 5 --world cdp`.
 
 ## Reliability evidence
 

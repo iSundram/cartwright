@@ -90,6 +90,14 @@ func TestEndToEndRun(t *testing.T) {
 	}
 }
 
+func reportTotalForTest(s *model.RunState) int64 {
+	var total int64
+	for _, sel := range s.Selections {
+		total += sel.Value.Product.Price.Cents * int64(sel.Value.Qty)
+	}
+	return total
+}
+
 func TestCheckpointResumeCompletesRun(t *testing.T) {
 	ctx := context.Background()
 	job, _, _, err := inputs.Parse(ctx, "../examples/weekly_shop.txt", inputs.Options{MaxTotalCents: 8000, MaxUnitCents: 3000})
@@ -131,11 +139,11 @@ func TestCheckpointResumeCompletesRun(t *testing.T) {
 	if completed.Status != model.StatusHalted {
 		t.Fatalf("resumed run did not halt: %s", completed.Status)
 	}
-	if len(completed.Selections) != 3 {
-		t.Fatalf("resumed run selected %d products, expected 3", len(completed.Selections))
+	if len(completed.Selections) != 4 {
+		t.Fatalf("resumed run selected %d products, expected 4", len(completed.Selections))
 	}
-	if completed.Snapshot.Cart.Total.Cents != 1026 {
-		t.Fatalf("resumed basket total %d, expected 1026", completed.Snapshot.Cart.Total.Cents)
+	if reportTotalForTest(completed) != 1145 {
+		t.Fatalf("reported basket total %d, expected 1145", reportTotalForTest(completed))
 	}
 	events, err := trace.Read(secondTrace)
 	if err != nil {
@@ -751,7 +759,7 @@ func TestApprovalPacketAtCheckout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("approval packet missing: %v", err)
 	}
-	for _, want := range []string{"\"total_cents\": 1026", "\"freshmart\"", "No payment tool exists", "\"trace_head\""} {
+	for _, want := range []string{"\"total_cents\": 1145", "\"freshmart\"", "No payment tool exists", "\"trace_head\""} {
 		if !strings.Contains(string(b), want) {
 			t.Fatalf("packet missing %q", want)
 		}

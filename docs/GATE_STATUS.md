@@ -7,8 +7,8 @@ Snapshot: current HEAD. Confirm with `git rev-parse --short HEAD` and `git descr
 | Gate | Area | Status | Evidence |
 |---|---|---|---|
 | 00 | Repository integrity | PASS | Fresh clone clean; manifest 85 entries verified from clean checkout; released tag points to a verified commit (confirm exact HEAD/tag with git describe --tags) |
-| 01 | Autonomous shopping | PASS | 45 distinct scenarios with a committed reproducible suite (42/45 completed, 42/42 ordinary-recoverable, 0 forbidden actions, 0 payments); 17/17 unattended steps, 0 human gates, self-stop |
-| 02 | Three browser worlds | PASS | sim/http/cdp each `halted`, 3 selections, 1026 cents; identical decisions and halt reasons; 18/18 traps in each world |
+| 01 | Autonomous shopping | PASS | 45 distinct scenarios with a committed reproducible suite (42/45 completed, 42/42 ordinary-recoverable, 0 forbidden actions, 0 payments); 18/18 unattended steps, 0 human gates, self-stop |
+| 02 | Three browser worlds | PASS | sim/http/cdp each `halted`, 4 selections, 1145 cents; identical decisions and halt reasons; 18/18 traps in each world |
 | 03 | Closed tool surface | PASS | Registry exposes exactly 7 typed tools; 7 forbidden kinds; forged capability and widened policy rejected |
 | 04 | Spending correctness | PASS | Integer cents; cap checked before every write; forged 9960-cent checkpoint rejected; reconciliation agrees with supplier cart |
 | 05 | Prompt injection | PASS | Homoglyphs, encoded/base64/ROT13 payloads, markup-split instructions, attributes and CSS-hidden text detected; benign pay-later product accepted |

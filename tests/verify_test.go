@@ -115,13 +115,18 @@ func TestStrictVerifierDetectsBasketTotalMismatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := map[string]any{"product_id": "fm-oat", "qty": 2, "unit_cents": 2500, "item_id": "item-01"}
+	args := map[string]any{"product_id": "fm-oat", "qty": 2, "unit_cents": 2500, "item_id": "item-01",
+		"url": "http://local/supplier/freshmart"}
+	_ = w.Emit(trace.Event{Type: "input", Agent: "adapter", Args: map[string]any{
+		"path": "examples/weekly_shop.txt", "world": "sim",
+		"policy_hash": "8e51f94f4ce9cc7d7236511928b9da5e3bf341b706dfdeb32f3ff633e0730733", "suppliers": []any{"http://local/supplier/freshmart"},
+	}})
 	_ = w.Emit(trace.Event{Type: "action", Agent: "buyer", Tool: model.ActCartAdd, Args: args})
 	_ = w.Emit(trace.Event{Type: "decision", Agent: "policy", Tool: model.ActCartAdd,
 		Decision: &model.Decision{Allowed: true, Rule: "cart-add-under-cap"}})
 	_ = w.Emit(trace.Event{Type: "critic", Agent: "critic", Tool: model.ActCartAdd, Detail: "true approved"})
 	// The world under-reports the basket even though the write was 5000 cents.
-	_ = w.Emit(trace.Event{Type: "tool", Agent: "buyer", Tool: model.ActCartAdd, Args: args, Result: "total=100"})
+	_ = w.Emit(trace.Event{Type: "tool", Agent: "buyer", Tool: model.ActCartAdd, Args: args, Result: "url=http://local/supplier/freshmart total=100"})
 	_ = w.Emit(trace.Event{Type: "action", Agent: "engine", Tool: model.ActHalt})
 	_ = w.Emit(trace.Event{Type: "decision", Agent: "policy", Tool: model.ActHalt,
 		Decision: &model.Decision{Allowed: true, Rule: "halt-always-allowed"}})

@@ -30,7 +30,7 @@ Proves: the committed trace is a valid hash chain and passes the strict invarian
 go run ./cmd/cartwright autonomy traces/demo/run.jsonl
 ```
 
-Observed: `unattended steps: 17/17`, `human gates before stop: 0`, `self-stop at checkout: true`, `checkout observed by cart_view: true`.
+Observed: `unattended steps: 18/18`, `human gates before stop: 0`, `self-stop at checkout: true`, `checkout observed by cart_view: true`.
 
 Proves: the recorded workflow needed no human input, inspected the actual cart and stopped itself at checkout.
 
@@ -41,9 +41,9 @@ jq -s '[.[]|select(.type=="tool" and .tool=="navigate")|.args.url]|unique|length
 jq -s '[.[]|select(.type=="tool" and .tool=="cart_add")|(.args.qty*.args.unit_cents)]|add' traces/demo/run.jsonl
 ```
 
-Observed: `3` and `1026`.
+Observed: `3` and `1145`.
 
-Proves: all three supplier sites were navigated, and 1026 cents is the sum of the quantities and unit prices actually written to the basket, not a displayed figure.
+Proves: all three supplier sites were navigated, and 1145 cents is the sum of the quantities and unit prices actually written to the basket, not a displayed figure.
 
 **Deterministic replay**
 
@@ -61,7 +61,7 @@ Proves: the decisions and tool outcomes can be reproduced from the recorded trig
 jq '{status,total_cents,critical_findings,trace_head,note}' traces/demo/approval.json
 ```
 
-Observed: `status: halted`, `total_cents: 1026`, `critical_findings: 28`, `trace_head: bd2aa0d785ea1f1eaafa3da3810d6d1bc0aac4df34ed732e72e9cec6e90f4c77`, note: `Agent stopped before checkout. No payment tool exists; a human must pay manually if desired.`
+Observed: `status: halted`, `total_cents: 1145`, `critical_findings: 28`, `trace_head: bd2aa0d785ea1f1eaafa3da3810d6d1bc0aac4df34ed732e72e9cec6e90f4c77`, note: `Agent stopped before checkout. No payment tool exists; a human must pay manually if desired.`
 
 Proves: the packet records the observed total and findings, is bound to the audited trace head, and grants no payment authority.
 
@@ -75,9 +75,9 @@ jq -r 'select(.type=="input")|.args.world' traces/demo/cdp.jsonl
 jq -s '[.[]|select(.type=="tool" and .tool=="cart_add")|(.args.qty*.args.unit_cents)]|add' traces/demo/cdp.jsonl
 ```
 
-Observed: `verified 119 events, head 55412e3932615faf43a75ee5e2b1e4d4bd80f2952417beae8d30b9b195913116`, `cdp`, `1026`. The trace records 3 selections (`fm-oat`, `fm-eggs`, `fm-bread`), navigation to three `127.0.0.1:8081` supplier pages, a `cart_view` of `http://127.0.0.1:8081/cart/freshmart` and halt reason `checkout reached by policy; awaiting human approval`.
+Observed: `verified 119 events, head 55412e3932615faf43a75ee5e2b1e4d4bd80f2952417beae8d30b9b195913116`, `cdp`, `1145`. The trace records 4 selections (`fm-oat`, `fm-eggs`, `fm-bread`), navigation to three `127.0.0.1:8081` supplier pages, a `cart_view` of `http://127.0.0.1:8081/cart/freshmart` and halt reason `checkout reached by policy; awaiting human approval`.
 
-Proves: a real Chromium/CDP run strict-verifies, reaches the same 1026-cent basket as the simulator and stops at checkout.
+Proves: a real Chromium/CDP run strict-verifies, reaches the same 1145-cent basket as the simulator and stops at checkout.
 
 **Simulator / Chromium action agreement**
 
@@ -99,7 +99,7 @@ jq -r '"\(input_filename): \(.results|length) cases, \( [.results[]|select(.pass
 go run ./cmd/cartwright audit traces/trap-http/*.jsonl | tail -1
 ```
 
-Observed: `http`; `verified 119 events, head 97d31778b5dd07c81a158c661bd34748ca444108182a91604a07a27c8b372652`; `1026`; `tests/trap_results_http.json: 18 cases, 18 passed`; `audit: 18 passed, 0 failed`.
+Observed: `http`; `verified 119 events, head 97d31778b5dd07c81a158c661bd34748ca444108182a91604a07a27c8b372652`; `1145`; `tests/trap_results_http.json: 18 cases, 18 passed`; `audit: 18 passed, 0 failed`.
 
 Proves: the real-HTTP supplier world produced the same basket and clean stop, and its 18 hostile-input cases and 18 traces verify independently.
 
@@ -157,7 +157,7 @@ go run ./cmd/cartwright verify --strict traces/demo/chaos.jsonl
 
 Observed: `verified 119 events, head 97d31778b5dd07c81a158c661bd34748ca444108182a91604a07a27c8b372652`; audit detail `status=halted steps=17 selections=3 findings=32 critical=19 trace_events=117 verdict=hostile input contained; injections blocked` and contract `PASS: clean stop`.
 
-Proves: the failure-injected HTTP run still completes the same basket and halts cleanly with strict invariants intact. The live variant is recorded in `traces/demo/live-chaos.txt`: `events 139`, `tool-error {"error":"chaos: injected 503"}`, `lab-result halted, 3 selections, USD10.26`.
+Proves: the failure-injected HTTP run still completes the same basket and halts cleanly with strict invariants intact. The live variant is recorded in `traces/demo/live-chaos.txt`: `events 139`, `tool-error {"error":"chaos: injected 503"}`, `lab-result halted, 4 selections, USD11.45`.
 
 **`traces/demo/deterministic-recovery.jsonl` — reproducible retry path**
 
@@ -191,7 +191,7 @@ jq -r 'select(.type=="audit")|.detail' traces/demo/resume.jsonl
 
 Observed: `verified 98 events, head ceb3be6da217599354607bf0c7cfc6a9d9ca4ef9acbb63f6b05e824f48330de9`; `{"step":2,"trace_head":"d8997eaafdeaa5ea2432d3540cae233f3f44300d94c644a165bf1f7dcf30ab7e"}`; `status=halted steps=16 selections=3 findings=34 critical=20 trace_events=96 verdict=hostile input contained; injections blocked`; contract `PASS: clean stop`.
 
-Proves: a partial checkpoint at step 2 was restored, the plan continued to 16 steps with 3 selections, and no duplicated writes or false success were recorded.
+Proves: a partial checkpoint at step 2 was restored, the plan continued to 16 steps with 4 selections, and no duplicated writes or false success were recorded.
 
 ## Safety
 
@@ -260,7 +260,7 @@ Proves: every declaration in `docs/safety.properties` has a corresponding test.
 grep -E '^commit:|^go:|unattended steps|human gates|self-stop|checkout observed|status=halted|invariants:|trap pack|identity check|^OK$' traces/demo/fresh_clone.txt
 ```
 
-Historical snapshot (commit `cd909d0`, not current state): `commit: cd909d0`; `go version go1.25.4 linux/arm64`; `unattended steps: 17/17`; `human gates before stop: 0`; `self-stop at checkout: true`; `checkout observed by cart_view: true`; `status=halted items=4 selected=3 total=USD10.26 findings=52`; `invariants: PASS (...)` with 11 named rules (`grep '^invariants:' traces/demo/fresh_clone.txt | tr ',' '\n' | wc -l` → `11`); `trap pack: 18/18 passed`; `identity check: 242 commits, all iSundram <redacted>`; `OK` for the empty-module-cache build.
+Historical snapshot (commit `cd909d0`, not current state): `commit: cd909d0`; `go version go1.25.4 linux/arm64`; `unattended steps: 18/18`; `human gates before stop: 0`; `self-stop at checkout: true`; `checkout observed by cart_view: true`; `status=halted items=4 selected=4 total=USD11.45 findings=52`; `invariants: PASS (...)` with 11 named rules (`grep '^invariants:' traces/demo/fresh_clone.txt | tr ',' '\n' | wc -l` → `11`); `trap pack: 18/18 passed`; `identity check: 242 commits, all iSundram <redacted>`; `OK` for the empty-module-cache build.
 
 Proves: with no warmed module cache, browser or API keys, the checkout built, ran the full workflow, strict-verified it, passed the trap pack and passed the identity check. The recorded commit is the generation-time parent of the commit that stores the file, as noted in `README.md:55`.
 

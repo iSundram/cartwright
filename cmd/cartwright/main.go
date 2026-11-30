@@ -356,14 +356,15 @@ func run(ctx context.Context, args []string) error {
 		}
 		b, _ := json.Marshal(map[string]any{
 			"job": job.ID, "status": state.Status, "items": len(job.Items),
-			"selections": len(state.Selections), "total_cents": state.Snapshot.Cart.Total.Cents,
+			"selections": len(state.Selections), "total_cents": reportTotalCents(state),
 			"findings": len(state.Findings), "trace": *out,
 			"stop_reason": stopReason,
 		})
 		fmt.Println(string(b))
 	} else {
 		fmt.Printf("run %s: status=%s items=%d selected=%d total=%s findings=%d\n",
-			job.ID, state.Status, len(job.Items), len(state.Selections), state.Snapshot.Cart.Total, len(state.Findings))
+			job.ID, state.Status, len(job.Items), len(state.Selections),
+			model.Money{Cents: reportTotalCents(state), Currency: "USD"}, len(state.Findings))
 	}
 	if !*jsonOut {
 		if halted, reason := sw.Halted(); halted {
@@ -835,7 +836,8 @@ func watchCmd(ctx context.Context, args []string) error {
 			return err
 		}
 		fmt.Printf("[%s] %s: %s, %d selections, %s, %s\n",
-			time.Now().Format("15:04:05"), job.ID, state.Status, len(state.Selections), state.Snapshot.Cart.Total, path)
+			time.Now().Format("15:04:05"), job.ID, state.Status, len(state.Selections),
+			model.Money{Cents: reportTotalCents(state), Currency: "USD"}, path)
 		return nil
 	}
 	if err := cycle(); err != nil {
@@ -970,7 +972,7 @@ func webhookCmd(ctx context.Context, args []string) error {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"status": state.Status, "selections": len(state.Selections),
-			"total_cents": state.Snapshot.Cart.Total.Cents, "trace": tracePath,
+			"total_cents": reportTotalCents(state), "trace": tracePath,
 			"findings": len(state.Findings) + len(findings),
 		})
 	})
@@ -1483,7 +1485,18 @@ func chaosCmd(args []string) error {
 	return nil
 }
 
-const appVersion = "v1.0.15"
+const appVersion = "v1.0.16"
+
+// reportTotalCents sums all successful selections across every supplier. A
+// PageSnapshot reports one supplier's basket only, so it understates a
+// self-healed multi-supplier run.
+func reportTotalCents(s *model.RunState) int64 {
+	var total int64
+	for _, sel := range s.Selections {
+		total += sel.Value.Product.Price.Cents * int64(sel.Value.Qty)
+	}
+	return total
+}
 
 // recordInputEvent writes the provenance event that strict verification needs
 // to derive trusted hosts and the active policy. Every trace-producing command

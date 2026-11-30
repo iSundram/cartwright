@@ -401,12 +401,16 @@ func (e *Engine) run(ctx context.Context, resumed bool) (*model.RunState, error)
 			if err != nil {
 				e.record("llm-fallback", "warn", "LLM planner failed ("+err.Error()+"); using deterministic plan")
 			} else {
-				e.state.Plan = append(actions,
-					model.Action{Kind: model.ActCartView, Agent: "llm-planner", Args: map[string]any{},
-						Rationale: "observe checkout state before deciding to stop"},
-					model.Action{Kind: model.ActHalt, Agent: "llm-planner",
-						Args: map[string]any{"reason": "plan complete"}, Rationale: "stop after the plan is complete"},
-				)
+				// A model may propose halt only as its own terminal step. Drop
+				// it so the engine's deterministic tail always observes the
+				// real basket before stopping at checkout.
+				tail := make([]model.Action, 0, len(actions))
+				for _, a := range actions {
+					if a.Kind != model.ActHalt {
+						tail = append(tail, a)
+					}
+				}
+				e.state.Plan = append(tail, e.planner.Tail()...)
 				_ = e.emit("plan", e.cfg.LLM, "", map[string]any{"actions": len(e.state.Plan)}, "LLM plan accepted after validation", "", "")
 			}
 		}
@@ -812,7 +816,18 @@ func (e *Engine) apply(a model.Action, res tools.Result) {
 			}
 			sel, found := e.buyer.Choose(it, e.state.Candidates[id], e.preferred)
 			if !found {
-				e.record("no-candidate", "warn", "no eligible product for "+it.Name)
+				// The single-basket preference is a planning choice, not a
+				// hard authorization boundary. If it cannot fulfil an item,
+				// try another supplier under the same cap and critic.
+				if fallback, ok := e.buyer.Choose(it, e.state.Candidates[id], ""); ok {
+					e.record("preferred-supplier-miss", "warn",
+						"no eligible product at preferred supplier "+e.preferred+" for "+it.Name+
+							"; using "+fallback.Product.Supplier)
+					sel, found = fallback, true
+				}
+			}
+			if !found {
+				e.record("no-candidate", "warn", "no eligible product for "+it.Name+" at any supplier")
 				continue
 			}
 			e.state.Selections[id] = model.TaintedSelection{

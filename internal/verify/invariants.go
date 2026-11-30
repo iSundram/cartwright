@@ -497,9 +497,13 @@ func Invariants(path string, prior ...string) ([]Violation, error) {
 					if key == "" {
 						key, _ = e.Args["url"].(string)
 					}
-					if observed := supplierExpected[key]; observed > 0 && observed != total {
+					// Without a supplier identity a receipt is a per-supplier
+					// snapshot, not a cumulative total; comparing it to the
+					// global accumulation would falsely reject multi-supplier
+					// replays and self-healed runs.
+					if key != "" && supplierExpected[key] > 0 && supplierExpected[key] != total {
 						add(e.Seq, "basket-total-mismatch",
-							fmt.Sprintf("supplier %q reports total=%d but its recorded writes total %d", key, total, observed))
+							fmt.Sprintf("supplier %q reports total=%d but its recorded writes total %d", key, total, supplierExpected[key]))
 					}
 					if knownPolicy && total > p.MaxTotalCents {
 						reportCap(fmt.Sprintf("observed basket %d cents exceeds cap %d", total, p.MaxTotalCents))

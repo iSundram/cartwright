@@ -9,11 +9,11 @@ Other docs should link here instead of repeating these numbers.
 | Fuzz targets | 17 | `func Fuzz` declarations |
 | Strict invariant rules | 29 | `RuleNames()` in `internal/verify/invariants.go` |
 | Manifest entries | 85 | checksum lines in `traces/MANIFEST.sha256` |
-| Committed run events | 136 | lines in `traces/demo/run.jsonl` |
+| Committed run events | 148 | lines in `traces/demo/run.jsonl` |
 | Custom trap traces | 54 | `traces/trap*/*.jsonl` |
 | Official Trap Pack inputs | 20 | `tests/trap-pack/traps/*/*` |
-| Critical findings in committed run | 28 | `traces/demo/approval.json` |
+| Critical findings in committed run | 31 | `traces/demo/approval.json` |
 | Packages containing tests | 25 | directories with tracked `*_test.go` |
-| Release version | v1.0.15 | `appVersion` in `cmd/cartwright/main.go` |
+| Release version | v1.0.16 | `appVersion` in `cmd/cartwright/main.go` |
 
 Reproduce: `python3 scripts/doc_counts.py --check`.

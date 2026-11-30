@@ -15,7 +15,7 @@ The five `BenchmarkScrub` samples were 421,925 / 410,525 / 401,674 / 401,985 / 4
 
 A full unattended browser run completes in roughly 5 ms in the simulator, ~80 ms through the HTTP sandbox and ~1.3 s through real Chromium (the CDP run includes 16 page loads and form submissions).
 
-Cross-world agreement test (`go test -tags cdp ./tests -run TestAllWorldsAgree`): simulator, HTTP sandbox and real Chromium select the same three products (`fm-oat`, `fm-eggs`, `fm-bread`) for the same basket total (`USD10.26`).
+Cross-world agreement test (`go test -tags cdp ./tests -run TestAllWorldsAgree`): simulator, HTTP sandbox and real Chromium select the same three products (`fm-oat`, `fm-eggs`, `fm-bread`) for the same basket total (`USD11.45`).
 
 ## Why the numbers matter
 

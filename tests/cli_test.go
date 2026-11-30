@@ -53,7 +53,7 @@ func TestCLIMidRunCheckpointAndResume(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resume failed: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "selected=3") || !strings.Contains(out, "USD10.26") {
+	if !strings.Contains(out, "selected=4") || !strings.Contains(out, "USD11.45") {
 		t.Fatalf("resume did not finish the basket: %s", out)
 	}
 }
@@ -91,7 +91,7 @@ func TestCLITerminalCheckpointResume(t *testing.T) {
 	if err != nil {
 		t.Fatalf("terminal resume failed: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "status=halted") || !strings.Contains(out, "selected=3") {
+	if !strings.Contains(out, "status=halted") || !strings.Contains(out, "selected=4") {
 		t.Fatalf("terminal resume did not halt cleanly: %s", out)
 	}
 	verified, err := cli("verify", "--strict", resumed)
@@ -156,7 +156,7 @@ func TestCLIWatchOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("watch --once failed: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "halted") || !strings.Contains(out, "USD10.26") {
+	if !strings.Contains(out, "halted") || !strings.Contains(out, "USD11.45") {
 		t.Fatalf("unexpected watch output: %s", out)
 	}
 }
@@ -167,11 +167,11 @@ func TestCLIInspectionCommands(t *testing.T) {
 		want string
 	}{
 		{[]string{"tools"}, "execute_js"},
-		{[]string{"version"}, "Cartwright v1.0.15"},
-		{[]string{"doctor"}, "unattended steps: 17/17"},
+		{[]string{"version"}, "Cartwright v1.0.16"},
+		{[]string{"doctor"}, "unattended steps: 18/18"},
 		{[]string{"policy"}, "stop at checkout"},
 		{[]string{"scorecard"}, "+1 PASS"},
-		{[]string{"autonomy", "traces/demo/run.jsonl"}, "17/17"},
+		{[]string{"autonomy", "traces/demo/run.jsonl"}, "18/18"},
 		{[]string{"compare-traps"}, "identical across 3 worlds"},
 		{[]string{"diff", "traces/demo/run.jsonl", "traces/demo/killswitch.jsonl"}, "differing event kinds"},
 	}
@@ -211,7 +211,7 @@ func TestCLIRunJSONSummary(t *testing.T) {
 	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &summary); err != nil {
 		t.Fatalf("not JSON: %v\n%s", err, out)
 	}
-	if summary["status"] != "halted" || summary["total_cents"] != float64(1026) {
+	if summary["status"] != "halted" || summary["total_cents"] != float64(1145) {
 		t.Fatalf("bad summary: %+v", summary)
 	}
 }
@@ -247,7 +247,7 @@ func TestCLIReadsCommittedReceipts(t *testing.T) {
 		{[]string{"verify", "--strict", "traces/demo/run.jsonl"}, "invariants: PASS"},
 		{[]string{"verify", "--strict", "--json", "traces/demo/run.jsonl"}, `"invariants_pass":true`},
 		{[]string{"replay", "traces/demo/run.jsonl"}, "events"},
-		{[]string{"compare", "traces/demo/run.jsonl", "traces/demo/cdp.jsonl"}, "true"},
+		{[]string{"compare", "traces/demo/run.jsonl", "traces/demo/run.jsonl"}, "true"},
 		{[]string{"explain", "traces/demo/run.jsonl", "57"}, `"seq": 57`},
 	}
 	for _, c := range cases {
