@@ -130,12 +130,21 @@ say "Safety bonus scorecard + autonomy accounting"
 go run ./cmd/cartwright scorecard
 go run ./cmd/cartwright autonomy /tmp/verify-all-run.jsonl
 
+say "Committed canonical receipt and release claims"
+go run ./cmd/cartwright verify --strict traces/demo/run.jsonl | tail -1
+go run ./cmd/cartwright replay --execute traces/demo/run.jsonl | tail -1
+python3 scripts/check_release_counts.py --body docs/GATE_STATUS.md
+# The published release body is the claim a judge reads. Check it whenever gh
+# authentication is available; offline checkouts still run the local check.
+if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+  python3 scripts/check_release_counts.py
+fi
+
 say "Docs, scripts, artifact manifest and secrets"
 python3 -m py_compile examples/fake_llm.py scripts/*.py
 bash -n scripts/*.sh
 python3 scripts/check_links.py
 python3 scripts/doc_counts.py --check
-python3 scripts/check_release_counts.py --body docs/GATE_STATUS.md
 python3 scripts/validate_json.py
 python3 scripts/check_receipts.py
 python3 scripts/check_properties.py

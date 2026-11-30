@@ -6,7 +6,7 @@ Other docs should link here instead of repeating these numbers.
 | Measure | Value | How it is derived |
 |---|---:|---|
 | Test functions | 598 | `git ls-files '*_test.go'` plus `func Test` declarations |
-| Fuzz targets | 17 | `func Fuzz` declarations |
+| Fuzz targets | 18 | `func Fuzz` declarations |
 | Strict invariant rules | 31 | `RuleNames()` in `internal/verify/invariants.go` |
 | Manifest entries | 85 | checksum lines in `traces/MANIFEST.sha256` |
 | Committed run events | 149 | lines in `traces/demo/run.jsonl` |

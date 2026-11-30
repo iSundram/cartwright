@@ -19,7 +19,7 @@ for file in $files; do
     targets=$((targets + 1))
     pkg=./$(dirname "$file")
     echo "== $target in $pkg ($D) =="
-    go test "$pkg" -run '^$' -fuzz "$target" -fuzztime "$D"
+    go test -tags cdp "$pkg" -run '^$' -fuzz "$target" -fuzztime "$D"
   done
 done
 if [ "$targets" -eq 0 ]; then

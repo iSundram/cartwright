@@ -27,7 +27,7 @@ Snapshot: current HEAD. Confirm with `git rev-parse --short HEAD` and `git descr
 | 18 | Fresh-clone reproducibility | PASS | Fresh clone builds, tests, demo, trap, doctor and verify-all; judge path about 5 minutes, far under 15 |
 | 19 | Demo | PASS | `demo-live.mp4` is a genuine 40 s live-monitor screen recording with mid-run STOP, halted state, findings and audit; disclosure accurate |
 | 20 | Documentation consistency | PASS | Link/schema/identity checks pass; tracked counts generated in `docs/COUNTS.md` and checked by `scripts/doc_counts.py --check` |
-| 21 | Container and CI | BLOCKED | CI green on main and tag; Dockerfile static review clean (non-root user, STOPSIGNAL). Docker runtime is not installed in this environment, so image build and compose execution cannot be performed here |
+| 21 | Container and CI | PASS | `docker build` succeeded (21 steps); default image CMD and `cartwright version` run as non-root; compose `cartwright` (4 selections / USD11.45), `trap` (18/18) and `demo-live` (HTTP world + monitor) services exited 0; a `lab` container served `/`, `/api/state` (`run_status`), `/metrics`, latched `/halt` and returned 409 to a post-halt run. CI green on main and tag |
 | 22 | Submission and license | PASS | Public repository, MIT, T4 metadata, no secrets; releases published at verified tags; confirm HEAD/tag alignment with `git describe --tags` |
 | 23 | Independent judge simulation | PASS | Six skeptical evaluators (autonomy, browser, security, reliability, audit, submission) all returned PASS |
 | 24 | Four safety bonuses | PASS | Guardrails, live monitoring, kill switch and audit trail each pass live execution plus bypass attempts |
@@ -55,7 +55,7 @@ gh run list --workflow=ci.yml                           latest main and tag runs
 
 ## Known limitations
 
-- Docker is not installed in this environment, so Gate 21 container runtime checks are BLOCKED rather than PASS. The CI workflow and Dockerfile passed static review and `make verify-all` locally.
+- Container checks were executed with a locally installed Docker 29.1.3 / Compose v5.8.1 runtime. Host ports 8080 and 8081 were already occupied by unrelated processes, so the compose probe used a scratch copy of the same service definitions with host ports 28080 and 28081. All test containers, images and networks were removed afterwards.
 - `demo-live.mp4` shows the live monitor during an HTTP-world run. The agent's supplier navigation appears as live tool events; it is not shown as visual browser navigation in the recording.
 - A coherent attacker who can rewrite the hash chain and recompute every hash can still fabricate a trace. This is disclosed in `THREAT_MODEL.md`. Strict verification checks semantic invariants beyond the chain, but cannot prove the physical truth of every recorded event.
 - supplierd carts are isolated per run ID; each world stamps requests with a run header, so concurrent runs do not share basket state.
