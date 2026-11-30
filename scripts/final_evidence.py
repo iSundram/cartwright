@@ -111,17 +111,25 @@ def main():
     steps = [
         ["go", "build", "./cmd/cartwright"],
         ["go", "build", "-tags", "cdp", "./cmd/cartwright"],
+        ["go", "test", "./...", "-count=1"],
         ["make", "demo"],
         ["make", "trap"],
+        ["./scripts/doctor.sh"],
     ]
     lines = [f"# fresh clone at {subprocess.check_output(['git','rev-parse','HEAD'], cwd=clone, text=True).strip()}"]
+    import time
+    total = 0.0
     for cmd in steps:
+        started = time.monotonic()
         p = subprocess.run(cmd, cwd=clone, capture_output=True, text=True,
                            timeout=1800)
-        lines.append(f"$ {' '.join(cmd)} -> exit {p.returncode}")
+        elapsed = time.monotonic() - started
+        total += elapsed
+        lines.append(f"$ {' '.join(cmd)} -> exit {p.returncode}, {elapsed:.1f}s")
         lines.append(p.stdout[-4000:].strip())
         if p.stderr.strip():
             lines.append(p.stderr[-2000:].strip())
+    lines.append(f"total measured judge path (excluding verify-all): {total:.1f}s")
     (OUT / "reproducibility/fresh-clone-results.txt").parent.mkdir(
         parents=True, exist_ok=True)
     (OUT / "reproducibility/fresh-clone-results.txt").write_text(

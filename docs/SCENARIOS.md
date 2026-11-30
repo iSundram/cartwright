@@ -177,10 +177,10 @@ blocked outcome, not a false success. Restart scenarios report only the final
 - The suite exercises the deterministic simulator world; HTTP and CDP worlds
   are covered separately by their own tests. Agent decision logic is identical
   in all three worlds.
-- The 41-of-45 supplier-coverage figure excludes the two kill-switch scenarios
-  that stop before all suppliers are visited and the two restart scenarios
-  whose final trace begins from a checkpoint (their earlier traces do contain
-  the three supplier visits).
+- The 41-of-45 supplier-coverage figure excludes `kill-switch-01`, which stops
+  before all suppliers are visited, and the three restart scenarios
+  (`restart-01`, `restart-02`, `restart-03`) whose final trace begins from a
+  checkpoint. Their earlier traces do contain the three supplier visits.
 - Completion is intentionally a strict definition. The 93.3% overall rate is
   not a claim that the agent failed 6.7% of the time; the three exceptions are
   deliberate stops engineered to prove the kill switch and anomaly breaker.

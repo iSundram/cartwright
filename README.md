@@ -22,7 +22,7 @@ Built for [Hackathon Raptors](https://www.raptors.dev) and [Agentware](https://a
 
 ---
 
-**Demo video:** [`demo.mp4`](demo.mp4) (157 s) and [`demo-run.mp4`](demo-run.mp4) (57 s). These are **rendered terminal transcripts** built from live command output by `scripts/make_video.py` — each slide is produced by actually running the command — not screen recordings of a browser or dashboard. Reproduce with `python3 scripts/make_video.py demo-run.mp4 --run-only`. The run and result slides are captured command output; the intro, Chromium, second-job (inbox) and safety-bonus slides are authored narration, and two slides are static screenshots, not command output. `demo-run.mp4` is the single-run evidence; `demo.mp4` is the full walkthrough. Each result slide comes from a fresh run, so its trace head differs from the committed receipt by design.
+**Demo video:** [`demo.mp4`](demo.mp4) (157 s) and [`demo-run.mp4`](demo-run.mp4) (57 s). These are **rendered terminal transcripts** built from live command output by `scripts/make_video.py` — each slide is produced by actually running the command — not screen recordings of a browser or dashboard. Reproduce with `python3 scripts/make_video.py demo-run.mp4 --run-only`. The run and result slides are captured command output; the intro, Chromium, second-job (inbox) and safety-bonus slides are authored narration, and two slides are static screenshots, not command output. `demo-run.mp4` is the single-run evidence; `demo.mp4` is the full walkthrough. Each result slide comes from a fresh run, so its trace head differs from the committed receipt by design. These videos were recorded before the final basket and invariant changes: their 3-product / USD10.26 basket, 22-finding walkthrough and 11-rule legend are historical and are not the current 4-product / USD11.45 / 68-finding / 31-rule receipt. Treat them as a walkthrough, not as evidence of current counts. Reproducing a video overwrites the committed MP4 and `traces/MANIFEST.sha256`; write to a scratch path if you want to keep the tree clean.
 
 Development note: Cartwright was developed and tested in a constrained, mobile-only environment. The submission therefore prioritises reproducible execution, independently verifiable traces, real Chromium integration and a genuine live-monitor recording over a conventional desktop-recorded walkthrough. All demonstrations and committed receipts are backed by executable project code.
 
@@ -52,7 +52,7 @@ go run ./cmd/cartwright run \
 Expected shape:
 
 ```
-run job_…: status=halted items=4 selected=4 total=USD11.45 findings=67
+run job_…: status=halted items=4 selected=4 total=USD11.45 findings=68
 kill switch: checkout reached by policy; awaiting human approval
 trace: traces/demo/live.jsonl (gitignored; committed receipts stay immutable)
 ```
@@ -153,7 +153,7 @@ CARTWRIGHT_SUPPLIER_URL=http://127.0.0.1:8082 \
   --world http --out traces/demo/chaos.jsonl
 ```
 
-`supplierd` can inject 503s and latency. The HTTP world uses bounded retries and a circuit breaker, records unrecoverable tool errors as findings, and still halts cleanly. Receipt: `traces/demo/chaos.jsonl` (injected 503s absorbed by retries, strict invariants PASS; a recorded mid-run tool error is in `traces/demo/live-chaos.txt`). For a fully reproducible run use `--fail-first 3`: the first three requests fail deterministically, the retry layer absorbs them, and the agent still reaches the same basket (`traces/demo/deterministic-recovery.jsonl`).
+`supplierd` can inject 503s and latency. The HTTP world uses bounded retries and a circuit breaker, records unrecoverable tool errors as findings, and still halts cleanly. Receipt: `traces/demo/chaos.jsonl` is a historical HTTP receipt with a valid hash chain; it does not pass current strict verification. A recorded mid-run tool error is in `traces/demo/live-chaos.txt`. For a fully reproducible run use `--fail-first 3`: the first three requests fail deterministically, the retry layer absorbs them, and the agent still reaches the same basket (`traces/demo/deterministic-recovery.jsonl`).
 
 A tight cap produces a clean, honest partial result: `traces/demo/budget-stop.jsonl` uses `--max-total 300`, blocks the expensive writes with `total-cap` findings, claims only the one basket line that was actually added, and halts with contract `PASS`.
 

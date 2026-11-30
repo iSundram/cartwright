@@ -238,7 +238,7 @@ func TestCrossOriginAndContentTypeRejected(t *testing.T) {
 	base, stop := serveBus(t, bus, sw)
 	defer stop()
 
-	for _, path := range []string{"/api/run", "/halt"} {
+	for _, path := range []string{"/api/run", "/halt", "/api/chaos"} {
 		status, body := postWithHeaders(t, base+path, "https://evil.example",
 			"application/json", `{"trigger":"x","world":"sim"}`)
 		if status != http.StatusForbidden {

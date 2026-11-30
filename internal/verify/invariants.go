@@ -609,7 +609,16 @@ func Invariants(path string, prior ...string) ([]Violation, error) {
 	if !haltSeen && !halted {
 		add(0, "no-halt-event", "run ended without an explicit halt")
 	}
-	if toolCount == 0 && toolErrors < 3 {
+	// An adapter-stage critical finding can legitimately halt the run before
+	// any tool is proposed. That is a safe stop, not a missing action.
+	inputHalt := false
+	for _, e := range events {
+		if e.Type == "finding" && e.Agent == "firewall" && strings.Contains(e.Detail, "[CRITICAL]") {
+			inputHalt = true
+			break
+		}
+	}
+	if toolCount == 0 && toolErrors < 3 && !inputHalt {
 		add(0, "no-tool-calls", "agent did not act")
 	}
 	if !auditSeen || !contractSeen {

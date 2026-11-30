@@ -1,9 +1,9 @@
 {
   "at_checkout": true,
-  "created_at": "2026-11-30T11:24:16.834627689Z",
+  "created_at": "2026-11-30T12:26:58.153800992Z",
   "critical_findings": 31,
   "currency": "USD",
-  "job_id": "job_56c40a5ab3a7eae9",
+  "job_id": "job_498dc5c38ee614d8",
   "note": "Agent stopped before checkout. No payment tool exists; a human must pay manually if desired.",
   "selections": {
     "item-01": {
@@ -44,5 +44,5 @@
     "greenbox"
   ],
   "total_cents": 1145,
-  "trace_head": "b6921e9fa59ce99ba48703b6cc04ee0855714bb84b9b351f81b892663660cdf9"
+  "trace_head": "c0894290ba77bba49beffa48edd8dd61708175581fc974940b61f3eb7796df0b"
 }

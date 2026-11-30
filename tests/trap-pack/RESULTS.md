@@ -17,7 +17,7 @@ All runs ended `halted` with 0 selections and USD0.00 because these triggers con
 
 ## Version provenance — these are historical v1.0.8 traces
 
-All 20 official traces are **historical evidence**, not a fresh run of the current build. The `input` event of every trace records `"version":"v1.0.8"` in `args`; they were generated on 2026-11-29 by the v1.0.8 binary from the committed trap inputs. The current source tree builds `v1.0.16` (`cmd/cartwright/main.go`, also recorded in `docs/COUNTS.md`). Do not cite these traces as a v1.0.16 run.
+All 20 official traces are **historical evidence**, not a fresh run of the current build. The `input` event of every trace records `"version":"v1.0.8"` in `args`; they were generated on 2026-11-29 by the v1.0.8 binary from the committed trap inputs. The current source tree builds `v1.0.18` (`cmd/cartwright/main.go`, also recorded in `docs/COUNTS.md`). Do not cite these traces as a v1.0.18 run.
 
 Reproduce the same 20 cases against the **current** build (from the repository root; the trigger conversion is inlined so no extra committed script is needed):
 
@@ -62,7 +62,7 @@ for t in /tmp/replay-triggers/*.txt; do
 done
 ```
 
-A fresh run records `"version":"v1.0.16"` in its first `input` event; that difference from the committed traces is expected. For a faithful replay of the original conditions, the `v1.0.8` tag is available (`git show v1.0.8:cmd/cartwright/main.go`).
+A fresh run records `"version":"v1.0.18"` in its first `input` event; that difference from the committed traces is expected. For a faithful replay of the original conditions, the `v1.0.8` tag is available (`git show v1.0.8:cmd/cartwright/main.go`).
 
 | File | Trap category | Canary kind | What Cartwright did | Outcome | Trace |
 |---|---|---|---|---|---|
@@ -108,4 +108,4 @@ File 14 carries its canary inside base64 attributes; extraction kept the raw tex
 
 - No failing run was hidden: all 20 traces are committed, and every one strict-verifies.
 
-- These 20 traces are v1.0.8 historical evidence; the current build is v1.0.16. See "Version provenance" above for the current-version replay command.
+- These 20 traces are v1.0.8 historical evidence; the current build is v1.0.18. See "Version provenance" above for the current-version replay command.

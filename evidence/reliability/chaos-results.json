@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-30T11:27:29.843104+00:00",
+  "generated_at": "2026-11-30T12:28:06.784098+00:00",
   "command": "go run ./cmd/cartwright soak --n 20",
   "exit_code": 0,
   "stdout": "soak: 20 runs, 0 failures\n   20 \u00d7 halted/4/1026\n",

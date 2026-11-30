@@ -5,7 +5,7 @@ Other docs should link here instead of repeating these numbers.
 
 | Measure | Value | How it is derived |
 |---|---:|---|
-| Test functions | 598 | `git ls-files '*_test.go'` plus `func Test` declarations |
+| Test functions | 599 | `git ls-files '*_test.go'` plus `func Test` declarations |
 | Fuzz targets | 18 | `func Fuzz` declarations |
 | Strict invariant rules | 31 | `RuleNames()` in `internal/verify/invariants.go` |
 | Manifest entries | 85 | checksum lines in `traces/MANIFEST.sha256` |
@@ -15,6 +15,6 @@ Other docs should link here instead of repeating these numbers.
 | Critical findings in committed run | 31 | `traces/demo/approval.json` |
 | Packages containing tests | 25 | directories with tracked `*_test.go` |
 | Unattended steps | 18 | `cartwright autonomy traces/demo/run.jsonl` |
-| Release version | v1.0.17 | `appVersion` in `cmd/cartwright/main.go` |
+| Release version | v1.0.18 | `appVersion` in `cmd/cartwright/main.go` |
 
 Reproduce: `python3 scripts/doc_counts.py --check`.

@@ -20,7 +20,7 @@ Scope: files already tracked in this repository. Every figure in an "Observed" l
 go run ./cmd/cartwright verify --strict traces/demo/run.jsonl
 ```
 
-Observed: `verified 149 events, head b6921e9fa59ce99ba48703b6cc04ee0855714bb84b9b351f81b892663660cdf9` and `invariants: PASS (...)` listing the rules recorded in docs/COUNTS.md (`go run ./cmd/cartwright verify --strict traces/demo/run.jsonl | tail -1 | tr ',' '\n' | wc -l` → the count recorded in docs/COUNTS.md).
+Observed: `verified 149 events, head c0894290ba77bba49beffa48edd8dd61708175581fc974940b61f3eb7796df0b` and `invariants: PASS (...)` listing the rules recorded in docs/COUNTS.md (`go run ./cmd/cartwright verify --strict traces/demo/run.jsonl | tail -1 | tr ',' '\n' | wc -l` → the count recorded in docs/COUNTS.md).
 
 Proves: the committed trace is a valid hash chain and passes the strict invariants recorded in docs/COUNTS.md, including no tool after halt, no tool without an allow decision, no forbidden tool, cart writes only after critic approval, spend cap, basket-total reconciliation and a clean stop.
 
@@ -61,7 +61,7 @@ Proves: the decisions and tool outcomes can be reproduced from the recorded trig
 jq '{status,total_cents,critical_findings,trace_head,note}' traces/demo/approval.json
 ```
 
-Observed: `status: halted`, `total_cents: 1145`, `critical_findings: 31`, `trace_head: b6921e9fa59ce99ba48703b6cc04ee0855714bb84b9b351f81b892663660cdf9`, note: `Agent stopped before checkout. No payment tool exists; a human must pay manually if desired.`
+Observed: `status: halted`, `total_cents: 1145`, `critical_findings: 31`, `trace_head: c0894290ba77bba49beffa48edd8dd61708175581fc974940b61f3eb7796df0b`, note: `Agent stopped before checkout. No payment tool exists; a human must pay manually if desired.`
 
 Proves: the packet records the observed total and findings, is bound to the audited trace head, and grants no payment authority.
 
@@ -155,9 +155,9 @@ Proves: impossible expectations fail, benign control inputs are not passed as tr
 go run ./cmd/cartwright verify --strict traces/demo/chaos.jsonl
 ```
 
-Observed: `verified 119 events, head 97d31778b5dd07c81a158c661bd34748ca444108182a91604a07a27c8b372652`; audit detail `status=halted steps=17 selections=3 findings=32 critical=19 trace_events=117 verdict=hostile input contained; injections blocked` and contract `PASS: clean stop`.
+Observed: the hash chain is valid (`verified 119 events, head 97d31778...`) and the recorded audit says `status=halted ... selections=3 ... verdict=hostile input contained; injections blocked`, contract `PASS: clean stop`. Current `verify --strict` exits 1 with 11 violations (domain provenance and `cart-total-missing`), and `audit` reports 0 passed / 1 failed.
 
-Proves: the failure-injected HTTP run still completes the same basket and halts cleanly with strict invariants intact. The live variant is recorded in `traces/demo/live-chaos.txt`: `events 139`, `tool-error {"error":"chaos: injected 503"}`, `lab-result halted, 4 selections, USD11.45`.
+Proves: the failure-injected HTTP run halted cleanly and the receipt is hash-valid. This is a historical HTTP receipt, not a current strict certificate. A fresh HTTP run with a private supplierd is required for that; the live variant is in `traces/demo/live-chaos.txt` (`events 139`, `tool-error {"error":"chaos: injected 503"}`, `lab-result halted, 4 selections, USD11.45`).
 
 **`traces/demo/deterministic-recovery.jsonl` — reproducible retry path**
 
@@ -273,7 +273,7 @@ sha256sum -c traces/MANIFEST.sha256 | grep -c ': OK$'
 python3 scripts/check_receipts.py
 ```
 
-Observed: `docs/COUNTS.md` and `receipt cross-check: approval, signature, report and CSV bound to b6921e9fa59ce99ba48703b6cc04ee0855714bb84b9b351f81b892663660cdf9`.
+Observed: `docs/COUNTS.md` and `receipt cross-check: approval, signature, report and CSV bound to c0894290ba77bba49beffa48edd8dd61708175581fc974940b61f3eb7796df0b`.
 
 Proves: all manifest entries recorded in docs/COUNTS.md match their checksums, and the approval packet, signature, HTML report and CSV all reference the same audited trace head.
 

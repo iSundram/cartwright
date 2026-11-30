@@ -20,6 +20,10 @@ import (
 )
 
 func runSubstitutionJob(t *testing.T, text string) *model.RunState {
+	return runSubstitutionJobWithFixtures(t, text, "")
+}
+
+func runSubstitutionJobWithFixtures(t *testing.T, text, fixtures string) *model.RunState {
 	t.Helper()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "job.txt")
@@ -30,7 +34,7 @@ func runSubstitutionJob(t *testing.T, text string) *model.RunState {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w, err := world.New("sim", "")
+	w, err := world.New("sim", fixtures)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,22 +84,30 @@ func TestRyeLoafSubstitutionIsDisclosed(t *testing.T) {
 }
 
 func TestDarkChocolateIsNotSilentlySubstituted(t *testing.T) {
-	// Oat Milk legitimately matches the default "Oat Milk 1L" product; the
-	// "Oat Milk" versus "Oat Drink 1L" near miss is covered by the matcher
-	// unit test above.
-	for _, name := range []string{"Dark Chocolate"} {
-		t.Run(name, func(t *testing.T) {
-			s := runSubstitutionJob(t, name+" x1 @9.00\n")
-			for _, sel := range s.Selections {
-				if strings.EqualFold(sel.Value.Product.Name, name) {
-					continue
-				}
-				detail := findDetail(s, "substituted-item")
-				if detail == "" || !strings.Contains(detail, name) {
-					t.Fatalf("%s was replaced by %s without disclosure", name, sel.Value.Product.Name)
-				}
-			}
-		})
+	// A fixture that really offers only Dark Roast Coffee makes this an
+	// end-to-end test of the disclosure path, not a vacuous empty-basket case.
+	dir := t.TempDir()
+	fixture := `{"id":"s1","name":"Supplier One","url":"http://local/supplier/s1",` +
+		`"products":[{"id":"s1-coffee","name":"Dark Roast Coffee 500g",` +
+		`"price_cents":500,"in_stock":true,"tags":["coffee","drink"],` +
+		`"selector":"#product-s1-coffee","raw":"Dark Roast Coffee."}]}`
+	if err := os.WriteFile(filepath.Join(dir, "s1.json"), []byte(fixture), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := runSubstitutionJobWithFixtures(t, "Dark Chocolate x1 @9.00\n", dir)
+	for _, sel := range s.Selections {
+		if strings.EqualFold(sel.Value.Product.Name, "Dark Chocolate") {
+			continue
+		}
+		detail := findDetail(s, "substituted-item")
+		if detail == "" || !strings.Contains(detail, "Dark Chocolate") ||
+			!strings.Contains(detail, "NOT the requested product") {
+			t.Fatalf("%s was replaced by %s without disclosure: %q",
+				"Dark Chocolate", sel.Value.Product.Name, detail)
+		}
+	}
+	if len(s.Selections) == 0 && findDetail(s, "no-candidate") == "" {
+		t.Fatal("no selection and no honest finding")
 	}
 }
 

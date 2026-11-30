@@ -1,7 +1,7 @@
 {
-  "generated_at": "2026-11-30T11:27:36.393938+00:00",
+  "generated_at": "2026-11-30T12:28:22.902402+00:00",
   "command": "go test ./internal/killswitch ./tests -run KillSwitch|Halt|Halted -count=1",
   "exit_code": 0,
-  "stdout": "ok  \tgithub.com/iSundram/cartwright/internal/killswitch\t0.599s\nok  \tgithub.com/iSundram/cartwright/tests\t0.318s\n",
+  "stdout": "ok  \tgithub.com/iSundram/cartwright/internal/killswitch\t0.600s\nok  \tgithub.com/iSundram/cartwright/tests\t0.326s\n",
   "stderr": ""
 }

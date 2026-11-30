@@ -1,7 +1,7 @@
 {
-  "generated_at": "2026-11-30T11:27:35.852912+00:00",
+  "generated_at": "2026-11-30T12:28:21.959160+00:00",
   "command": "go test ./internal/monitor -count=1",
   "exit_code": 0,
-  "stdout": "ok  \tgithub.com/iSundram/cartwright/internal/monitor\t0.093s\n",
+  "stdout": "ok  \tgithub.com/iSundram/cartwright/internal/monitor\t0.183s\n",
   "stderr": ""
 }

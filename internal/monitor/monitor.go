@@ -3,6 +3,7 @@
 package monitor
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -184,20 +185,32 @@ func (b *Bus) Events() []Event {
 func (b *Bus) Terminal(done <-chan struct{}) {
 	ch, unsub := b.Subscribe()
 	defer unsub()
+	printEvent := func(e Event) {
+		colour := "\033[36m"
+		switch e.Risk {
+		case "critical":
+			colour = "\033[31m"
+		case "warn":
+			colour = "\033[33m"
+		}
+		fmt.Printf("%s[%s] %-9s %-10s %s\033[0m\n",
+			colour, e.At.Format("15:04:05.000"), e.Kind, e.Agent, textutil.Truncate(e.Text, 110))
+	}
 	for {
 		select {
 		case e := <-ch:
-			colour := "\033[36m"
-			switch e.Risk {
-			case "critical":
-				colour = "\033[31m"
-			case "warn":
-				colour = "\033[33m"
-			}
-			fmt.Printf("%s[%s] %-9s %-10s %s\033[0m\n",
-				colour, e.At.Format("15:04:05.000"), e.Kind, e.Agent, textutil.Truncate(e.Text, 110))
+			printEvent(e)
 		case <-done:
-			return
+			// Drain events already queued before the run signalled done. Without
+			// this the terminal verdict lines disappear intermittently.
+			for {
+				select {
+				case e := <-ch:
+					printEvent(e)
+				default:
+					return
+				}
+			}
 		}
 	}
 }
@@ -277,9 +290,12 @@ func (b *Bus) ServeOnContext(ctx context.Context, l net.Listener, sw *killswitch
 			http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 			return
 		}
+		// Snapshot first, then subscribe. Subscribing before the snapshot
+		// lets a concurrent publish appear in both and be delivered twice.
+		replay := b.Events()
 		ch, unsub := b.Subscribe()
 		defer unsub()
-		for _, e := range b.Events() {
+		for _, e := range replay {
 			writeSSE(w, flusher, e)
 		}
 		for {
@@ -403,7 +419,22 @@ func (b *Bus) ServeOnContext(ctx context.Context, l net.Listener, sw *killswitch
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, supplierBase+"/chaos", r.Body)
+		// State-changing endpoints must use the same guards as /api/run and
+		// /halt. Without them a cross-origin page could inject supplier chaos.
+		if !sameOrigin(r) {
+			http.Error(w, "cross-origin request rejected", http.StatusForbidden)
+			return
+		}
+		if !isJSONBody(r) {
+			http.Error(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
+			return
+		}
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+		if err != nil {
+			http.Error(w, "chaos body exceeds 1 MiB", http.StatusRequestEntityTooLarge)
+			return
+		}
+		req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, supplierBase+"/chaos", bytes.NewReader(body))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -431,11 +462,15 @@ func (b *Bus) ServeOnContext(ctx context.Context, l net.Listener, sw *killswitch
 				reason = latchReason
 			}
 		}
+		haltEvents := active.Events()
+		if haltEvents == nil {
+			haltEvents = []killswitch.HaltEvent{}
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"halted": halted, "reason": reason, "run_status": runStatus,
 			"heartbeat_age_seconds": active.HeartbeatAge().Seconds(),
-			"events":                b.Events(), "halt_events": active.Events(),
+			"events": b.Events(), "halt_events": haltEvents,
 		})
 	})
 	mux.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) {

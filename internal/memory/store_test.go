@@ -224,8 +224,8 @@ func TestLoadJSONNullIsNotUSableAsHistory(t *testing.T) {
 	if err := s.Save(); err != nil {
 		t.Fatal(err)
 	}
-	// NOTE: calling s.Observe after this Load panics on assignment to the nil
-	// map (store.go:65). See the bug report; this test does not invoke it.
+	// Load normalises a JSON null into an empty map, so Observe after this
+	// Load is safe. That case is covered by TestLoadJSONNullIsNotUsableAsHistory.
 }
 
 func TestEntriesReturnsDefensiveCopy(t *testing.T) {

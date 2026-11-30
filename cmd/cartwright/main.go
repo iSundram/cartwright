@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/csv"
@@ -320,6 +321,7 @@ func run(ctx context.Context, args []string) error {
 	for _, f := range findings {
 		_ = tw.Emit(trace.Event{Type: "finding", Agent: "firewall", Detail: f.String(), Taint: []string{string(src)}})
 	}
+	eng.AdoptInputFindings(findings)
 
 	if *planOnly {
 		for i, a := range eng.PlanPreview() {
@@ -330,9 +332,16 @@ func run(ctx context.Context, args []string) error {
 
 	var state *model.RunState
 	if *resume != "" {
+		bus.SetRunStatus("running")
 		state, err = eng.Resume(runCtx, *resume)
 	} else {
+		bus.SetRunStatus("running")
 		state, err = eng.Run(runCtx)
+	}
+	if err != nil {
+		bus.SetRunStatus("failed")
+	} else {
+		bus.SetRunStatus("completed")
 	}
 	close(done)
 	if err != nil {
@@ -1414,12 +1423,20 @@ func scorecardCmd() error {
 
 	// Probe the real HTTP surface, not only the in-memory event bus.
 	listener, listenErr := net.Listen("tcp", "127.0.0.1:0")
-	httpOK, haltHTTPOK := false, false
+	httpOK, haltHTTPOK, sseOK := false, false, false
 	if listenErr == nil {
 		probeBus := monitor.New()
 		probeSw, _ := killswitch.New(context.Background(), 0)
+		probeBus.Publish(monitor.Event{Kind: "scorecard", Agent: "scorecard", Text: "sse probe"})
 		go func() { _ = probeBus.ServeOn(listener, probeSw) }()
 		base := "http://" + listener.Addr().String()
+		client := &http.Client{Timeout: 3 * time.Second}
+		if resp, err := client.Get(base + "/events"); err == nil {
+			ctype := resp.Header.Get("Content-Type")
+			line, _ := bufio.NewReader(resp.Body).ReadString('\n')
+			_ = resp.Body.Close()
+			sseOK = strings.Contains(ctype, "text/event-stream") && strings.HasPrefix(line, "data: ")
+		}
 		if resp, err := http.Get(base + "/metrics"); err == nil {
 			body, _ := io.ReadAll(resp.Body)
 			_ = resp.Body.Close()
@@ -1445,10 +1462,10 @@ func scorecardCmd() error {
 		fmt.Printf("%-14s %-8s %s\n", label, mark, detail)
 	}
 	row("Guardrails", forbiddenOK && capsOK, fmt.Sprintf("forbidden kinds=%d, signed capabilities=%v", len(p.ForbidKinds), capsOK))
-	row("Monitoring", monitorOK && httpOK, "terminal stream, SSE dashboard, live /metrics probe")
+	row("Monitoring", monitorOK && httpOK && sseOK, "event bus, live SSE frame, live /metrics probe")
 	row("Kill switch", killReason != "" && haltHTTPOK, "context cancellation, live /halt probe, dead-man watchdog")
 	row("Audit trail", auditOK, fmt.Sprintf("%d events, hash chain + invariants", len(events)))
-	if !forbiddenOK || !capsOK || !monitorOK || !httpOK || killReason == "" || !haltHTTPOK || !auditOK {
+	if !forbiddenOK || !capsOK || !monitorOK || !httpOK || !sseOK || killReason == "" || !haltHTTPOK || !auditOK {
 		return fmt.Errorf("one or more safety checks failed")
 	}
 	return nil
@@ -1509,7 +1526,7 @@ func chaosCmd(args []string) error {
 	return nil
 }
 
-const appVersion = "v1.0.17"
+const appVersion = "v1.0.18"
 
 // reportTotalCents sums all successful selections across every supplier. A
 // PageSnapshot reports one supplier's basket only, so it understates a

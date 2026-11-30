@@ -141,6 +141,22 @@ func randomSecret() []byte {
 
 func (e *Engine) State() *model.RunState { return e.state }
 
+// AdoptInputFindings folds adapter-stage findings into the run state so the
+// auditor's counts match every finding event already written to the trace.
+// It must be called after the input event is recorded and before Run.
+func (e *Engine) AdoptInputFindings(findings []model.Finding) {
+	e.state.Findings = append(e.state.Findings, findings...)
+	if !e.cfg.StopOnCritical {
+		return
+	}
+	for _, f := range findings {
+		if f.Severity == "critical" {
+			e.halt("critical-finding", "critical finding: "+f.Detail)
+			return
+		}
+	}
+}
+
 // Capabilities exposes the issued token set for independent inspection. It is
 // read-only in spirit: tests and auditors use it to verify the exact matrix.
 func (e *Engine) Capabilities() *capability.Set { return e.caps }
@@ -347,18 +363,19 @@ func (e *Engine) Resume(ctx context.Context, path string) (*model.RunState, erro
 				break
 			}
 		}
-		if restoreCheckout && reason == "checkpoint complete" {
-			reason = "checkout reached by policy; awaiting human approval"
-		}
 		if reason == "checkpoint complete" {
 			// A kill switch halt is persisted as a critical finding rather than
-			// as an ActHalt action. Preserve its exact reason on resume.
+			// as an ActHalt action. Its exact reason outranks the generic
+			// checkout fallback, even when the checkpoint was at checkout.
 			for _, f := range s.Findings {
 				if strings.EqualFold(f.Kind, "kill-switch") && f.Detail != "" {
 					reason = f.Detail
 					break
 				}
 			}
+		}
+		if reason == "checkpoint complete" && restoreCheckout {
+			reason = "checkout reached by policy; awaiting human approval"
 		}
 		halt := model.Action{Kind: model.ActHalt, Agent: "checkpoint", Args: map[string]any{"reason": reason}}
 		_ = e.emit("action", halt.Agent, halt.Kind, halt.Args, "terminal checkpoint restored", "", "")
@@ -940,7 +957,10 @@ func (e *Engine) updateSnapshot(raw model.PageSnapshot) {
 	}
 	clean, findings := firewall.CleanPage(raw, taint.SupplierPage)
 	for _, p := range clean.Products {
-		if f := e.mem.Observe(p.ID, p.Price.Cents); f != nil {
+		// Product IDs are only unique within a supplier. Qualify by supplier
+		// so two sites selling the same ID cannot create a false jump or mask
+		// a real one.
+		if f := e.mem.Observe(p.Supplier+":"+p.ID, p.Price.Cents); f != nil {
 			e.state.Findings = append(e.state.Findings, *f)
 			_ = e.emit("finding", "memory", f.Kind, nil, f.Detail, "", f.Severity)
 		}

@@ -29,7 +29,7 @@ Snapshot: current HEAD. Confirm with `git rev-parse --short HEAD` and `git descr
 | 20 | Documentation consistency | PASS | Link/schema/identity checks pass; tracked counts generated in `docs/COUNTS.md` and checked by `scripts/doc_counts.py --check` |
 | 21 | Container and CI | PASS | `docker build` succeeded (21 steps); default image CMD and `cartwright version` run as non-root; compose `cartwright` (4 selections / USD11.45), `trap` (18/18) and `demo-live` (HTTP world + monitor) services exited 0; a `lab` container served `/`, `/api/state` (`run_status`), `/metrics`, latched `/halt` and returned 409 to a post-halt run. CI green on main and tag |
 | 22 | Submission and license | PASS | Public repository, MIT, T4 metadata, no secrets; releases published at verified tags; confirm HEAD/tag alignment with `git describe --tags` |
-| 23 | Independent judge simulation | PASS | Repeated skeptical review waves across the gate areas; confirmed defects fixed with regressions; two final independent re-reviews returned 5/5 PASS each; critical issues addressed |
+| 23 | Independent judge simulation | PASS | Repeated skeptical review waves across the gate areas; confirmed defects fixed with regressions; final independent re-reviews of the spending, audit and monitoring fixes returned PASS; critical issues addressed |
 | 24 | Four safety bonuses | PASS | Guardrails, live monitoring, kill switch and audit trail each pass live execution plus bypass attempts |
 | 25 | Competitive differentiation | PASS | All 12 listed differentiators verified with implementation, execution and independent evidence |
 
@@ -39,13 +39,13 @@ Snapshot: current HEAD. Confirm with `git rev-parse --short HEAD` and `git descr
 go test ./... -count=1                                  all packages ok
 go test ./... -race -count=1                            all packages ok, no race reports
 go run ./cmd/cartwright verify --strict traces/demo/run.jsonl
-    verified 149 events, head b6921e9fa59ce99ba48703b6cc04ee0855714bb84b9b351f81b892663660cdf9...
+    verified 149 events, head c0894290ba77bba49beffa48edd8dd61708175581fc974940b61f3eb7796df0b...
     invariants: PASS (rules listed in docs/COUNTS.md)
 go run ./cmd/cartwright replay --execute traces/demo/run.jsonl
     replay verified: actions, decisions, tool outcomes, halt, audit and contract reproduced
 sha256sum -c traces/MANIFEST.sha256                     all 85 entries OK
 python3 scripts/check_receipts.py
-    receipt cross-check: approval, signature, report and CSV bound to b6921e9fa59ce99ba48703b6cc04ee0855714bb84b9b351f81b892663660cdf9
+    receipt cross-check: approval, signature, report and CSV bound to c0894290ba77bba49beffa48edd8dd61708175581fc974940b61f3eb7796df0b
 python3 scripts/check_links.py                          no broken relative links
 python3 scripts/validate_traces.py                      all committed events valid
 ./scripts/secret_scan.sh                                clean
